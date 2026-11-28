@@ -401,3 +401,4 @@ body.upsell-open{scroll-padding-bottom:160px}
 @media(max-width:400px){
   .hang-seg button{flex-basis:100%}
 }
+.ded-near{margin:2px 0 8px;line-height:1.7}.ded-near .linkbtn{padding:0 2px;color:var(--ink,inherit);font-weight:600}

@@ -122,7 +122,8 @@ ok(!days(truckee, 40).length, 'Tahoe gets nothing from the Sacramento day (no co
 ok(first(carmel).date === '2026-12-01' && first(carmel).shortLabel === 'Monterey Bay & Salinas', 'Carmel: Tue Dec 1, Monterey Bay & Salinas');
 ok(first(la).date === '2026-12-07' && days(la).every((d) => d.shortLabel === 'Los Angeles'), 'LA: Mon Dec 7, Los Angeles');
 ok(!has(la, '2026-12-06'), 'Sunday Dec 6 does not offer LA');
-ok(!iso(days(sb, 40)).some((d) => ['2026-12-06', '2026-12-14'].includes(d)), 'Santa Barbara: not Sun Dec 6 (branch not chosen) and not the late Monday add-on', iso(days(sb, 40)));
+// Chad t2122u fix 6: Santa Barbara is on every Dec 6 branch and on the Dec 14 late add-on, so both are offered.
+ok(['2026-12-06', '2026-12-14'].every((d) => iso(days(sb, 40)).includes(d)), 'Santa Barbara: Sun Dec 6 (on every branch) and the late Monday add-on', iso(days(sb, 40)));
 ok(!has(pismo, '2026-12-06') && !has(fresno, '2026-12-06'), 'SLO/Pismo and Fresno are not offered Sun Dec 6 before the branch is chosen');
 ok(!has(fresno, '2026-12-19') && !has(pismo, '2026-12-19'), 'Sat Dec 19 overnight text does not open Central for that date');
 ok(!iso(days(menlo, 40)).some((d) => d >= '2027-01-01'), 'no January dates (the sheet has no dated January route)', iso(days(menlo, 40)));
@@ -160,7 +161,8 @@ ok(!days(menlo).length, 'sheet never read: no dates (the weekly catalog never fi
 { const s2 = clone(LIVE); Object.assign(s2['2026-12-04'], { calendar: true, open: true, zones: ['EastBay'] }); useSheet(s2);
   ok(has(oak, '2026-12-04') && !has(napa, '2026-12-04'), 'a calendar can block one area of the route (Napa off, Oakland on)'); }
 { const s2 = clone(LIVE); s2['2026-12-02'].off = true; s2['2026-12-16'].off = true; useSheet(s2);
-  ok(!days(menlo, 40).length, 'Menlo with no Wednesday open: nothing at all (no Friday if-quick fallback)', iso(days(menlo, 40)));
+  // Chad t2122u fix 6: with no Wednesday open, the Friday "late & if quick" stop is the last-resort fallback.
+  ok(days(menlo, 40).length && days(menlo, 40).every((d) => new Date(d.date + 'T12:00:00Z').getUTCDay() === 5 && d.enRoute), 'Menlo with no Wednesday open: only the Friday late quick-stop fallback', days(menlo, 40));
   ok(!has(menlo, '2026-12-04'), 'Menlo Dec 4 stays off even with no primary date in 14 days'); }
 live();
 

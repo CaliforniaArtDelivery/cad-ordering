@@ -979,6 +979,8 @@ const toggleRaw = (id, on, label, hint) => `<label class="toggle"><span>${label}
 // ---------- dedicated trips, per side (Chad, Nov 25 2026, t2069u) ----------
 // A side the route days don't suit can be a dedicated trip: the customer picks any date that works (lead time, holidays and the
 // booking window come from /api/config dedicated). The price is one exact total from the server; no fee breakdown is shown.
+let dedExtra = null; // per side: { dedicatedWhy: { iso: reason }, dedicatedNear: [{ date, label }] } (team too far away / dates near you)
+const dedPick = (k, side) => { const s2 = side === 'pickup' ? 'pickup' : 'delivery'; return (dedExtra && dedExtra[k] && dedExtra[k][s2]) || (avail && avail[k] && avail[k][s2]) || null; };
 let dedBlocked = null; // per side: dates in the window the CAD SCHEDULE can't fit (from /api/availability)
 const dedKey = (side) => (side === 'pickup' ? 'dedicatedPickup' : 'dedicatedDelivery');
 const dedDatePath = (side) => (side === 'pickup' || !svc().needsPickup ? 'schedule.date' : 'schedule.deliveryDate');
@@ -1005,7 +1007,47 @@ function dedDateProblem(iso, side) {
   if (!R.allowSundays && new Date(iso + 'T12:00:00Z').getUTCDay() === 0) return 'Please pick a day other than Sunday.';
   if ((R.blocked || []).includes(iso)) return 'We’re closed that day. Please pick another date.';
   const full = (dedBlocked && dedBlocked[side === 'pickup' ? 'pickup' : 'delivery']) || (avail && avail.dedicatedBlocked && avail.dedicatedBlocked[side === 'pickup' ? 'pickup' : 'delivery']) || [];
+  const why = dedPick('dedicatedWhy', side) || {};
+  if (why[iso]) return `${why[iso]} Please pick one of the dates listed below, or request a custom date.`;
   if (full.includes(iso)) return 'That date is fully booked. Please pick another date, or request a custom date below.';
+  return '';
+}
+// Dates the team is near this address (Chad t2122u): one tap fills the date field.
+function dedNearHtml(side) {
+  const all = dedPick('dedicatedNear', side);
+  if (!all) return '';
+  const min = dedMin(side), near = all.filter((x) => !min || x.date >= min);
+  if (!near.length) return '<p class="mini ded-near">Our team’s schedule near you isn’t set yet. Request a custom date below and we’ll schedule it.</p>';
+  return `<p class="mini ded-near">Dates our team is near you: ${near.map((x) => `<button type="button" class="edit" style="padding:0" data-dedpick="${side}" data-iso="${esc(x.date)}">${esc(x.label)}</button>`).join(' · ')}</p>`;
+}
+// Custom date note: dates the team is too far away (same words as the server check).
+const MONS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+function customNoteDates(note) {
+  const txt = String(note || ''), out = [], now = new Date(), y0 = now.getFullYear();
+  const today = `${y0}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const mk = (y, m, d) => { if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null; let yy = y || y0, iso = `${yy}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; if (!y && iso < today) iso = `${yy + 1}-${iso.slice(5)}`; return iso; };
+  const push = (iso, idx) => { if (iso && !out.some((x) => x.iso === iso)) out.push({ iso, week: /week of\s*$/i.test(txt.slice(Math.max(0, idx - 12), idx)) }); };
+  let m;
+  const a = /\b(20\d\d)-(\d\d)-(\d\d)\b/g; while ((m = a.exec(txt))) push(mk(+m[1], +m[2], +m[3]), m.index);
+  const b = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g; while ((m = b.exec(txt))) push(mk(m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : 0, +m[1], +m[2]), m.index);
+  const c = /\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(20\d\d))?\b/gi; while ((m = c.exec(txt))) push(mk(m[3] ? +m[3] : 0, MONS[m[1].toLowerCase()], +m[2]), m.index);
+  return out;
+}
+function customNoteProblem() {
+  const ds = customNoteDates(S.schedule.customDateNote);
+  if (!ds.length) return '';
+  const sides = ['pickup', 'delivery'].filter((sd) => dedOn(sd));
+  const use = sides.length ? sides : ['pickup', 'delivery'];
+  const maps = use.map((sd) => dedPick('dedicatedWhy', sd)).filter(Boolean);
+  const whyOf = (iso) => maps.map((mp) => mp[iso]).filter(Boolean);
+  const okDay = (iso) => !maps.length || maps.some((mp) => !mp[iso]);
+  for (const d of ds) {
+    if (d.week) continue; // "the week of Dec 14": the server checks the whole week
+    if (!okDay(d.iso)) {
+      const near = [...new Set(use.flatMap((sd) => (dedPick('dedicatedNear', sd) || []).map((x) => x.label)))].slice(0, 6);
+      return `${whyOf(d.iso)[0]} ${near.length ? `Dates our team is near you: ${near.join(' · ')}.` : 'Please name a later date and we’ll schedule it.'}`;
+    }
+  }
   return '';
 }
 const dedSideLabel = (side) => (side === 'pickup' ? 'Pickup' : svc().needsPickup ? 'Delivery' : (svc().install ? 'Install' : 'Delivery'));
@@ -1014,6 +1056,8 @@ const lastDedSide = () => (dedOn('delivery') ? 'delivery' : 'pickup');
 const customDateBlock = (side) => `<div class="ded-custom" ${side === lastDedSide() ? 'data-reqblock="customdate"' : ''}>
     <label class="chk"><input type="checkbox" data-path="customDate" data-rerender ${S.customDate ? 'checked' : ''}> Request a custom date</label>
     ${S.customDate && side === lastDedSide() ? `${input('schedule.customDateNote', 'Which dates would work?', { ph: 'For example: any weekday the week of Dec 14', req: true })}
+      ${customNoteProblem() ? `<p class="mini ded-err" role="alert">${esc(customNoteProblem())}</p>` : ''}
+      ${['pickup', 'delivery'].filter((sd) => dedOn(sd)).map((sd) => dedNearHtml(sd).replace('Dates our team is near you', (dedOn('pickup') && dedOn('delivery') ? `${dedSideLabel(sd)}: dates our team is near` : 'Dates our team is near you'))).join('')}
       <p class="mini">We’ll schedule it and confirm the date with you before anything is charged.</p>` : ''}
   </div>`;
 function dedBox(side, tagged) {
@@ -1026,7 +1070,7 @@ function dedBox(side, tagged) {
     <p class="ded-help">A van and crew just for your job, on a date that works for you.</p>`
     : toggle(dedKey(side), 'Select a dedicated trip', 'A van and crew just for your job, on a date that works for you.', true, 'first')}
     ${on && !S.customDate ? `<div class="ded-date" data-reqblock="${blk}">${input(path, `${dedSideLabel(side)} date`, { type: 'date', attrs: `min="${esc(dedMin(side))}" max="${esc(R.max || '')}" data-rerender data-deddate="${side}"`, req: true })}
-      ${prob ? `<p class="mini ded-err" role="alert">${esc(prob)}</p>` : ''}</div>` : ''}
+      ${prob ? `<p class="mini ded-err" role="alert">${esc(prob)}</p>` : ''}${dedNearHtml(side)}</div>` : ''}
     ${on ? customDateBlock(side) : ''}
   </div>`;
 }
@@ -1133,7 +1177,7 @@ async function loadDelivery() {
   if (!needsTwoDates()) return;
   const { ok, j } = await api('/api/availability', { ...payload(), leg: 'pairs' });
   if (!ok || !j || !j.delivery) return;
-  delAvail = j.delivery; pairs = j.pairs || {}; dedBlocked = j.dedicatedBlocked || null; pickupAny = j.pickupAny || null; deliveryAny = j.deliveryAny || null;
+  delAvail = j.delivery; pairs = j.pairs || {}; dedBlocked = j.dedicatedBlocked || null; dedExtra = { dedicatedWhy: j.dedicatedWhy || null, dedicatedNear: j.dedicatedNear || null }; pickupAny = j.pickupAny || null; deliveryAny = j.deliveryAny || null;
   if (j.days) avail = { ...(avail || {}), region: j.region, zone: j.zone, area: j.area, days: j.days, rush: j.rush || [] };
   const okPair = (p, d) => !!(pairs[p] && pairs[p].includes(d));
   const puList = dedOn('delivery') && pickupAny ? pickupAny : null, deList = dedOn('pickup') && deliveryAny ? deliveryAny : delAvail.days;
@@ -2104,7 +2148,7 @@ function missingFields(name = STEPS[step]) {
       if (!S.quoteOnly) add('[data-reqblock="date"]', 'Request a quote', 'Turn on Request a quote so we can confirm the details by hand.');
     } else {
       const fs = firstSide();
-      if (S.customDate && dedAny()) { if (!String(S.schedule.customDateNote || '').trim()) add('[data-reqblock="customdate"]', 'Dates that would work', 'Tell us which dates would work for you.'); return out; }
+      if (S.customDate && dedAny()) { if (!String(S.schedule.customDateNote || '').trim()) add('[data-reqblock="customdate"]', 'Dates that would work', 'Tell us which dates would work for you.'); else if (customNoteProblem()) add('[data-reqblock="customdate"]', 'Dates that would work', customNoteProblem()); return out; }
       if (!S.schedule.date) add('[data-reqblock="date"]', needsTwoDates() ? 'Pickup date' : 'Date', needsTwoDates() ? 'Please pick a pickup date.' : 'Please pick a date.');
       else if (dedOn(fs) && dedDateProblem(S.schedule.date, fs)) add('[data-reqblock="date"]', needsTwoDates() ? 'Pickup date' : 'Date', dedDateProblem(S.schedule.date, fs));
       if (needsTwoDates() && (S.schedule.date || dedOn('delivery'))) {
@@ -2616,6 +2660,7 @@ app.addEventListener('toggle', (e) => {
   else if (d.matches('details[data-qpiece]')) { if (d.open) openQuick.add(d.dataset.qpiece); else openQuick.delete(d.dataset.qpiece); }
 }, true);
 app.addEventListener('change', (e) => {
+  if (e.target.dataset.path === 'schedule.customDateNote') { render(); return; }
   if (e.target.dataset.path && e.target.tagName === 'SELECT') {
     set(e.target.dataset.path, e.target.value);
     const sf = (e.target.dataset.path || '').match(/^(pickup|dropoff)\.stairFlights$/);
@@ -2753,6 +2798,8 @@ let lastShipKey = '', lastPhotoKey = '';
 app.addEventListener('click', async (e) => {
   const t = e.target.closest('button,input[data-same],input[data-samepu]'); if (!t) return;
   if (t.dataset.duplist) { UI.showList = true; saveUi(); dupAsk = t.dataset.duplist; dupCount = 1; removeAskId = ''; sub = 'pieces-more'; render(); const n = $('#dup-n'); if (n) { n.focus(); n.select(); } return; }
+  if (t.dataset.dedpick && S.customDate) { S.customDate = false; set(dedDatePath(t.dataset.dedpick), t.dataset.iso); persist(); render(); return; }
+  if (t.dataset.dedpick) { const inp = app.querySelector(`[data-deddate="${t.dataset.dedpick}"]`); if (inp) { inp.value = t.dataset.iso; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); } else { set(dedDatePath(t.dataset.dedpick), t.dataset.iso); persist(); render(); } return; }
   if (t.dataset.showcontact) { const k = t.dataset.showcontact; if (!UI.showContact.includes(k)) UI.showContact.push(k); saveUi(); sub = `${k}-contact`; render(); return; }
   if (t.hasAttribute('data-discount-apply')) { applyDiscount(); return; }
   if (t.hasAttribute('data-discount-remove')) { S.discountCode = ''; discountMsg = null; persist(); refreshQuote(); paintDiscount(); return; }

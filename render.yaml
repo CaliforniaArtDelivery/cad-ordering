@@ -20,5 +20,7 @@ services:
         sync: false
       - key: TEST_MODE                 # test deployment: mock payments only (no real money)
         value: "1"
+      # Go-live switch (Chad t2127u), set only in the dashboard, never here: LIVE_PAYMENTS=1 + STRIPE_SECRET_KEY (live) +
+      # STRIPE_WEBHOOK_SECRET. It overrides TEST_MODE (no mock payments, no TEST tag, rows on the real SCHEDULE).
       - key: BASE_URL                  # used in payment links inside outbox emails; update if Render assigns another name
         value: https://cad-ordering-test.onrender.com

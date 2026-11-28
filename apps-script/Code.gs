@@ -13,6 +13,15 @@
  * to the live schedule id AND set TARGET_TAB_NAME to "SCHEDULE 2026". Do not switch until Chad says go live.
  * Do not run migrateToOneTab again. Do not change TARGET_* until Chad says go live.
  * If TARGET_TAB_NAME is unset, uses "TEST SCHEDULE 2026" when that tab exists, else "SCHEDULE 2026".
+ * v7 (Chad t2122u / t2127u):
+ *  - Year tabs: 2026 dates on the "... 2026" tab, 2027 dates on the "... 2027" tab of the same file (TARGET_YEAR_TABS /
+ *    LIVE_YEAR_TABS JSON to override). A confirmed row whose year tab does not exist is not written anywhere (error + alert;
+ *    the site retries). The days digest reads every year tab that exists.
+ *  - Photos: action "photo" saves an upload into "CAD Online Order Photos/<order id> <customer>" in this account's Drive
+ *    (private); the pickup row's Update Notes ends with "Photos (N)", linked to that folder. Needs the Drive scope: run
+ *    authorizeDrive once from the editor after pasting this file.
+ *  - Go-live: LIVE_SPREADSHEET_ID (+ LIVE_TAB_NAME, default "SCHEDULE 2026") are inert until the site sends live:true
+ *    (Render LIVE_PAYMENTS=1). Test orders never go to the live file.
  *
  * Where rows go on SCHEDULE 2026 (the team's own conventions):
  *  - Paid / confirmed order: each leg goes on its date. It fills the first EMPTY pre-made slot row of that date (a row with only
@@ -31,7 +40,14 @@
  * v5 adds each date's stops for route-aware time windows; v6 re-baselines the verifier after a payment update), reconcile, alert, verifyAll() (time trigger).
  */
 var TAB_MAIN_DEFAULT = 'SCHEDULE 2026', TAB_TEST_DEFAULT = 'TEST SCHEDULE 2026', TAB_CAL = 'ROUTE CALENDAR';
+// ---------- live cutover (Chad t2127u) ----------
+// LIVE_SPREADSHEET_ID / LIVE_TAB_NAME (default "SCHEDULE 2026") / LIVE_YEAR_TABS are set ahead of time and stay inert: rows go
+// there ONLY when the site sends live:true (it does that only with LIVE_PAYMENTS=1 on Render, i.e. real Stripe payments) and
+// the order is not a test order. Everything else keeps going to TARGET_* (the test sheet). Flipping Render is the one step.
+var CTX = { live: false };
+function liveOn_() { return !!CTX.live && !!String(props_().getProperty('LIVE_SPREADSHEET_ID') || '').trim(); }
 function tabName_() {
+  if (liveOn_()) return String(props_().getProperty('LIVE_TAB_NAME') || TAB_MAIN_DEFAULT).trim() || TAB_MAIN_DEFAULT;
   var n = String(props_().getProperty('TARGET_TAB_NAME') || '').trim();
   if (n) return n;
   try {
@@ -86,7 +102,7 @@ var TAG_RE = /^(TEST ORDER \(not a real job\) [\u00B7\u8DEF\u2022\u2219] )?ONLIN
 var STATE_PREFIX = 'O:';
 
 function props_() { return PropertiesService.getScriptProperties(); }
-function ss_() { return SpreadsheetApp.openById(props_().getProperty('TARGET_SPREADSHEET_ID')); }
+function ss_() { return SpreadsheetApp.openById(liveOn_() ? String(props_().getProperty('LIVE_SPREADSHEET_ID')).trim() : props_().getProperty('TARGET_SPREADSHEET_ID')); }
 // Read-only source for the `days` digest (route text, off days, job counts for capacity). Writes never use this.
 var LIVE_SCHEDULE_ID = '1E4PDjudgBIXnuOtvHO-Ywc4Fp-Gxiy5qr6yGI_4fXhg';
 function daysSs_() {
@@ -131,7 +147,9 @@ function doPost(e) {
   try {
     b = JSON.parse(e.postData.contents);
     if (!authOk_(b.secret)) return json_({ ok: false, error: 'unauthorized' });
+    CTX.live = b.live === true && !b.test;
     if (b.action === 'order') return json_(handleOrder_(b));
+    if (b.action === 'photo') return json_(handlePhoto_(b));
     if (b.action === 'days') return json_(handleDays_());
     if (b.action === 'seedCalendar') return json_(handleSeed_(b));
     if (b.action === 'reconcile') return json_(handleReconcile_(b));
@@ -173,7 +191,7 @@ function sameCell_(exp, act, colIdx) {
   if (exp instanceof Date || act instanceof Date) return String(exp) === String(act);
   return String(act == null ? '' : act) === String(exp == null ? '' : exp);
 }
-function parseDate_(v, tz) {
+function parseDate_(v, tz, prefYear) {
   if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
   var iso = String(v == null ? '' : v).match(/^\s*(\d{4})-(\d{2})-(\d{2})\s*$/);
   if (iso) return iso[1] + '-' + iso[2] + '-' + iso[3];
@@ -182,7 +200,8 @@ function parseDate_(v, tz) {
   var mon = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[2].substr(0, 3).toLowerCase());
   if (mon < 0) return null;
   var day = Number(m[3]), wd = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(m[1].substr(0, 3).toLowerCase());
-  var years = m[4] ? [Number(m[4])] : [2026, 2027, 2025, 2028];
+  var py = Number(prefYear) || 2026;
+  var years = m[4] ? [Number(m[4])] : [py, py + 1, py - 1, py + 2];
   for (var i = 0; i < years.length; i++) {
     var d = new Date(Date.UTC(years[i], mon, day, 12));
     if (d.getUTCMonth() === mon && d.getUTCDate() === day && (wd < 0 || d.getUTCDay() === wd)) return years[i] + '-' + ('0' + (mon + 1)).slice(-2) + '-' + ('0' + day).slice(-2);
@@ -191,11 +210,12 @@ function parseDate_(v, tz) {
 }
 // Per-row check data for the verifier: date (as yyyy-mm-dd), job type, town, items, PU/DE details, amount due.
 var VERIFY_COLS = [2, 6, 8, 13, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 31];
-function rowSig_(vals, tz) {
-  return VERIFY_COLS.map(function (c) { var v = vals[c - 1]; return hash_(c === COL_DATE ? (parseDate_(v, tz) || String(v)) : (typeof v === 'number' ? String(v) : String(v == null ? '' : v))); }).join('');
+function rowSig_(vals, tz, year) {
+  return VERIFY_COLS.map(function (c) { var v = vals[c - 1]; return hash_(c === COL_DATE ? (parseDate_(v, tz, year) || String(v)) : (typeof v === 'number' ? String(v) : String(v == null ? '' : v))); }).join('');
 }
 function getState_(id) { try { return JSON.parse(props_().getProperty(STATE_PREFIX + id) || 'null'); } catch (x) { return null; } }
 function setState_(id, st) { props_().setProperty(STATE_PREFIX + id, JSON.stringify(st)); }
+var getStateRaw_ = getState_, setStateRaw_ = setState_;
 
 // ---------- the tab model ----------
 // pendEnd = the first divider row under the PENDING block at the top (column A is no longer a checkbox).
@@ -204,7 +224,7 @@ function snapshot_(sh) {
   var vals = last >= 3 ? sh.getRange(3, 1, last - 2, NCOLS).getValues() : [];
   var pendEnd = 3;
   while (pendEnd - 3 < vals.length && isBool_(vals[pendEnd - 3][0])) pendEnd++;
-  return { vals: vals, pendEnd: pendEnd, tz: sh.getParent ? sh.getParent().getSpreadsheetTimeZone() : 'America/Los_Angeles' };
+  return { vals: vals, pendEnd: pendEnd, tz: sh.getParent ? sh.getParent().getSpreadsheetTimeZone() : 'America/Los_Angeles', year: yearOfTab_(sh.getName ? sh.getName() : '') };
 }
 function rowAt_(snap, r) { return snap.vals[r - 3] || []; }
 function lastRowOf_(snap) { return snap.vals.length + 2; }
@@ -223,11 +243,11 @@ function findOrderRows_(snap, id) {
 }
 // Where one row goes. Returns { row, insertAfter (0 = fill row in place), route, date }.
 function spotFor_(snap, row, pending) {
-  var iso = pending ? null : parseDate_(row[COL_DATE - 1], snap.tz);
+  var iso = pending ? null : parseDate_(row[COL_DATE - 1], snap.tz, snap.year);
   if (!iso) return { insertAfter: Math.max(snap.pendEnd - 1, 2) }; // PENDING block (end of it)
   var free = 0, lastSame = 0, lastBefore = 0, sameRoute = '';
   for (var r = snap.pendEnd + 1; r <= lastRowOf_(snap); r++) {
-    var v = rowAt_(snap, r), d = parseDate_(v[COL_DATE - 1], snap.tz);
+    var v = rowAt_(snap, r), d = parseDate_(v[COL_DATE - 1], snap.tz, snap.year);
     if (!d) continue;
     if (d === iso) {
       lastSame = r;
@@ -292,12 +312,11 @@ function readBack_(sh, rowNums, expected) {
 function deleteRows_(sh, nums) { nums.slice().sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); }); }
 
 // ---------- order ----------
-function handleOrder_(b) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    var ss = ss_(), sh = main_(ss);
-    migrateLegacy_(ss);
+function handleOrderOn_(ss, sh, b, sid) {
+  var tabName_ = function () { return sh.getName(); };
+  var getState_ = function () { return getStateRaw_(sid); };
+  var setState_ = function (_, st) { st.tab = sh.getName(); if (liveOn_()) st.live = true; if (sid !== String(b.orderId)) st.id = String(b.orderId); setStateRaw_(sid, st); };
+  {
     var id = String(b.orderId || ''), isConfirmed = b.event === 'confirmed', test = !!b.test;
     if (!/^\S+$/.test(id)) throw new Error('bad order id');
     var rows = b.rows || [], n = rows.length, st = getState_(id);
@@ -328,7 +347,7 @@ function handleOrder_(b) {
       var st2 = getState_(id);
       if (st2 && st2.e === 'confirmed') {
         var snap2 = snapshot_(sh), tz2 = ss.getSpreadsheetTimeZone();
-        st2.s = prow.map(function (p) { return rowSig_(rowAt_(snap2, p.row), tz2); });
+        st2.s = prow.map(function (p) { return rowSig_(rowAt_(snap2, p.row), tz2, snap2.year); });
         st2.rows = prow.map(function (p) { return p.row; });
         st2.payAt = Date.now();
         setState_(id, st2);
@@ -352,7 +371,7 @@ function handleOrder_(b) {
         }
         SpreadsheetApp.flush();
         var diffs = readBack_(sh, rowNums, expected);
-        setState_(id, { e: 'confirmed', n: n, t: test, at: Date.now(), c: (b.summary || {}).client || '', d: (b.summary || {}).pickupDate || '', s: expected.map(function (v) { return rowSig_(v, snap.tz); }), rows: rowNums });
+        setState_(id, { e: 'confirmed', n: n, t: test, at: Date.now(), c: (b.summary || {}).client || '', d: (b.summary || {}).pickupDate || '', s: expected.map(function (v) { return rowSig_(v, snap.tz, snap.year); }), rows: rowNums });
         var first = Math.min.apply(null, rowNums);
         if (diffs.length) { alertMail_('ALERT: read-back mismatch for online order ' + id, diffs.slice(0, 30).join('\n')); return { ok: true, duplicate: true, rowsWritten: n, verified: false, verifyDetail: diffs.slice(0, 5).join(' | '), tab: tabName_(), firstRow: first, rows: rowNums, test: test }; }
         return { ok: true, duplicate: true, rowsWritten: n, verified: true, rowCount: n, tab: tabName_(), firstRow: first, rows: rowNums, test: test };
@@ -390,13 +409,122 @@ function handleOrder_(b) {
     var diffs = readBack_(sh, placed.rowNums, placed.expected);
     var first = Math.min.apply(null, placed.rowNums);
     if (diffs.length) {
-      setState_(id, { e: isConfirmed ? 'confirmed' : 'pending', n: n, t: test, at: Date.now(), c: (b.summary || {}).client || '', d: (b.summary || {}).pickupDate || '', s: placed.expected.map(function (v) { return rowSig_(v, snap.tz); }), rows: placed.rowNums, verified: false });
+      setState_(id, { e: isConfirmed ? 'confirmed' : 'pending', n: n, t: test, at: Date.now(), c: (b.summary || {}).client || '', d: (b.summary || {}).pickupDate || '', s: placed.expected.map(function (v) { return rowSig_(v, snap.tz, snap.year); }), rows: placed.rowNums, verified: false });
       alertMail_('ALERT: read-back mismatch for online order ' + id, diffs.slice(0, 30).join('\n'));
       return { ok: true, rowsWritten: n, verified: false, verifyDetail: diffs.slice(0, 5).join(' | '), tab: tabName_(), firstRow: first, rows: placed.rowNums, test: test };
     }
-    setState_(id, { e: isConfirmed ? 'confirmed' : 'pending', n: n, t: test, at: Date.now(), c: (b.summary || {}).client || '', d: (b.summary || {}).pickupDate || '', s: placed.expected.map(function (v) { return rowSig_(v, snap.tz); }), rows: placed.rowNums });
+    setState_(id, { e: isConfirmed ? 'confirmed' : 'pending', n: n, t: test, at: Date.now(), c: (b.summary || {}).client || '', d: (b.summary || {}).pickupDate || '', s: placed.expected.map(function (v) { return rowSig_(v, snap.tz, snap.year); }), rows: placed.rowNums });
     return { ok: true, rowsWritten: n, verified: true, tab: tabName_(), firstRow: first, rows: placed.rowNums, test: test, pending: !isConfirmed };
+  }
+}
+
+// ---------- year tabs (Chad t2122u) ----------
+// 2026 dates go on "SCHEDULE 2026", 2027 dates on "SCHEDULE 2027" in the same file (once the team adds it). TARGET_YEAR_TABS
+// (optional JSON, e.g. {"2026":"SCHEDULE 2026","2027":"SCHEDULE 2027"}) overrides; otherwise the year in TARGET_TAB_NAME is
+// swapped ("TEST SCHEDULE 2026" -> "TEST SCHEDULE 2027"). A confirmed row whose year tab is missing is NOT written anywhere
+// else: the whole write fails and an alert goes out (the site keeps retrying until the tab exists).
+var SITE_DEFAULT_YEAR = 2026; // the site writes "Mon, Dec 14" for 2026 and "Mon, Jan 4, 2027" for every other year
+function yearOfTab_(name) { var m = String(name || '').match(/(20\d\d)/); return m ? Number(m[1]) : SITE_DEFAULT_YEAR; }
+function tabForYear_(y) {
+  try { var map = JSON.parse(props_().getProperty(liveOn_() ? 'LIVE_YEAR_TABS' : 'TARGET_YEAR_TABS') || '{}'); if (map && map[String(y)]) return String(map[String(y)]); } catch (x) {}
+  var base = tabName_();
+  return /20\d\d/.test(base) ? base.replace(/20\d\d/, String(y)) : base;
+}
+function yearTabs_(ss) { // every existing target tab for nearby years, base tab first
+  var out = [], seen = {}, base = tabName_(), y0 = yearOfTab_(base);
+  [y0, y0 + 1, y0 - 1, y0 + 2].forEach(function (y) { var nm = tabForYear_(y); if (seen[nm]) return; seen[nm] = 1; var t = ss.getSheetByName(nm); if (t) out.push(t); });
+  return out;
+}
+function rowYear_(cell) {
+  var t = String(cell == null ? '' : cell).trim();
+  if (!t || /^tbd$/i.test(t)) return null;
+  var m = t.match(/,\s*(20\d\d)\s*$/);
+  return m ? Number(m[1]) : SITE_DEFAULT_YEAR;
+}
+function handleOrder_(b) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var ss = ss_();
+    main_(ss); // the base tab must exist
+    migrateLegacy_(ss);
+    var id = String(b.orderId || ''), rows = (b.rows || []).map(function (r) { return r.slice(); });
+    if (!/^\S+$/.test(id)) throw new Error('bad order id');
+    // Photos (N) on the first leg (the pickup row, or the one install row); the link is added after the write.
+    var ph = b.photos || null;
+    if (!ph) { try { ph = JSON.parse(props_().getProperty('P:' + id) || 'null'); } catch (x) { ph = null; } }
+    if (ph && ph.url && ph.n && rows.length && String(rows[0][COL_NOTES - 1]).indexOf('Photos (') < 0) rows[0][COL_NOTES - 1] = String(rows[0][COL_NOTES - 1]) + '\nPhotos (' + ph.n + ')';
+    var years = rows.map(function (r) { return rowYear_(r[COL_DATE - 1]); });
+    var firstYear = years.filter(function (y) { return y; })[0] || null;
+    var groups = {}, order = [];
+    var put = function (nm, k) { if (!groups[nm]) { groups[nm] = []; order.push(nm); } groups[nm].push(k); };
+    if (b.event !== 'confirmed' && b.event !== 'payment') {
+      var pt = firstYear && ss.getSheetByName(tabForYear_(firstYear)) ? tabForYear_(firstYear) : tabName_();
+      rows.forEach(function (_, k) { put(pt, k); });
+    } else {
+      rows.forEach(function (_, k) { put(tabForYear_(years[k] || firstYear || yearOfTab_(tabName_())), k); });
+      order.forEach(function (nm) { if (!ss.getSheetByName(nm)) throw new Error('Target tab "' + nm + '" is missing (needed for ' + id + '). Nothing written. Add the tab (same columns as SCHEDULE 2026), then the site retries.'); });
+    }
+    if (!rows.length) order.push(tabName_());
+    // Confirmed: pending rows of this order on any other year tab are removed first.
+    if (b.event === 'confirmed') yearTabs_(ss).forEach(function (t) {
+      if (groups[t.getName()]) return;
+      var pr = findOrderRows_(snapshot_(t), id).filter(function (p) { return p.pending; }).map(function (p) { return p.row; });
+      if (pr.length) { deleteRows_(t, pr); SpreadsheetApp.flush(); }
+    });
+    var results = [];
+    order.forEach(function (nm) {
+      var sh = ss.getSheetByName(nm), idx = groups[nm] || [], ty = yearOfTab_(nm);
+      var sub = idx.map(function (k) { var r = rows[k].slice(); var d = String(r[COL_DATE - 1] || ''); if (years[k] && years[k] === ty) r[COL_DATE - 1] = d.replace(/,\s*20\d\d\s*$/, ''); return r; });
+      var bb = {}; for (var key in b) bb[key] = b[key]; bb.rows = sub;
+      var res = handleOrderOn_(ss, sh, bb, order.length === 1 ? id : id + '@' + nm);
+      results.push(res);
+      if (ph && ph.url && res && res.rows && res.rows.length) linkPhotos_(sh, id, ph.url);
+    });
+    results.forEach(function (r) { if (r) r.live = liveOn_(); });
+    if (results.length === 1) return results[0];
+    var tot = 0, rowsAll = [], allDup = true, ver = true;
+    results.forEach(function (r) { tot += Number(r.rowsWritten != null ? r.rowsWritten : (r.rowCount || 0)); (r.rows || []).forEach(function (x) { rowsAll.push(x); }); if (!r.duplicate) allDup = false; if (r.verified === false) ver = false; });
+    return { ok: results.every(function (r) { return r.ok; }), rowsWritten: tot, rowCount: tot, duplicate: allDup, verified: ver, tab: order.join(' + '), firstRow: results[0].firstRow, rows: rowsAll, test: !!b.test, tabs: results.map(function (r) { return { tab: r.tab, rows: r.rows }; }) };
   } finally { lock.releaseLock(); }
+}
+
+// ---------- photos (Chad t2122u) ----------
+// One folder per order in the CAD account's Drive: "CAD Online Order Photos/<order id> <customer>". Private to the CAD account
+// (never shared publicly). PHOTOS_FOLDER_ID (optional) sets the parent folder.
+function photoRoot_() {
+  var pid = String(props_().getProperty('PHOTOS_FOLDER_ID') || '').trim();
+  if (pid) return DriveApp.getFolderById(pid);
+  var it = DriveApp.getFoldersByName('CAD Online Order Photos');
+  return it.hasNext() ? it.next() : DriveApp.createFolder('CAD Online Order Photos');
+}
+function handlePhoto_(b) {
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    var id = String(b.orderId || '');
+    if (!/^[A-Za-z0-9-]+$/.test(id)) throw new Error('bad order id');
+    var name = String(b.name || '').replace(/[^\w.-]/g, '').slice(0, 80);
+    if (!name) throw new Error('bad file name');
+    var root = photoRoot_(), folder = null, it = root.getFolders();
+    while (it.hasNext()) { var f = it.next(); if (f.getName().indexOf(id + ' ') === 0 || f.getName() === id) { folder = f; break; } }
+    if (!folder) folder = root.createFolder((id + ' ' + String(b.customer || '').replace(/[\\/:*?"<>|]/g, '').trim()).trim().slice(0, 100));
+    if (!folder.getFilesByName(name).hasNext()) folder.createFile(Utilities.newBlob(Utilities.base64Decode(String(b.b64 || '')), String(b.mime || 'image/jpeg'), name));
+    var count = 0, fi = folder.getFiles(); while (fi.hasNext()) { fi.next(); count++; }
+    props_().setProperty('P:' + id, JSON.stringify({ url: folder.getUrl(), n: count }));
+    return { ok: true, url: folder.getUrl(), count: count };
+  } finally { lock.releaseLock(); }
+}
+// "Photos (N)" in Update Notes becomes a link to the order's photo folder (rich text; the cell text stays the same).
+function linkPhotos_(sh, id, url) {
+  try {
+    var snap = snapshot_(sh);
+    findOrderRows_(snap, id).forEach(function (p) {
+      var txt = String(rowAt_(snap, p.row)[COL_NOTES - 1] || ''), at = txt.indexOf('Photos (');
+      if (at < 0) return;
+      var end = txt.indexOf(')', at) + 1;
+      sh.getRange(p.row, COL_NOTES).setRichTextValue(SpreadsheetApp.newRichTextValue().setText(txt).setLinkUrl(at, end, url).build());
+    });
+  } catch (e) { console.error('photo link failed: ' + e); }
 }
 
 // ---------- one-time move off the old tabs ----------
@@ -420,7 +548,7 @@ function migrateLegacy_(ss) {
     order.forEach(function (id) {
       if (findOrderRows_(snap, id).length) { skipped.push(id); return; }
       var test = k === 1, placed = placeRows_(sh, snap, groups[id], id, test, false);
-      setState_(id, { e: 'confirmed', n: placed.rowNums.length, t: test, at: Date.now(), c: String(groups[id][0][15] || ''), d: '', s: placed.expected.map(function (v) { return rowSig_(v, snap.tz); }) });
+      setState_(id, { e: 'confirmed', n: placed.rowNums.length, t: test, at: Date.now(), c: String(groups[id][0][15] || ''), d: '', s: placed.expected.map(function (v) { return rowSig_(v, snap.tz, snap.year); }) });
       moved.push(id + ' -> rows ' + placed.rowNums.join(','));
     });
   });
@@ -439,13 +567,18 @@ function handleDays_() {
   // v5 (route-aware time windows): every date also gets `stops` = its job rows in sheet order, each { town: TOWN REF (H),
   // type: JOB TYPE (F), win: Arrival Time Window (K), at: Arrival Time (L) }, for dates from yesterday on. Read-only, as before.
   function rec(iso) { return days[iso] || (days[iso] = { routes: [], jobRows: 0, off: false, offWhy: '', stops: [] }); }
-  var main = daysSh_(), last = main.getLastRow();
+  var main = daysSh_(), last = main.getLastRow(), version = 0, tabsRead = [];
   var fromIso = Utilities.formatDate(new Date(Date.now() - 864e5), tz, 'yyyy-MM-dd');
   function cellText(x) { return x instanceof Date ? Utilities.formatDate(x, tz, 'h:mm a') : String(x == null ? '' : x).trim(); }
+  // Year tabs (Chad t2122u): "SCHEDULE 2026" plus "SCHEDULE 2027" (and so on) when the team has added them.
+  var dname = main.getName(), dy = yearOfTab_(dname), dtabs = [main];
+  [dy + 1, dy + 2, dy - 1].forEach(function (y) { if (!/20\d\d/.test(dname)) return; var t = ss.getSheetByName(dname.replace(/20\d\d/, String(y))); if (t) dtabs.push(t); });
+  dtabs.forEach(function (tab) {
+  var ty = yearOfTab_(tab.getName()); last = tab.getLastRow(); version += last; tabsRead.push(tab.getName());
   if (last >= 3) {
-    var v = main.getRange(3, 1, last - 2, 12).getValues(); // A..L
+    var v = tab.getRange(3, 1, last - 2, 12).getValues(); // A..L
     for (var i = 0; i < v.length; i++) {
-      var iso = parseDate_(v[i][1], tz); if (!iso) continue;
+      var iso = parseDate_(v[i][1], tz, ty); if (!iso) continue;
       var d = rec(iso), e = String(v[i][4] || '').trim(), f = String(v[i][5] || '').trim(), st = String(v[i][8] || ''), tg = tagOf_(v[i][9]);
       var stop = (iso >= fromIso && JOB_RE.test(f) && !/^PENDING JOB/i.test(f)) ? { town: String(v[i][7] || '').trim().slice(0, 60), type: f.slice(0, 30), win: cellText(v[i][10]).slice(0, 40), at: cellText(v[i][11]).slice(0, 20) } : null;
       if (tg) { if (!tg.test && !tg.pending && JOB_RE.test(f)) { d.jobRows++; d.onlineRows = (d.onlineRows || 0) + 1; if (stop) d.stops.push(stop); } continue; }
@@ -455,6 +588,7 @@ function handleDays_() {
       if ((e && !NOISE_RE.test(e) && OFF_RE.test(e)) || /don'?t book/i.test(st)) { d.off = true; d.offWhy = e || st; }
     }
   }
+  });
   var cal = ss.getSheetByName(TAB_CAL);
   if (cal && cal.getLastRow() >= 2) {
     var cv = cal.getRange(2, 1, cal.getLastRow() - 1, 8).getValues();
@@ -468,7 +602,7 @@ function handleDays_() {
       cd.crew = String(cv[q][5] || ''); cd.vehicle = String(cv[q][6] || ''); cd.calNote = String(cv[q][7] || '');
     }
   }
-  return { ok: true, days: days, digest: 6, sheetVersion: main.getLastRow(), generatedAt: new Date().toISOString() };
+  return { ok: true, days: days, digest: 7, tabs: tabsRead, sheetVersion: version, generatedAt: new Date().toISOString() };
 }
 
 // ---------- ROUTE CALENDAR: one-tab rule, the bridge never creates it. If the team ever adds that tab, missing dates are seeded. ----------
@@ -492,14 +626,16 @@ function handleSeed_(b) {
 // b.orderIds: every order the server has CONFIRMED (non-test). Reports paid orders with no rows, and paid online-order rows
 // (not TEST, not PENDING) whose id the server does not know.
 function handleReconcile_(b) {
-  var ss = ss_(), sh = main_(ss), known = {}, missing = [], orphans = [], seen = {};
+  var ss = ss_(), known = {}, missing = [], orphans = [], seen = {};
+  main_(ss);
   (b.orderIds || []).forEach(function (id) { known[id] = true; });
-  if (sh && sh.getLastRow() >= 3) {
+  yearTabs_(ss).forEach(function (sh) {
+    if (sh.getLastRow() < 3) return;
     sh.getRange(3, COL_NOTES, sh.getLastRow() - 2, 1).getValues().forEach(function (r, i) {
       var t = tagOf_(r[0]);
-      if (t && !t.test && !t.pending) { seen[t.id] = (seen[t.id] || 0) + 1; if (!known[t.id]) orphans.push({ orderId: t.id, row: i + 3 }); }
+      if (t && !t.test && !t.pending) { seen[t.id] = (seen[t.id] || 0) + 1; if (!known[t.id]) orphans.push({ orderId: t.id, row: i + 3, tab: sh.getName() }); }
     });
-  }
+  });
   Object.keys(known).forEach(function (id) { if (!seen[id]) missing.push(id); });
   var out = { ok: true, missing: missing, orphans: orphans, checked: Object.keys(known).length };
   if (missing.length || orphans.length) alertMail_('ALERT: schedule and orders do not match (' + missing.length + ' paid order(s) missing, ' + orphans.length + ' row(s) without an order)', 'Paid orders missing from SCHEDULE 2026: ' + missing.join(', ') + '\nSCHEDULE 2026 rows with no matching order: ' + orphans.map(function (o) { return o.orderId + ' (row ' + o.row + ')'; }).join(', '));
@@ -508,13 +644,18 @@ function handleReconcile_(b) {
 
 // ---------- independent verifier (time trigger) ----------
 function verifyAll() {
-  var ss = ss_(), sh = main_(ss), all = props_().getProperties(), tz = ss.getSpreadsheetTimeZone();
-  var days = handleDays_().days, snap = snapshot_(sh), cutoff = Date.now() - 60 * 864e5, problems = [], checked = 0;
+  CTX.live = false;
+  var ss = ss_(), base = main_(ss), all = props_().getProperties(), tz = ss.getSpreadsheetTimeZone();
+  var books = {}, bookOf = function (live) { CTX.live = !!live; var k = liveOn_() ? 'L' : 'T'; if (!books[k]) { var s0 = ss_(); books[k] = { ss: s0, base: main_(s0) }; } return books[k]; };
+  var snaps = {}, snapOf = function (nm, live) { var bk = bookOf(live), key = (liveOn_() ? 'L:' : 'T:') + nm; if (!snaps[key]) { var t = bk.ss.getSheetByName(nm) || bk.base; snaps[key] = snapshot_(t); snaps[key].name = t.getName(); } return snaps[key]; };
+  var days = handleDays_().days, cutoff = Date.now() - 60 * 864e5, problems = [], checked = 0;
   var state = {}; try { state = JSON.parse(all.VERIFY_STATE2 || '{}'); } catch (x) { state = {}; }
   var NAMES = { 2: 'Date', 6: 'JOB TYPE', 8: 'TOWN REF', 13: 'Items', 14: 'PU Address', 15: 'PU Business', 16: 'PU Contact', 17: 'PU Phone', 18: 'PU Notes', 21: 'DE Address', 22: 'DE Business', 23: 'DE Contact', 24: 'DE Phone', 25: 'DE Notes', 31: 'Amount Due' };
   Object.keys(all).forEach(function (k) {
     if (k.indexOf(STATE_PREFIX) !== 0) return;
     var id = k.substr(STATE_PREFIX.length), r; try { r = JSON.parse(all[k]); } catch (x) { return; }
+    if (r && r.id) id = r.id; // year-split order: state key "<id>@<tab>"
+    var snap = snapOf((r && r.tab) || bookOf(r && r.live).base.getName(), r && r.live), tabName_ = function () { return snap.name; };
     if (!r || r.at < Date.now() - 120 * 864e5) { props_().deleteProperty(k); return; }
     if (r.e !== 'confirmed' || r.at < cutoff) return;
     checked++;
@@ -523,17 +664,17 @@ function verifyAll() {
     else if (rows.length !== r.n) msg.push('has ' + rows.length + ' rows, expected ' + r.n + (rows.length > r.n ? ' (DUPLICATE?)' : ' (a row is missing)'));
     else {
       for (var q = 0; q < rows.length; q++) {
-        var act = rowAt_(snap, rows[q]), sig = rowSig_(act, tz), want = (r.s || [])[q] || '';
+        var act = rowAt_(snap, rows[q]), sig = rowSig_(act, tz, snap.year), want = (r.s || [])[q] || '';
         for (var c = 0; c < VERIFY_COLS.length; c++) if (want && sig.substr(c * 6, 6) !== want.substr(c * 6, 6)) msg.push('row ' + rows[q] + ' ' + NAMES[VERIFY_COLS[c]] + ' CHANGED after booking (now [' + String(act[VERIFY_COLS[c] - 1]).slice(0, 60) + '])');
-        var iso = parseDate_(act[1], tz), day = iso && days[iso];
+        var iso = parseDate_(act[1], tz, snap.year), day = iso && days[iso];
         if (day && day.off) msg.push('row ' + rows[q] + ' is on ' + act[1] + ', which the sheet marks off ("' + day.offWhy + '")');
       }
     }
     if (msg.length) {
       var crit = msg.some(function (m) { return /MISSING|DUPLICATE|missing|marks off/.test(m) || /(Date|JOB TYPE|TOWN REF|PU Address|DE Address|Amount Due) CHANGED/.test(m); });
-      var h = msg.join('|'), s = state[id] || {};
-      if (s.h !== h || (crit && Date.now() - (s.at || 0) > 12 * 3600e3)) { state[id] = { h: h, at: Date.now() }; problems.push((crit ? 'CRITICAL ' : 'WARNING ') + (r.t ? '[TEST] ' : '') + id + ' (' + (r.c || '') + '): ' + msg.join('; ')); }
-    } else if (state[id]) { delete state[id]; }
+      var vk = r.id ? k : id, h = msg.join("|"), s = state[vk] || {};
+      if (s.h !== h || (crit && Date.now() - (s.at || 0) > 12 * 3600e3)) { state[vk] = { h: h, at: Date.now() }; problems.push((crit ? 'CRITICAL ' : 'WARNING ') + (r.t ? '[TEST] ' : '') + id + ' (' + (r.c || '') + '): ' + msg.join('; ')); }
+    } else if (state[r.id ? k : id]) { delete state[r.id ? k : id]; }
   });
   props_().setProperty('VERIFY_STATE2', JSON.stringify(state));
   if (problems.length) alertMail_('ALERT: online-order check found ' + problems.length + ' problem(s) on the schedule', problems.join('\n\n') + '\n\nCHANGED means a team member edited the row after booking. If a client date or address changed on purpose, make sure the client was told.');
@@ -552,7 +693,7 @@ function rebaselineTestOrders(ids) {
     if (!st.t) { out.push(id + ': NOT a test order, skipped'); return; }
     var rows = findOrderRows_(snap, id).filter(function (p) { return !p.pending; }).map(function (p) { return p.row; });
     if (rows.length !== st.n) { out.push(id + ': has ' + rows.length + ' rows, expected ' + st.n + ', skipped'); return; }
-    st.s = rows.map(function (r) { return rowSig_(rowAt_(snap, r), tz); }); st.rows = rows; st.rebaselinedAt = Date.now();
+    st.s = rows.map(function (r) { return rowSig_(rowAt_(snap, r), tz, snap.year); }); st.rows = rows; st.rebaselinedAt = Date.now();
     setState_(id, st); delete vstate[id];
     out.push(id + ': re-baselined rows ' + rows.join(', '));
   });
@@ -560,6 +701,8 @@ function rebaselineTestOrders(ids) {
   Logger.log(out.join('\n'));
   return out;
 }
+// Run once from the editor after pasting v7 so the Drive (photos) permission is granted.
+function authorizeDrive() { var r = photoRoot_(); Logger.log('Photos folder: ' + r.getUrl()); return r.getUrl(); }
 function installTriggers() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'verifyAll') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('verifyAll').timeBased().everyMinutes(30).create();

@@ -39,3 +39,22 @@ The script writes orders onto SCHEDULE 2026 only (one tab). It never edits team-
 - Capacity for a date = 8 job rows (Samantha, Nov 18 2026; the ROUTE CALENDAR capacity column can only lower it for a day) minus job rows on SCHEDULE 2026 and ONLINE ORDERS minus live holds. At 6 rows the CAD inbox is alerted, at 8 the date is full.
 - Review rules (lib/date-guard-rules.js): remote areas (Sacramento/Tahoe, San Diego, Palm Springs & desert) are pencil-in requests; an Orange County Monday is never offered and goes to review; NEED HELPER (over 150 lb, any sofa or heavy furniture, ladder/stairwell/custom installs) holds the date; rush and dedicated trips are quoted. These orders are saved as pending requests (nothing charged, date held 72 h, CAD inbox alerted); approving one in the admin page confirms the shown price and opens payment (the admin page shows the client's payment link; the site itself does not send customer email yet, it writes it to the outbox). Switches: `HELPER_HOLD_ORDERS=0`, config.scheduling.helperRules.
 - Alerts to the CAD inbox: REVIEW NEEDED (new pending request), NEW ONLINE ORDER (rows saved), Getting busy / FULL (a date at 6 / 8 rows), plus the existing failure, mismatch and exception alerts.
+
+## v7 update (Chad t2122u / t2127u): year tabs, photos, go-live staging
+Done by the CAD Google account (contact@californiaartdelivery.com) in the "CAD online orders bridge" project:
+1. Replace Code.gs with `apps-script/Code.gs` (v7) > Save.
+2. Select `authorizeDrive` > Run > approve the new Google Drive permission (photos go to "CAD Online Order Photos" in this
+   account's Drive, one private folder per order).
+3. Project Settings > Script properties: add `LIVE_SPREADSHEET_ID` = `1E4PDjudgBIXnuOtvHO-Ywc4Fp-Gxiy5qr6yGI_4fXhg` and
+   `LIVE_TAB_NAME` = `SCHEDULE 2026`. These do nothing until Render has `LIVE_PAYMENTS=1`. Leave `TARGET_*` on the test sheet.
+4. Deploy > Manage deployments > pencil (Edit) > Version: New version > Deploy (same /exec URL).
+5. 2027: when the team adds a "SCHEDULE 2027" tab (same header rows as SCHEDULE 2026) to the live file, and a
+   "TEST SCHEDULE 2027" tab to the test file for testing, 2027 dates go there automatically. Until then the site offers no 2027
+   dates (no route data), and a 2027 row is never written onto the 2026 tab.
+
+## Go live (one step, only after Chad's go-ahead)
+Render > cad-ordering-test > Environment: `STRIPE_SECRET_KEY` = the CAD live secret key (sk_live_… or restricted rk_live_…),
+`STRIPE_WEBHOOK_SECRET` = the whsec_… of the live webhook endpoint `https://<site>/api/stripe/webhook` (events
+checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed), and
+`LIVE_PAYMENTS` = `1`. Save (Render restarts). With LIVE_PAYMENTS=1: live keys only, mock payments off, no TEST ORDER tag,
+paid orders go onto the real SCHEDULE 2026 / 2027. Rollback: delete LIVE_PAYMENTS (and the live key) and save.
