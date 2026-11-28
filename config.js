@@ -399,6 +399,13 @@ module.exports = {
           windows: ['late_morning', 'midday'] },
         { id: 'wed-eastbay-return', dow: 3, routePrimary: ['BayWest'], zones: ['EastBay'], offRouteCities: ['livermore'], label: 'Wed evening, quick stop only',
           windows: ['evening', 'late_evening'], quickStopOnly: true, lastResort: true },
+        //  late-day (Chad t2122u): "SB (late afternoon/evening)" on the Monday LA run, or one named overnight stop ("stay the night in
+        //    Pismo Beach"): that area is a late-day stop. "stay the night in Central California or Santa Barbara" names no single place.
+        { id: 'late-day', fromLateText: true, label: 'Late-day stop', windows: ['late_afternoon', 'early_evening', 'evening'] },
+        //  fri-bay-late-quick (Chad t2122u): Friday "SF/Silicon Valley (late & if quick)": a quick San Jose / SF stop in the evening,
+        //    offered only as a fallback, exactly like Wednesday evening East Bay (quick stops only, last resort).
+        { id: 'fri-bay-late-quick', fromLateQuickText: true, label: 'Evening, quick stop only',
+          windows: ['evening', 'late_evening'], quickStopOnly: true, lastResort: true },
       ],
     },
     // Live sheet data older than this hides every route date (Dot, CAD-ROUTE-REGIONS-001 #1). Matches lib/sheet-days FRESH_MS.

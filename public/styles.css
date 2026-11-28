@@ -552,3 +552,4 @@ details.handling .handling-body .toggle{padding-bottom:0}
 }
 [data-panel="install-upsell"] .seg, [data-panel="install-upsell"] .seg button{min-width:0;max-width:100%;overflow-wrap:anywhere}
 [data-panel="install-upsell"] .seg button .fee{white-space:normal;overflow-wrap:anywhere}
+.ded-near{margin:2px 0 8px;line-height:1.7}.ded-near button.edit{font-weight:600}

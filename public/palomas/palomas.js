@@ -12,7 +12,7 @@ const S = {
   placedBy: '', placedOther: '', pickup: 'salinas', items: [], courtesy: false, staffOpen: false, payOpen: false, unlocked: false, pin: '', pinFor: '', pinVal: '', puMore: false, deMore: false, undo: null, staffMsg: '', staffVal: '', puFrom: '', deFrom: '',
   payer: 'client', card: '', exp: '', cvc: '', payError: '', quoteBusy: false,
   pickupDate: '', deliveryDate: '', puDays: [], deDays: [], quote: null, submitting: false, errors: [], showErrors: false,
-  dedicatedPickup: false, dedicatedDelivery: false, customDate: false, customDateNote: '', dedicatedBlocked: null,
+  dedicatedPickup: false, dedicatedDelivery: false, customDate: false, customDateNote: '', dedicatedBlocked: null, dedicatedWhy: null, dedicatedNear: null,
   service: 'pickup_delivery', installUpsell: '', wallType: '', installFitMsg: '', installBaseTotal: 0, upsellShownTracked: false, showInstallErrors: false,
 };
 let uid = 1, cat = 'All', quoteTok = 0, availTok = 0, qTimer = 0, aTimer = 0, availPending = false;
@@ -148,6 +148,7 @@ function problems() {
   if (!q.special && !outOfState() && /^\d{5}/.test(d.zip)) {
     if (S.customDate) {
       if (!String(S.customDateNote || '').trim()) add('Which dates would work', '#customDateNote', 'Please tell us which dates would work.');
+      else if (customNoteProblem()) add('Which dates would work', '#customDateNote', customNoteProblem());
     } else {
       const puErr = S.dedicatedPickup ? dedDateProblem(S.pickupDate, 'pickup') : '';
       const deErr = S.dedicatedDelivery ? dedDateProblem(S.deliveryDate, 'delivery') : '';
@@ -347,13 +348,50 @@ function dedDateProblem(iso, side) {
   if (!R.allowSundays && new Date(iso + 'T12:00:00Z').getUTCDay() === 0) return 'Please pick a day other than Sunday.';
   if ((R.blocked || []).includes(iso)) return 'We’re closed that day. Please pick another date.';
   const full = (S.dedicatedBlocked && S.dedicatedBlocked[side === 'pickup' ? 'pickup' : 'delivery']) || [];
+  const why = (S.dedicatedWhy && S.dedicatedWhy[side === 'pickup' ? 'pickup' : 'delivery']) || {};
+  if (why[iso]) return `${why[iso]} Please pick one of the dates listed below, or request a custom date.`;
   if (full.includes(iso)) return 'That date is fully booked. Please pick another date, or request a custom date below.';
+  return '';
+}
+// Dates the team is near this address (Chad t2122u): one tap fills the date field.
+function dedNearHtml(side, head) {
+  const all = S.dedicatedNear && S.dedicatedNear[side === 'pickup' ? 'pickup' : 'delivery'];
+  if (!all) return '';
+  const min = dedMin(side), near = all.filter((x) => !min || x.date >= min);
+  if (!near.length) return '<p class="mini ded-near">Our team’s schedule near you isn’t set yet. Request a custom date below and we’ll schedule it.</p>';
+  return `<p class="mini ded-near">${head || 'Dates our team is near you'}: ${near.map((x) => `<button type="button" class="linkbtn" data-dedpick="${side}" data-iso="${esc(x.date)}">${esc(x.label)}</button>`).join(' · ')}</p>`;
+}
+const MONS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+function customNoteDates(note) {
+  const txt = String(note || ''), out = [], now = new Date(), y0 = now.getFullYear();
+  const today = `${y0}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const mk = (y, m, d) => { if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null; let yy = y || y0, iso = `${yy}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; if (!y && iso < today) iso = `${yy + 1}-${iso.slice(5)}`; return iso; };
+  const push = (iso, idx) => { if (iso && !out.some((x) => x.iso === iso)) out.push({ iso, week: /week of\s*$/i.test(txt.slice(Math.max(0, idx - 12), idx)) }); };
+  let m;
+  const a = /\b(20\d\d)-(\d\d)-(\d\d)\b/g; while ((m = a.exec(txt))) push(mk(+m[1], +m[2], +m[3]), m.index);
+  const b = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g; while ((m = b.exec(txt))) push(mk(m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : 0, +m[1], +m[2]), m.index);
+  const c = /\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(20\d\d))?\b/gi; while ((m = c.exec(txt))) push(mk(m[3] ? +m[3] : 0, MONS[m[1].toLowerCase()], +m[2]), m.index);
+  return out;
+}
+function customNoteProblem() {
+  const ds = customNoteDates(S.customDateNote);
+  if (!ds.length) return '';
+  const sides = ['pickup', 'delivery'].filter((sd) => dedOn(sd));
+  const use = sides.length ? sides : ['pickup', 'delivery'];
+  const maps = use.map((sd) => S.dedicatedWhy && S.dedicatedWhy[sd]).filter(Boolean);
+  for (const d of ds) {
+    if (d.week || !maps.length || maps.some((mp) => !mp[d.iso])) continue;
+    const near = [...new Set(use.flatMap((sd) => ((S.dedicatedNear && S.dedicatedNear[sd]) || []).map((x) => x.label)))].slice(0, 6);
+    return `${maps.map((mp) => mp[d.iso]).find(Boolean)} ${near.length ? `Dates our team is near you: ${near.join(' · ')}.` : 'Please name a later date and we’ll schedule it.'}`;
+  }
   return '';
 }
 const lastDedSide = () => (dedOn('delivery') ? 'delivery' : 'pickup');
 const customDateBlock = (side) => `<div class="ded-custom">
     <label class="chk"><input type="checkbox" data-customdate="1" ${S.customDate ? 'checked' : ''}> Request a custom date</label>
-    ${S.customDate && side === lastDedSide() ? `<label class="field"><span class="lbl">Which dates would work?</span><textarea id="customDateNote" rows="3" maxlength="500" placeholder="For example: any weekday the week of Dec 14">${esc(S.customDateNote)}</textarea><p class="mini">We’ll schedule it and confirm the date with you before anything is charged.</p></label>` : ''}
+    ${S.customDate && side === lastDedSide() ? `<label class="field"><span class="lbl">Which dates would work?</span><textarea id="customDateNote" rows="3" maxlength="500" placeholder="For example: any weekday the week of Dec 14">${esc(S.customDateNote)}</textarea><p class="mini">We’ll schedule it and confirm the date with you before anything is charged.</p></label>
+      ${customNoteProblem() ? `<p class="mini ded-err" role="alert">${esc(customNoteProblem())}</p>` : ''}
+      ${['pickup', 'delivery'].filter((sd) => dedOn(sd)).map((sd) => dedNearHtml(sd, dedOn('pickup') && dedOn('delivery') ? `${sd === 'pickup' ? 'Pickup' : 'Delivery'}: dates our team is near` : '')).join('')}` : ''}
   </div>`;
 function dedBox(side) {
   const on = dedOn(side), R = (CFG && CFG.dedicated) || {};
@@ -366,7 +404,7 @@ function dedBox(side) {
     <label class="ded-toggle"><span class="ded-lab">Select a dedicated trip</span><span class="sw"><input type="checkbox" data-dedtoggle="${side}" ${on ? 'checked' : ''} aria-label="Select a dedicated trip for the ${lab.toLowerCase()}"><i></i></span></label>
     <p class="ded-help">A van and crew just for your job, on a date that works for you.</p>
     ${on && !S.customDate ? `<div class="ded-date"><label class="field"><span class="lbl">${lab} date</span><input id="${id}" type="date" data-deddate="${side}" min="${esc(dedMin(side))}" max="${esc(R.max || '')}" value="${esc(v || '')}"></label>
-      ${prob ? `<p class="mini ded-err" role="alert">${esc(prob)}</p>` : ''}</div>` : ''}
+      ${prob ? `<p class="mini ded-err" role="alert">${esc(prob)}</p>` : ''}${dedNearHtml(side)}</div>` : ''}
     ${on ? customDateBlock(side) : ''}
   </div>`;
 }
@@ -449,7 +487,7 @@ async function refreshDates() {
   }
   const { ok, j } = await api('/api/palomas/availability', { ...payload(), leg: 'pickup', from: S.puFrom });
   if (tok !== availTok) return;
-  if (ok && j.dedicatedBlocked) S.dedicatedBlocked = j.dedicatedBlocked;
+  if (ok && j.dedicatedBlocked) { S.dedicatedBlocked = j.dedicatedBlocked; S.dedicatedWhy = j.dedicatedWhy || null; S.dedicatedNear = j.dedicatedNear || null; }
   S.puDays = ok ? (j.days || []) : [];
   if (!dedOn('pickup') && !S.puDays.some((x) => x.date === S.pickupDate)) S.pickupDate = (S.puDays.find((x) => !x.quickStop) || {}).date || ''; // a quick stop is never the default
   await refreshDelivery(tok);
@@ -461,7 +499,7 @@ async function refreshDelivery(tok = availTok) {
   if (!puForDel && !dedOn('delivery')) { S.deDays = []; if (!dedOn('delivery')) S.deliveryDate = ''; renderDays(); availPending = false; return; }
   const { ok, j } = await api('/api/palomas/availability', { ...payload(), leg: 'dropoff', pickupDate: puForDel || S.pickupDate, from: S.deFrom });
   if (tok !== availTok) return;
-  if (ok && j.dedicatedBlocked) S.dedicatedBlocked = j.dedicatedBlocked;
+  if (ok && j.dedicatedBlocked) { S.dedicatedBlocked = j.dedicatedBlocked; S.dedicatedWhy = j.dedicatedWhy || null; S.dedicatedNear = j.dedicatedNear || null; }
   S.deDays = ok ? (j.days || []) : [];
   if (!dedOn('delivery') && !S.deDays.some((x) => x.date === S.deliveryDate)) S.deliveryDate = (S.deDays.find((x) => !x.quickStop) || {}).date || '';
   renderDays(); renderSummary(); availPending = false;
@@ -1035,6 +1073,8 @@ function bind() {
   const datesRoot = $('#sec-dates');
   datesRoot.addEventListener('click', (e) => {
     if (e.target.closest('[data-off]')) { e.preventDefault(); return; }
+    const dp = e.target.closest('[data-dedpick]');
+    if (dp) { if (S.customDate) { S.customDate = false; S.customDateNote = ''; } if (dp.dataset.dedpick === 'pickup') S.pickupDate = dp.dataset.iso; else S.deliveryDate = dp.dataset.iso; scheduleQuote(); renderDays(); renderSummary(); return; }
     const pu = e.target.closest('[data-pu]');
     if (pu) { S.pickupDate = pu.dataset.pu; if (S.deliveryDate && S.deliveryDate < S.pickupDate) { S.deliveryDate = ''; S.deFrom = ''; S.deMore = false; } renderDays(); refreshDelivery(); scheduleQuote(); return; }
     const de = e.target.closest('[data-de]');
@@ -1064,6 +1104,7 @@ function bind() {
   datesRoot.addEventListener('input', (e) => {
     if (e.target.id === 'customDateNote') { S.customDateNote = e.target.value; e.target.classList.remove('bad'); }
   });
+  datesRoot.addEventListener('focusout', (e) => { if (e.target.id === 'customDateNote') renderDays(); });
   // summary
   $('#sumBody').addEventListener('change', (e) => { if (e.target.id === 'mc') { S.courtesy = e.target.checked; runQuote(); } });
   $('#sumBody').addEventListener('click', (e) => {

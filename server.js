@@ -28,7 +28,10 @@ const ADMIN_ON = ADMIN_KEY.length >= 16 && ADMIN_KEY !== 'cad-admin';
 if (!ADMIN_ON) console.warn('Admin is OFF: set ADMIN_KEY to a long random value (16+ characters) to turn it on.');
 // TEST_MODE=1 allows the mock card / ACH / Apple Pay / Google Pay path (no real money). Without it, and without
 // Stripe, payments are refused instead of silently confirming jobs.
-const TEST_MODE = /^(1|true|yes)$/i.test(String(process.env.TEST_MODE || ''));
+// LIVE_PAYMENTS=1 is the one-step go-live switch (Chad t2127u): real Stripe payments (live key required), no mock payments even
+// if TEST_MODE is still set, no TEST ORDER tag, and the schedule bridge writes to the real SCHEDULE (live:true on every call).
+const LIVE = require('./lib/live-mode');
+const TEST_MODE = !LIVE.on() && /^(1|true|yes)$/i.test(String(process.env.TEST_MODE || ''));
 const storage = require('./lib/storage');
 const { TYPES, framingErrors, itemLine, isHungItem, routeDecorMirror, expandPieces, hasMultiQty, legacyQtyRecord, legacyNote, piecesOf, pieceLabel, MAX_PIECES } = require('./lib/itemtypes');
 const DISCOUNTS = require('./lib/discounts');
@@ -37,12 +40,14 @@ const VALID = require('./public/validate');
 const ORDERS = path.join(storage.dir('data'), 'orders.json');
 const CUSTOMERS = path.join(storage.dir('data'), 'customers.json');
 
-// Stripe: TEST MODE ONLY. Live keys are refused in this prototype.
+// Stripe: test keys only, unless LIVE_PAYMENTS=1, which accepts only live keys (sk_live_ / rk_live_) and refuses test keys.
 let stripe = null;
 const key = process.env.STRIPE_SECRET_KEY || '';
-if (key.startsWith('sk_test_')) stripe = require('stripe')(key);
-else if (key) console.warn('STRIPE_SECRET_KEY is not a test key (sk_test_…). Refusing; using mock payments.');
-console.log(stripe ? 'Payments: Stripe Checkout (TEST mode) — card + ACH' : TEST_MODE ? 'Payments: MOCK (TEST_MODE=1) — card + ACH' : 'Payments: OFF (no Stripe key and TEST_MODE is not set)');
+const keyProblem = LIVE.keyProblem(key);
+if (key && !keyProblem) stripe = require('stripe')(key);
+else if (key) console.warn('STRIPE_SECRET_KEY refused: ' + keyProblem);
+if (LIVE.on()) LIVE.startupProblems(key).forEach((p) => console.error('LIVE_PAYMENTS=1 but ' + p));
+console.log(stripe ? `Payments: Stripe Checkout (${LIVE.on() ? 'LIVE, real money' : 'TEST mode'}) — card + ACH` : TEST_MODE ? 'Payments: MOCK (TEST_MODE=1) — card + ACH' : 'Payments: OFF (no usable Stripe key and TEST_MODE is not set)');
 
 // Older saved orders may carry a quantity on a piece. Reading them expands that into separate pieces (one entry = one piece), so nothing downstream ever sees qty > 1.
 // A stored order is never silently converted: the original entry (with its quantity) is kept in order.legacyQty and the order is flagged
@@ -72,8 +77,15 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
   if (!stripe || !secret) return res.status(503).json({ error: 'webhook not configured' });
   let evt;
   try { evt = stripe.webhooks.constructEvent(req.body, req.get('stripe-signature'), secret); } catch (e) { return res.status(400).json({ error: 'bad signature' }); }
+  // Live and test never mix (Chad t2127u): a test-mode event is ignored on the live site and a live event on the test site.
+  if (typeof evt.livemode === 'boolean' && evt.livemode !== LIVE.on()) return res.json({ received: true, ignored: 'mode mismatch' });
   const hit = STRIPE_CO.orderFromEvent(evt);
   const cur = hit && findOrder(hit.orderId);
+  // A session that paid less than the amount due now never confirms the job; the team is alerted.
+  if (cur && hit && hit.payment && !hit.failed && cur.quote && Number(hit.payment.amount || 0) + 0.005 < Number(cur.quote.dueNow || 0)) {
+    teamAlert(`PAYMENT AMOUNT MISMATCH: ${cur.id}`, `Stripe reports $${Number(hit.payment.amount).toFixed(2)} for order ${cur.id}, but $${Number(cur.quote.dueNow).toFixed(2)} is due. The job was NOT confirmed. Please check the payment in Stripe.`);
+    return res.json({ received: true, ignored: 'amount mismatch' });
+  }
   if (cur && hit.failed) {
     // Bank payment failed after processing: never shown as paid; the team follows up.
     if (cur.payment && cur.payment.status === 'ach_processing') { update(cur.id, (x) => { x.payment = { ...x.payment, status: 'failed', failedAt: new Date().toISOString() }; x.statusNote = 'Bank payment failed after processing.'; }); sheetSync.enqueue(cur.id, 'payment'); }
@@ -148,7 +160,7 @@ app.get('/api/config', (_, res) => res.json({
     valuationRate: config.pricing.valuation.rate,
     wallArtWeight: config.pricing.wallArtWeight, hangHardware: config.pricing.hangHardware, hangInstall: config.pricing.hangInstall,
   },
-  stripe: !!stripe, livemode: false, stripeTestMode: !!stripe && key.startsWith('sk_test_'), testMode: !stripe && TEST_MODE, notice: config.pricing.exampleRatesNotice,
+  stripe: !!stripe, livemode: !!stripe && LIVE.on(), stripeTestMode: !!stripe && key.startsWith('sk_test_'), testMode: !stripe && TEST_MODE, notice: config.pricing.exampleRatesNotice,
 }));
 app.post('/api/upload', upload.array('photos', 10), (req, res) => res.json({ files: (req.files || []).map((f) => `/uploads/${f.filename}`) }));
 app.post('/api/quote', (req, res) => {
@@ -241,7 +253,7 @@ app.post('/api/availability', async (req, res) => {
     // Dedicated on one side (Chad, Nov 25 2026): the other side picks from its plain route days (scheduleErrors checks the same lists).
     out.pickupAny = sched.availableDays(addr, { order: o, count: 40 });
     out.deliveryAny = sched.availableDays(o.dropoff, { order: o, count: 40 });
-    out.dedicatedBlocked = { pickup: DEDICATED.blockedFor(addr), delivery: DEDICATED.blockedFor(o.dropoff) };
+    Object.assign(out, dedicatedView(addr, o.dropoff));
     if (!all.length) { out.delivery.days = out.deliveryAny.slice(0, config.scheduling.showDays); return res.json(out); }
     const delFrom = (iso) => sched.availableDeliveryDays(o.dropoff, addr, iso, o, 400);
     const fromFirst = delFrom(all[0]);
@@ -260,7 +272,7 @@ app.post('/api/availability', async (req, res) => {
     region, zone, area: sched.customerAreaName(zone, region),
     days: pairWith ? sched.availablePickupDays(addr, pairWith, { order: o }) : sched.availableDays(addr, { order: o }),
     rush: (config.scheduling.rushEnabled ? sched.rushDays(addr, new Date(), 7, o) : []).filter((d) => !pairWith || sched.canPairPickupDelivery(d.date, addr, pairWith, o)),
-    dedicatedBlocked: svc.needsPickup ? { pickup: DEDICATED.blockedFor(addr), delivery: o.dropoff ? DEDICATED.blockedFor(o.dropoff) : [] } : { pickup: [], delivery: DEDICATED.blockedFor(addr) },
+    ...(svc.needsPickup ? dedicatedView(addr, o.dropoff) : dedicatedView(null, addr)),
   });
 });
 
@@ -414,6 +426,7 @@ function validate(o) {
     const skipDates = !!(o.quoteOnly || o.customDate || o.unverifiedAddress || (o.sizeCheckQuote && !(o.schedule && o.schedule.date)));
     if (!skipDates && !o.schedule?.date) errs.push('schedule');
     if (o.customDate && !String((o.schedule && o.schedule.customDateNote) || '').trim()) errs.push('the dates that would work (custom date request)');
+    else if (o.customDate) { const cp = DEDICATED.customNoteProblem(o); if (cp) errs.push(`other dates for your custom date request (${cp.replace(/\.$/, '')})`); }
     // In-California white glove jobs: every piece needs a declared value (protection / high-value handling depend on it).
     // $0 (or blank) is never accepted as a declared value; only a custom request, which CAD always quotes itself, has none.
     forPieces('a declared value above $0', (it) => it.type !== 'custom' && !(numVal(it.value) > 0));
@@ -454,6 +467,12 @@ function validate(o) {
 // The date must be one the booking form could offer: a route day for that address (or a rush weekday when rush is
 // chosen), not a holiday, not in the past, not inside the lead time. Delivery must be a route day for the delivery
 // address on or after pickup. The browser enforces this too; the server is the one that counts.
+// Dedicated-trip picker data for the browser (Chad t2122u): blocked dates, a friendly reason for each date the team is too far
+// away, and the dates when the team is near each address.
+function dedicatedView(puAddr, deAddr) {
+  const P = DEDICATED.pickerInfo(puAddr), Q = DEDICATED.pickerInfo(deAddr);
+  return { dedicatedBlocked: { pickup: P.blocked, delivery: Q.blocked }, dedicatedWhy: { pickup: P.why, delivery: Q.why }, dedicatedNear: { pickup: P.near, delivery: Q.near } };
+}
 function scheduleErrors(o) {
   const errs = [];
   const svc = SERVICES[o.service] || {};
@@ -826,7 +845,7 @@ app.get('/api/orders/:id/verify', async (req, res) => {
 
 // TEST_MODE only: mock a later ACH settlement or a failed-after-processing path, then the customer can retry without a second amount due.
 app.post('/api/orders/:id/mock-payment-update', (req, res) => {
-  if (process.env.TEST_MODE !== '1') return res.status(404).json({ error: 'not found' });
+  if (!TEST_MODE) return res.status(404).json({ error: 'not found' });
   const o = findOrder(req.params.id);
   if (!o) return res.status(404).json({ error: 'not found' });
   const result = String((req.body && req.body.result) || '');
@@ -908,14 +927,14 @@ app.post('/api/palomas/availability', (req, res) => {
   const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(String(b.pickupDate || ''));
   const COUNT = 14; // next 14 available days; "Later date" asks for days from a chosen date (same scheduling rules)
   const laterOk = /^\d{4}-\d{2}-\d{2}$/.test(String(b.from || '')) && b.from >= sched.ptYmd();
-  const dedicatedBlocked = { pickup: DEDICATED.blockedFor(o.pickup), delivery: DEDICATED.blockedFor(o.dropoff) };
+  const dv = dedicatedView(o.pickup, o.dropoff), dedicatedBlocked = dv.dedicatedBlocked, ded = { dedicatedWhy: dv.dedicatedWhy, dedicatedNear: dv.dedicatedNear };
   if (b.leg === 'dropoff' && dateOk) {
     const start = laterOk && b.from > b.pickupDate ? b.from : b.pickupDate;
-    return res.json({ days: sched.availableDeliveryDays(o.dropoff, o.pickup, start, o, COUNT, laterOk ? { quickStops: 'all' } : {}), dedicatedBlocked });
+    return res.json({ days: sched.availableDeliveryDays(o.dropoff, o.pickup, start, o, COUNT, laterOk ? { quickStops: 'all' } : {}), dedicatedBlocked, ...ded });
   }
   const earliest = sched.availablePickupDays(o.pickup, o.dropoff, { order: o, count: COUNT });
-  if (laterOk && earliest.length && b.from > earliest[0].date) return res.json({ days: sched.availablePickupDays(o.pickup, o.dropoff, { from: new Date(b.from + 'T12:00:00Z'), count: COUNT, order: o, leadTime: 0, quickStops: 'all' }), earliest: earliest[0].date, dedicatedBlocked });
-  res.json({ days: earliest, earliest: (earliest[0] || {}).date, dedicatedBlocked });
+  if (laterOk && earliest.length && b.from > earliest[0].date) return res.json({ days: sched.availablePickupDays(o.pickup, o.dropoff, { from: new Date(b.from + 'T12:00:00Z'), count: COUNT, order: o, leadTime: 0, quickStops: 'all' }), earliest: earliest[0].date, dedicatedBlocked, ...ded });
+  res.json({ days: earliest, earliest: (earliest[0] || {}).date, dedicatedBlocked, ...ded });
 });
 app.post('/api/palomas/orders', (req, res) => {
   const b = req.body || {};
@@ -928,6 +947,7 @@ app.post('/api/palomas/orders', (req, res) => {
   const sc = b.schedule || {};
   const customDate = !!b.customDate;
   if (!errs.length && customDate && !String(sc.customDateNote || '').trim()) errs.push('which dates would work (custom date request)');
+  if (!errs.length && customDate) { const cp = DEDICATED.customNoteProblem({ ...eo, schedule: { customDateNote: sc.customDateNote }, dedicatedPickup: !!b.dedicatedPickup, dedicatedDelivery: !!b.dedicatedDelivery }); if (cp) errs.push(`other dates for your custom date request (${cp.replace(/\.$/, '')})`); }
   if (!errs.length && !q.special && !customDate) {
     const ordForDates = { ...eo, schedule: { date: sc.date, deliveryDate: sc.deliveryDate, customDateNote: sc.customDateNote || '' } };
     if (!sc.date || !sc.deliveryDate || sc.deliveryDate < sc.date) errs.push('pickup and delivery days');

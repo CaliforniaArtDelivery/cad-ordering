@@ -12,7 +12,7 @@ const vm = require('vm');
 function makeBook(seedRows, tz = 'America/Los_Angeles') {
   const sheets = [];
   const mk = (name, rows = [], maxRows = 1000, maxCols = 36) => {
-    const sh = { name, cells: rows.map((r) => r.slice()), maxRows, maxCols, formats: {}, frozen: 0, widths: {} };
+    const sh = { name, cells: rows.map((r) => r.slice()), maxRows, maxCols, formats: {}, frozen: 0, widths: {}, links: {} };
     const get = (r, c) => ((sh.cells[r - 1] || [])[c - 1] ?? '');
     const set = (r, c, v) => { while (sh.cells.length < r) sh.cells.push([]); const row = sh.cells[r - 1]; while (row.length < c) row.push(''); row[c - 1] = v; };
     const fmtOf = (r, c) => sh.formats[`${r},${c}`] || 'General';
@@ -22,6 +22,7 @@ function makeBook(seedRows, tz = 'America/Los_Angeles') {
       setValue(v) { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) set(r + i, c + j, v); return range(r, c, nr, nc); },
       setNumberFormat(f) { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) sh.formats[`${r + i},${c + j}`] = f; return range(r, c, nr, nc); },
       insertCheckboxes() { return range(r, c, nr, nc); },
+      setRichTextValue(rt) { set(r, c, rt.text); sh.links[`${r},${c}`] = { url: rt.url, start: rt.start, end: rt.end, text: rt.text }; return range(r, c, nr, nc); },
       copyTo(dest) { const d = dest._pos; for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) dest._sheet._set(d.r + i, d.c + j, get(r + i, c + j)); },
       _pos: { r, c }, _sheet: { _set: set },
     });
@@ -49,17 +50,40 @@ function makeBook(seedRows, tz = 'America/Los_Angeles') {
 function startBridge({ seed, secret = 'test-secret-0123456789abcdef', port = 0 } = {}) {
   const book = makeBook(seed.map((r) => r.map((v) => (v && typeof v === 'object' && v.$date ? new Date(v.$date + 'T12:00:00-08:00') : v))));
   const mails = [], log = [];
+  const extraBooks = {}; // other spreadsheets by id (e.g. the live SCHEDULE for the go-live path)
+  // In-memory Drive (folders + files) for the photo action.
+  const drive = (() => {
+    const folders = [];
+    const mkFolder = (name, parent) => {
+      const f = { name, parent, files: [], id: 'F' + (folders.length + 1) };
+      const iter = (xs) => { let i = 0; return { hasNext: () => i < xs.length, next: () => xs[i++] }; };
+      Object.assign(f, {
+        getName: () => f.name, getUrl: () => `https://drive.google.com/drive/folders/${f.id}`,
+        getFolders: () => iter(folders.filter((x) => x.parent === f)), createFolder: (n) => mkFolder(n, f),
+        getFilesByName: (n) => iter(f.files.filter((x) => x.name === n)), getFiles: () => iter(f.files.slice()),
+        createFile: (blob) => { f.files.push({ name: blob.name, mime: blob.mime, size: blob.bytes.length }); return blob; },
+      });
+      folders.push(f); return f;
+    };
+    const api = {
+      getFoldersByName: (n) => { const xs = folders.filter((x) => x.name === n && !x.parent); let i = 0; return { hasNext: () => i < xs.length, next: () => xs[i++] }; },
+      createFolder: (n) => mkFolder(n, null), getFolderById: (id) => folders.find((x) => x.id === id),
+    };
+    return { api, folders };
+  })();
   const props = { SECRET: secret, TARGET_SPREADSHEET_ID: 'mock', ALERT_EMAIL: 'chadsbotchild@mail.grokbot.com' };
   let fault = { mode: 'none', count: 0 };
   const sandbox = {
     console, JSON, Date, Math, Number, String, Object, Array, RegExp, Error, parseInt, parseFloat, isNaN,
-    SpreadsheetApp: { openById: () => book, CopyPasteType: { PASTE_NORMAL: 0 }, flush() {} },
+    SpreadsheetApp: { openById: (id) => extraBooks[id] || book, CopyPasteType: { PASTE_NORMAL: 0 }, flush() {},
+      newRichTextValue: () => { const v = { text: '', url: '', start: 0, end: 0 }; const b = { setText(t) { v.text = t; return b; }, setLinkUrl(s0, e0, u) { v.start = s0; v.end = e0; v.url = u; return b; }, build: () => v }; return b; } },
+    DriveApp: drive.api,
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; }, getProperties: () => ({ ...props }) }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ _t: t, setMimeType() { return this; }, getContent() { return this._t; } }) },
     Logger: { log() {} },
     MailApp: { sendEmail: (to, subject, body) => { mails.push({ to, subject, body }); } },
-    Utilities: { formatDate: (d, tz, f) => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); return p; } },
+    Utilities: { base64Decode: (s) => Array.from(Buffer.from(String(s), 'base64')), newBlob: (bytes, mime, name) => ({ bytes, mime, name }), formatDate: (d, tz, f) => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); return p; } },
     ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create() {} }) }) }), deleteTrigger() {} },
   };
   vm.createContext(sandbox);
@@ -82,7 +106,8 @@ function startBridge({ seed, secret = 'test-secret-0123456789abcdef', port = 0 }
     });
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve({
-    url: `http://127.0.0.1:${server.address().port}/exec`, secret, book, mails, log, props,
+    url: `http://127.0.0.1:${server.address().port}/exec`, secret, book, mails, log, props, drive,
+    addBook: (id, seedRows) => { extraBooks[id] = makeBook(seedRows.map((r) => r.map((v) => (v && typeof v === 'object' && v.$date ? new Date(v.$date + 'T12:00:00-08:00') : v)))); return extraBooks[id]; },
     setFault: (f) => { fault = { ...f }; }, close: () => new Promise((r) => server.close(r)),
     sheet: (n) => book.getSheetByName(n),
     run: (fn) => sandbox[fn](),
