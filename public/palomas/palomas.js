@@ -426,9 +426,25 @@ function renderDatesVisibility() {
 const SHOW_FIRST = 3;
 const pairCard = (d, kind, st, i) => {
   const [w, m, n] = String(d.label).replace(',', '').split(' ');
-  const why = st === 'off' ? (kind === 'pu' ? 'Too late for the delivery day you picked' : 'Doesn’t work with the pickup day you picked') : '';
-  return `<button type="button" class="day ${st} ${i === 0 && !d.quickStop ? 'early' : ''}" data-${kind}="${d.date}" ${st === 'off' ? `aria-disabled="true" data-off="1" title="${why}"` : ''} aria-pressed="${st === 'on'}"><div class="dw">${esc(w)}</div><div class="dd">${esc(m)} ${esc(n)}</div><div class="rg">${esc(d.shortLabel || d.region || '')}</div></button>`;
+  const why = st === 'off' ? offWhy(kind, d) : '';
+  return `<button type="button" class="day ${st} ${i === 0 && !d.quickStop ? 'early' : ''}" data-${kind}="${d.date}" ${st === 'off' ? `aria-disabled="true" data-off="1" title="${esc(why)}"` : ''} aria-pressed="${st === 'on'}"><div class="dw">${esc(w)}</div><div class="dd">${esc(m)} ${esc(n)}</div><div class="rg">${esc(d.shortLabel || d.region || '')}</div>${why ? `<div class="off-why">${esc(why)}</div>` : ''}</button>`;
 };
+function offWhy(kind, d) {
+  if (kind === 'pu') {
+    const del = S.deliveryDate;
+    if (del && d.date > del) return 'After your delivery date';
+    return 'Doesn’t work with your delivery date';
+  }
+  const pu = S.pickupDate;
+  if (pu && d.date < pu) return 'Before your pickup date';
+  return 'Doesn’t work with your pickup date';
+}
+function offDatesNote(kind, days) {
+  const offs = (days || []).filter((x) => (kind === 'pu' ? puState(x) : delState(x)) === 'off');
+  if (!offs.length) return '';
+  const whys = [...new Set(offs.map((x) => offWhy(kind, x)))];
+  return `<p class="mini off-dates-why">${esc(whys.join(' · '))}.</p>`;
+}
 function dayCtl(days, sel, kind) {
   const more = kind === 'pu' ? S.puMore : S.deMore, from = kind === 'pu' ? S.puFrom : S.deFrom;
   const selIdx = days.findIndex((d) => d.date === sel);
@@ -474,11 +490,11 @@ function renderDays() {
   box.innerHTML = `${zipOk ? (hint ? `<p class="pair-hint mini">${hint}</p>` : '') : '<p class="pair-hint mini">Enter the delivery ZIP on the address step and the available days appear here.</p>'}
     <div class="date-pair">
       <div class="date-col" data-col="pu">${head('Pickup', S.pickupDate, 'pu')}
-        ${dedOn('pickup') ? '' : `${S.puDays.length ? `${cityPill(S.pickup === 'salinas' ? 'Salinas' : 'Carmel-by-the-Sea')}<div class="days col-days">${puList.map((x, i) => pairCard(x, 'pu', puState(x), i)).join('')}</div>${dayCtl(S.puDays, S.pickupDate, 'pu')}` : (zipOk ? '<p class="mini no-route" data-noroute><b>No confirmed route dates for this address.</b> Select a dedicated trip below, or request a custom date once the trip is on.</p>' : '<p class="mini">Available pickup days appear after the delivery ZIP is entered.</p>')}`}
+        ${dedOn('pickup') ? '' : `${S.puDays.length ? `${cityPill(S.pickup === 'salinas' ? 'Salinas' : 'Carmel-by-the-Sea')}<div class="days col-days">${puList.map((x, i) => pairCard(x, 'pu', puState(x), i)).join('')}</div>${offDatesNote('pu', puList)}${dayCtl(S.puDays, S.pickupDate, 'pu')}` : (zipOk ? '<p class="mini no-route" data-noroute><b>No confirmed route dates for this address.</b> Select a dedicated trip below, or request a custom date once the trip is on.</p>' : '<p class="mini">Available pickup days appear after the delivery ZIP is entered.</p>')}`}
         ${dedBox('pickup')}
       </div>
       <div class="date-col" data-col="del">${head('Delivery', S.deliveryDate, 'del')}
-        ${dedOn('delivery') ? '' : `${S.deDays.length ? `${cityPill(d.city)}<div class="days col-days">${deList.map((x, i) => pairCard(x, 'de', delState(x), i)).join('')}</div>${dayCtl(S.deDays, S.deliveryDate, 'de')}` : (zipOk ? '<p class="mini no-route" data-noroute><b>No confirmed route dates for this address.</b> Select a dedicated trip below, or request a custom date once the trip is on.</p>' : '<p class="mini">Available delivery days appear after the delivery ZIP is entered.</p>')}`}
+        ${dedOn('delivery') ? '' : `${S.deDays.length ? `${cityPill(d.city)}<div class="days col-days">${deList.map((x, i) => pairCard(x, 'de', delState(x), i)).join('')}</div>${offDatesNote('de', deList)}${dayCtl(S.deDays, S.deliveryDate, 'de')}` : (zipOk ? '<p class="mini no-route" data-noroute><b>No confirmed route dates for this address.</b> Select a dedicated trip below, or request a custom date once the trip is on.</p>' : '<p class="mini">Available delivery days appear after the delivery ZIP is entered.</p>')}`}
         ${dedBox('delivery')}
       </div>
     </div>`;
@@ -832,9 +848,9 @@ function palUpsellCard() {
     <p class="upsell-title">${title}</p>
     <p class="upsell-copy">We hang it level and secure on the same visit.</p>
     ${u.asLittle !== false ? '<p class="upsell-may">Hardware or special placement may add cost.</p>' : ''}
-    ${S.installFitMsg ? `<p class="upsell-fit">${esc(S.installFitMsg)}</p>` : ''}
-    <button type="button" class="btn primary" data-upsell-yes>Add installation</button>
-    <button type="button" class="upsell-no" data-upsell-no>No thanks</button>
+    ${S.installFitMsg ? `<p class="upsell-fit">${esc(S.installFitMsg)}</p><p class="mini">You can continue with pickup and delivery as planned, or go back and choose a delivery day that can include hanging.</p>` : ''}
+    ${S.installFitMsg ? '' : '<button type="button" class="btn primary" data-upsell-yes>Add installation</button>'}
+    <button type="button" class="upsell-no" data-upsell-no>${S.installFitMsg ? 'Continue without installation' : 'No thanks'}</button>
   </div>`;
 }
 function palAddedCard() {
@@ -1098,11 +1114,11 @@ function bind() {
   datesRoot.addEventListener('click', (e) => {
     if (e.target.closest('[data-off]')) { e.preventDefault(); return; }
     const dp = e.target.closest('[data-dedpick]');
-    if (dp) { if (S.customDate) { S.customDate = false; S.customDateNote = ''; } if (dp.dataset.dedpick === 'pickup') S.pickupDate = dp.dataset.iso; else S.deliveryDate = dp.dataset.iso; scheduleQuote(); renderDays(); renderSummary(); return; }
+    if (dp) { if (S.customDate) { S.customDate = false; S.customDateNote = ''; } if (dp.dataset.dedpick === 'pickup') S.pickupDate = dp.dataset.iso; else S.deliveryDate = dp.dataset.iso; S.installFitMsg = ''; scheduleQuote(); renderDays(); renderSummary(); return; }
     const pu = e.target.closest('[data-pu]');
-    if (pu) { S.pickupDate = pu.dataset.pu; if (S.deliveryDate && S.deliveryDate < S.pickupDate) { S.deliveryDate = ''; S.deFrom = ''; S.deMore = false; } renderDays(); refreshDelivery(); scheduleQuote(); return; }
+    if (pu) { S.pickupDate = pu.dataset.pu; if (S.deliveryDate && S.deliveryDate < S.pickupDate) { S.deliveryDate = ''; S.deFrom = ''; S.deMore = false; } S.installFitMsg = ''; renderDays(); refreshDelivery(); scheduleQuote(); return; }
     const de = e.target.closest('[data-de]');
-    if (de) { S.deliveryDate = de.dataset.de; renderDays(); scheduleQuote(); return; }
+    if (de) { S.deliveryDate = de.dataset.de; S.installFitMsg = ''; renderDays(); scheduleQuote(); return; }
     const more = e.target.closest('[data-more]');
     if (more) { S[more.dataset.more + 'More'] = true; renderDays(); return; }
     const back = e.target.closest('[data-back]');

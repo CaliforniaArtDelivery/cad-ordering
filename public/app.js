@@ -686,9 +686,9 @@ const installUpsellCard = () => {
       <p class="upsell-title">${title}</p>
       <p class="upsell-copy">We hang it level and secure on the same visit.</p>
       ${asLittle ? '<p class="upsell-may">Hardware or special placement may add cost.</p>' : ''}
-      ${installFitMsg ? `<p class="upsell-fit" data-upsell-fit role="status">${esc(installFitMsg)}</p>` : ''}
-      <button type="button" class="btn primary full" data-upsell-yes>Add installation</button>
-      <button type="button" class="upsell-no" data-upsell-no>No thanks</button>
+      ${installFitMsg ? `<p class="upsell-fit" data-upsell-fit role="status">${esc(installFitMsg)}</p><p class="mini">You can continue with pickup and delivery as planned, or go back and choose a delivery day that can include hanging.</p>` : ''}
+      ${installFitMsg ? '' : '<button type="button" class="btn primary full" data-upsell-yes>Add installation</button>'}
+      <button type="button" class="upsell-no" data-upsell-no>${installFitMsg ? 'Continue without installation' : 'No thanks'}</button>
     </div>`;
 };
 const installAddedCard = () => {
@@ -1224,12 +1224,28 @@ const pairWindow = (days, stateOf, key) => {
   const rest = days.length - list.length;
   return { list, btn: rest > 0 ? `<button type="button" class="linkbtn show-more-dates" data-moredays="${key}">More dates (${rest})</button>` : '' };
 };
+const offWhy = (kind, d) => {
+  if (kind === 'pu') {
+    const del = S.schedule.deliveryDate;
+    if (del && d.date > del) return 'After your delivery date';
+    return 'Doesn’t work with your delivery date';
+  }
+  const pu = S.schedule.date;
+  if (pu && d.date < pu) return 'Before your pickup date';
+  return 'Doesn’t work with your pickup date';
+};
+const offDatesNote = (kind, days) => {
+  const offs = (days || []).filter((x) => (kind === 'pu' ? puState(x) : delState(x)) === 'off');
+  if (!offs.length) return '';
+  const whys = [...new Set(offs.map((x) => offWhy(kind, x)))];
+  return `<p class="mini off-dates-why">${esc(whys.join(' · '))}.</p>`;
+};
 const pairCard = (d, kind) => {
   const st = kind === 'pu' ? puState(d) : delState(d);
   const [w, m, n] = d.label.replace(',', '').split(' ');
   const attr = kind === 'pu' ? `data-date="${d.date}" data-rush="${d.rush ? 1 : ''}"` : `data-deldate="${d.date}"`;
-  const why = st === 'off' ? (kind === 'pu' ? 'Too late for the delivery day you picked' : 'Doesn’t work with the pickup day you picked') : '';
-  return `<button type="button" class="day ${st} ${d.rush ? 'rush' : ''}" ${attr} ${st === 'off' ? `aria-disabled="true" data-off="1" title="${why}"` : ''} aria-pressed="${st === 'on'}"><div class="dw">${w}</div><div class="dd">${m} ${n}</div><div class="rg">${d.rush ? 'Rush quote' : esc(d.shortLabel || d.routeLabel || d.region)}</div></button>`;
+  const why = st === 'off' ? offWhy(kind, d) : '';
+  return `<button type="button" class="day ${st} ${d.rush ? 'rush' : ''}" ${attr} ${st === 'off' ? `aria-disabled="true" data-off="1" title="${esc(why)}"` : ''} aria-pressed="${st === 'on'}"><div class="dw">${w}</div><div class="dd">${m} ${n}</div><div class="rg">${d.rush ? 'Rush quote' : esc(d.shortLabel || d.routeLabel || d.region)}</div>${why ? `<div class="off-why">${esc(why)}</div>` : ''}</button>`;
 };
 // Nothing on the live schedule fits this address (Dot, CAD-ROUTE-REGIONS-001 #2): say so plainly and keep the order for review.
 const NO_ROUTE_MSG = 'No confirmed route dates for this address.';
@@ -1250,13 +1266,13 @@ function pairBlock() {
     <div class="date-pair">
       <div class="date-col" data-col="pu">${head('Pickup', S.schedule.date, 'pu')}
         ${dedOn('pickup') ? '' : `${pw.list.length || rush.length ? cityPill(S.pickup) : ''}
-        ${pw.list.length || rush.length ? `<div class="days col-days" data-reqblock="date">${pw.list.map((d) => pairCard(d, 'pu')).join('')}</div>${pw.btn}` : noRouteLine('date')}
+        ${pw.list.length || rush.length ? `<div class="days col-days" data-reqblock="date">${pw.list.map((d) => pairCard(d, 'pu')).join('')}</div>${offDatesNote('pu', pw.list)}${pw.btn}` : noRouteLine('date')}
         ${rush.length ? `<p class="col-sub">Need a different pickup date?</p><div class="days col-days">${rush.map((d) => pairCard(d, 'pu')).join('')}</div>` : ''}`}
         ${dedBox('pickup', true)}
       </div>
       <div class="date-col" data-col="del">${head('Delivery', S.schedule.deliveryDate, 'del')}
         ${dedOn('delivery') ? '' : `${delAvail && !dw.list.length ? '' : cityPill(S.dropoff)}
-        ${delAvail ? (dw.list.length ? `<div class="days col-days" data-reqblock="deldate">${dw.list.map((d) => pairCard(d, 'del')).join('')}</div>${dw.btn}` : noRouteLine('deldate')) : '<p class="mini" data-reqblock="deldate">Finding delivery days…</p>'}`}
+        ${delAvail ? (dw.list.length ? `<div class="days col-days" data-reqblock="deldate">${dw.list.map((d) => pairCard(d, 'del')).join('')}</div>${offDatesNote('del', dw.list)}${dw.btn}` : noRouteLine('deldate')) : '<p class="mini" data-reqblock="deldate">Finding delivery days…</p>'}`}
         ${dedBox('delivery', true)}
       </div>
     </div>
@@ -2934,10 +2950,11 @@ app.addEventListener('click', async (e) => {
     else { S.schedule.deliveryDate = ''; S.schedule.deliveryTimePref = 'none'; S.schedule.deliveryTimeNote = ''; }
     persist(); render(); return;
   }
-  if (t.dataset.off) { uploadToast(t.dataset.date ? 'That pickup day is too late for the delivery day you picked. Clear the delivery day to see every pickup day.' : 'That delivery day doesn’t work with the pickup day you picked. Clear the pickup day to see every delivery day.'); return; }
+  if (t.dataset.off) { uploadToast(t.dataset.date ? 'After your delivery date. Clear the delivery day to see every pickup day.' : 'That delivery day doesn’t work with your pickup date. Clear the pickup day to see every delivery day.'); return; }
   if (t.dataset.date) {
     S.schedule.date = t.dataset.date; S.rush = !!t.dataset.rush;
     if (needsTwoDates() && S.schedule.deliveryDate && !dedOn('delivery') && !pairOk(S.schedule.date, S.schedule.deliveryDate)) S.schedule.deliveryDate = '';
+    installFitMsg = '';
     persist(); render();
     if (needsTwoDates() && !pairs) loadDelivery();
     return;
@@ -2947,7 +2964,7 @@ app.addEventListener('click', async (e) => {
     return;
   }
   if (t.dataset.level) { S.shipping.serviceLevel = t.dataset.level; persist(); render(); return; }
-  if (t.dataset.deldate) { S.schedule.deliveryDate = t.dataset.deldate; if (S.schedule.date && !dedOn('pickup') && !pairOk(S.schedule.date, S.schedule.deliveryDate)) { S.schedule.date = ''; S.rush = false; } persist(); render(); return; }
+  if (t.dataset.deldate) { S.schedule.deliveryDate = t.dataset.deldate; if (S.schedule.date && !dedOn('pickup') && !pairOk(S.schedule.date, S.schedule.deliveryDate)) { S.schedule.date = ''; S.rush = false; } installFitMsg = ''; persist(); render(); return; }
   if (t.id === 'newOrder') { sessionStorage.clear(); draftStore.clear(); location.href = '/'; }
 });
 

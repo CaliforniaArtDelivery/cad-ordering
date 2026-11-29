@@ -311,8 +311,11 @@ html{scroll-padding-bottom:96px;scroll-padding-top:12px}
 .col-days{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}
 .day.dim{opacity:.55}
 .day.dim:hover{opacity:.85}
-.day.off{opacity:.3;cursor:not-allowed;box-shadow:none;background:transparent;border-color:var(--line)}
+.day.off{cursor:not-allowed;box-shadow:none;background:transparent;border-color:var(--line)}
+.day.off .dw,.day.off .dd,.day.off .rg{opacity:.3}
 .day.off .dd{text-decoration:line-through;text-decoration-thickness:1px}
+.day.off .off-why{display:block;margin-top:4px;font-size:11px;line-height:1.25;font-weight:600;text-transform:none;letter-spacing:0;color:var(--ink)}
+.off-dates-why{margin:8px 0 0;font-size:13px;line-height:1.35;color:var(--ink)}
 .pair-hint{margin:0 0 12px;font-size:14px}
 .sw{position:relative;width:51px;height:31px;flex:none}
 .sw input{position:absolute;opacity:0;width:0;height:0}

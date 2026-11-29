@@ -169,6 +169,33 @@ ok(fri.ok === false, 'SF on Fri Dec 4 does not fit (conditional / if-quick stop)
 ok(fri.message === FIT_MSG && !/call|phone|\d{3}[-.]?\d{3}/i.test(fri.message || ''), 'rejection message is plain and has no phone prompt', fri);
 ok(isConditionalOnlyStop('San Jose → East Bay → Napa → SF/Silicon Valley (late & if quick) → San Jose', { city: 'San Francisco', zip: '94110', state: 'CA' }), 'the old Friday route text is kept as a conditional-only rejection fixture');
 
+hdr('dedicated delivery allows hanging (Chad, Nov 28 2026)');
+const mon = fitOrder('2026-12-14');
+ok(installVisitFit(mon).ok === false, 'a regular (non-dedicated) Monday delivery is not an install day', installVisitFit(mon));
+const dedMon = { ...mon, dedicatedDelivery: true };
+const dedFit = installVisitFit(dedMon);
+ok(dedFit.ok === true && dedFit.reason === 'dedicated', 'dedicated delivery allows hanging even when the date is not a regular route day', dedFit);
+const puOnly = { ...mon, dedicatedPickup: true };
+ok(installVisitFit(puOnly).ok === false, 'dedicated pickup alone does not waive the delivery-day install check', installVisitFit(puOnly));
+
+const appJs = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
+const palJs = fs.readFileSync(path.join(__dirname, '../public/palomas/palomas.js'), 'utf8');
+ok(appJs.includes('After your delivery date') && palJs.includes('After your delivery date'), 'both flows label pickup days that fall after the chosen delivery date');
+ok(appJs.includes('Continue without installation') && palJs.includes('Continue without installation'), 'both flows offer a next step when install does not fit');
+ok(appJs.includes("installFitMsg ? '' : '<button type=\"button\" class=\"btn primary full\" data-upsell-yes>Add installation</button>'")
+  && palJs.includes("S.installFitMsg ? '' : '<button type=\"button\" class=\"btn primary\" data-upsell-yes>Add installation</button>'"),
+  'Add installation is omitted once the fit message is shown');
+
+hdr('78" painting install add-on (report only; rates unchanged)');
+const sjStop = { street: '3446 Gradell Place', city: 'San Jose', zip: '95148' };
+const bigPaint = art({ w: 78, h: 60, d: 3, value: 10000 });
+const pdBig = order('pickup_delivery', [bigPaint], { pickup: sjStop, dropoff: sjStop, declaredValueProtection: true });
+const uBig = installUpsell(pdBig);
+ok(uBig.show && uBig.amount === 275 && uBig.asLittle === true, '78" painting: as-little-as add-on is $275 ($75 hang + $200 oversize 72"+ install)', uBig);
+const qPdBig = quote(pdBig);
+const qDiBig = quote(order('delivery_install', [bigPaint], { pickup: sjStop, dropoff: sjStop, declaredValueProtection: true, schedule: pdBig.schedule }));
+ok(uBig.amount === money(qDiBig.total - qPdBig.total), 'that $275 is the live quote difference, not a separate rate', { amount: uBig.amount, pd: qPdBig.total, di: qDiBig.total });
+
 hdr('Paloma member install rate, payer rules, and sheet write');
 const palItem = (x = {}) => ({ catalogId: '15', custom: false, qty: 1, value: 395, hardware: '', ...x });
 const palBody = (extra = {}) => ({
