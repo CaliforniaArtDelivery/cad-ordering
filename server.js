@@ -225,17 +225,25 @@ app.post('/api/availability', async (req, res) => {
   if (conflicts.length) return res.status(400).json({ error: conflicts[0].message, invalid: conflicts.map((c) => c.where), conflict: true, days: [], rush: [], requestQuote: true, prompt: 'Request a quote' });
   const verify = await require('./lib/address-verify').verifyLegs(o.pickup, o.dropoff, !!svc.needsPickup, { skipGeocode: process.env.SKIP_GEOCODE === '1' });
   const quoteBy = require('./lib/business-days').quoteReplyBy();
+  const verifyMeta = (extra = {}) => {
+    if (!(verify.quote || !verify.ok)) return extra;
+    return {
+      quote: true, requestQuote: true, unverified: true, prompt: 'Send quote request', legs: verify.legs, quoteBy,
+      error: verify.message || 'We couldn’t fully verify this address. You can still pick preferred route days; this will be a quote request and nothing is charged until approved.',
+      ...extra,
+    };
+  };
   if (!verify.offerDates) {
-    return res.json({ days: [], rush: [], quote: true, requestQuote: true, prompt: 'Request a quote', unverified: true, legs: verify.legs, quoteBy, error: verify.message || 'We couldn’t verify this address. Request a quote and we’ll confirm it by hand.' });
+    return res.json({ days: [], rush: [], ...verifyMeta({ error: verify.message || 'We couldn’t verify this address. Request a quote and we’ll confirm it by hand.' }) });
   }
   if (sched.calendarUnavailable()) {
-    return res.json({ days: [], rush: [], quote: true, requestQuote: true, prompt: 'Request a quote', calendarUnavailable: true, quoteBy, error: 'Live schedule data isn’t available right now. Request a quote and we’ll confirm dates by hand.' });
+    return res.json({ days: [], rush: [], quote: true, requestQuote: true, prompt: 'Send quote request', calendarUnavailable: true, quoteBy, error: 'Live schedule data isn’t available right now. Request a quote and we’ll confirm dates by hand.' });
   }
   // leg=dropoff: delivery dates for the delivery address, on or after the pickup date (same-day only when both zones are served that day).
   if (o.leg === 'dropoff' && o.dropoff && o.schedule && o.schedule.date) {
     const pu = o.pickup || {};
     const days = sched.availableDeliveryDays(o.dropoff, pu, o.schedule.date, o, config.scheduling.showDays);
-    return res.json({ region: sched.regionFor(o.dropoff), zone: sched.zoneFor(o.dropoff), area: sched.customerAreaName(sched.zoneFor(o.dropoff), sched.regionFor(o.dropoff)), days, rush: [] });
+    return res.json(verifyMeta({ region: sched.regionFor(o.dropoff), zone: sched.zoneFor(o.dropoff), area: sched.customerAreaName(sched.zoneFor(o.dropoff), sched.regionFor(o.dropoff)), days, rush: [] }));
   }
   const first = svc.needsPickup ? o.pickup : o.dropoff;
   const addr = first && (first.zip || first.city) ? first : o.dropoff;
@@ -254,7 +262,7 @@ app.post('/api/availability', async (req, res) => {
     out.pickupAny = sched.availableDays(addr, { order: o, count: 40 });
     out.deliveryAny = sched.availableDays(o.dropoff, { order: o, count: 40 });
     Object.assign(out, dedicatedView(addr, o.dropoff));
-    if (!all.length) { out.delivery.days = out.deliveryAny.slice(0, config.scheduling.showDays); return res.json(out); }
+    if (!all.length) { out.delivery.days = out.deliveryAny.slice(0, config.scheduling.showDays); return res.json(verifyMeta(out)); }
     const delFrom = (iso) => sched.availableDeliveryDays(o.dropoff, addr, iso, o, 400);
     const fromFirst = delFrom(all[0]);
     // The column runs from the first pickup to showDays delivery days after the last pickup (each pickup keeps the same
@@ -265,15 +273,15 @@ app.post('/api/availability', async (req, res) => {
     out.delivery.days = fromFirst.slice(0, end);
     const col = new Set(out.delivery.days.map((d) => d.date));
     all.forEach((p) => { out.pairs[p] = delFrom(p).map((d) => d.date).filter((d) => col.has(d)); });
-    return res.json(out);
+    return res.json(verifyMeta(out));
   }
   const pairWith = svc.needsPickup && svc.needsDropoff ? o.dropoff : null;
-  res.json({
+  res.json(verifyMeta({
     region, zone, area: sched.customerAreaName(zone, region),
     days: pairWith ? sched.availablePickupDays(addr, pairWith, { order: o }) : sched.availableDays(addr, { order: o }),
     rush: (config.scheduling.rushEnabled ? sched.rushDays(addr, new Date(), 7, o) : []).filter((d) => !pairWith || sched.canPairPickupDelivery(d.date, addr, pairWith, o)),
     ...(svc.needsPickup ? dedicatedView(addr, o.dropoff) : dedicatedView(null, addr)),
-  });
+  }));
 });
 
 // Route-aware time windows for the chosen date(s) (lib/route-windows.js). Read-only; the browser grays the windows that don't fit.
@@ -313,17 +321,61 @@ function holdSlots(order, link) {
 const RULES = require('./lib/date-guard-rules');
 const DEDICATED = require('./lib/dedicated-fee');
 // Instant heads-up to the CAD inbox (through the schedule bridge). Never blocks or fails an order.
-const teamAlert = (subject, body) => { try { sheetSync.alert((TEST_MODE ? '[TEST SITE] ' : '') + subject, body).catch(() => {}); } catch {} };
-const reviewAlert = (o) => teamAlert(`REVIEW NEEDED: online request ${o.id} (${((o.review || {}).kinds || []).join(', ') || 'quote'})`,
-  `Order ${o.id} is a pending request, not a confirmed job. Nothing has been charged.\n`
-  + `Client: ${(o.contact || {}).name || ''} ${(o.contact || {}).phone || ''} ${(o.contact || {}).email || ''}\n`
-  + `Date(s) held: ${(o.schedule || {}).date || 'none'}${(o.schedule || {}).deliveryDate ? ' / delivery ' + o.schedule.deliveryDate : ''}\n`
-  + `Why: ${((o.review || {}).reasons || []).map((r) => r.text).join(' | ') || (o.rush ? 'rush' : o.dedicated ? 'dedicated trip' : 'team quote')}\n`
-  + `Pieces:\n${piecesOf(o).map((it, i) => '  ' + require('./lib/itemtypes').pieceDetail(it, i)).join('\n')}\n`
-  + (o.needsManualReview ? `NEEDS MANUAL REVIEW: ${o.manualReviewReason}\n` : '')
-  + (o.discountCode ? `Discount code: ${o.discountCode}${(o.quote && o.quote.discount && o.quote.discount.amount) ? ' (−$' + o.quote.discount.amount.toFixed(2) + ' at the regular price)' : ''}\n` : '')
-  + (o.protectionDeclined ? 'Customer DECLINED declared value protection.\n' : '')
-  + `Confirm within 1 business day, then approve it in the admin page so the client gets the payment link.`);
+const teamAlert = async (subject, body, o) => {
+  const subj = (TEST_MODE ? '[TEST SITE] ' : '') + subject;
+  try {
+    const r = await sheetSync.alert(subj, body);
+    if (o && o.id) {
+      try { update(o.id, (x) => { x.teamAlert = { ok: !!(r && r.ok), at: new Date().toISOString(), error: (r && r.error) || '', to: require('./lib/sheets-sync').CONTACT_ALERT }; }); } catch (_) {}
+    }
+    if (!(r && r.ok)) console.error('teamAlert failed:', subj, r && r.error);
+    return r || { ok: false, error: 'no result' };
+  } catch (e) {
+    console.error('teamAlert failed:', subj, e.message);
+    if (o && o.id) {
+      try { update(o.id, (x) => { x.teamAlert = { ok: false, at: new Date().toISOString(), error: e.message }; }); } catch (_) {}
+    }
+    return { ok: false, error: e.message };
+  }
+};
+function quoteAlertWhy(o) {
+  const why = [];
+  if (o.unverifiedAddress) why.push('unverified address');
+  if (o.quoteOnly && !o.unverifiedAddress) why.push('customer requested a quote');
+  if (o.customDate) why.push('custom date / off the regular route');
+  if (o.rush) why.push('rush');
+  if (o.dedicated) why.push('dedicated trip');
+  if (o.sizeCheckQuote) why.push('size check');
+  ((o.review || {}).reasons || []).forEach((r) => { if (r && r.text && !why.includes(r.text)) why.push(r.text); });
+  if (!why.length) why.push('team quote');
+  return why;
+}
+const reviewAlert = (o) => {
+  const pu = o.pickup || {}, de = o.dropoff || {};
+  const cities = [pu.city && ('pickup ' + pu.city), de.city && ('delivery ' + de.city)].filter(Boolean).join(' → ') || 'cities not given';
+  const why = quoteAlertWhy(o);
+  const level2 = require('./lib/level2').tag(o);
+  const admin = (BASE_URL || '').replace(/\/$/, '') + '/admin';
+  const subject = `QUOTE REQUEST: ${o.id} (${((o.review || {}).kinds || []).join(', ') || why[0] || 'quote'})`;
+  const body = [
+    `Order ${o.id} is a pending quote request, not a confirmed job. Nothing has been charged.`,
+    `Pickup / delivery: ${cities}`,
+    (pu.zip || de.zip) ? `ZIPs: ${[pu.zip, de.zip].filter(Boolean).join(' → ')}` : '',
+    `Client: ${(o.contact || {}).name || ''} ${(o.contact || {}).phone || ''} ${(o.contact || {}).email || ''}`,
+    `Preferred date(s): ${(o.schedule || {}).date || 'none'}${(o.schedule || {}).deliveryDate ? ' / delivery ' + o.schedule.deliveryDate : ''}`,
+    `Why it's a quote: ${why.join('; ')}`,
+    level2 ? `Install level: ${level2.note}` : '',
+    'Pieces:',
+    ...piecesOf(o).map((it, i) => '  ' + require('./lib/itemtypes').pieceDetail(it, i)),
+    o.needsManualReview ? `NEEDS MANUAL REVIEW: ${o.manualReviewReason}` : '',
+    o.discountCode ? `Discount code: ${o.discountCode}${(o.quote && o.quote.discount && o.quote.discount.amount) ? ' (−$' + o.quote.discount.amount.toFixed(2) + ' at the regular price)' : ''}` : '',
+    o.protectionDeclined ? 'Customer DECLINED declared value protection.' : '',
+    `It will land as a PENDING row on SCHEDULE 2026, tagged ONLINE ORDER ${o.id}.`,
+    `Open the admin page to review the pending row: ${admin}`,
+    'Confirm within 1 business day, then approve it so the client gets the payment link.',
+  ].filter((line) => line !== '').join('\n');
+  return teamAlert(subject, body, o);
+};
 
 // Short "Missing: ..." phrases for an address that fails the shared checks (public/validate.js). The street-required case is
 // already reported as 'pickup' / 'dropoff', so only the other problems are named here.
@@ -540,7 +592,7 @@ const payerCopy = (o) => (o.payer === 'other' && o.payerOther && /\S+@\S+\.\S+/.
   && String(o.payerOther.email).trim().toLowerCase() !== String((o.contact && o.contact.email) || '').trim().toLowerCase()
   ? { to: String(o.payerOther.email).trim(), name: o.payerOther.name || '' } : null);
 
-app.post('/api/orders', (req, res) => {
+app.post('/api/orders', async (req, res) => {
   const b = req.body;
   // Shipping is for destinations outside California (QA audit Nov 22): a CA-to-CA job booked as Shipping is refused with a clear way forward.
   if (b && SERVICES[b.service] && SERVICES[b.service].shipping && !b.partnerOrder && inCaliforniaUS(b.pickup) && inCaliforniaUS(b.dropoff))
@@ -568,6 +620,9 @@ app.post('/api/orders', (req, res) => {
     ...(outOfState ? { requestedService: b.service, outOfState: true } : {}),
     ...(shipping ? { shipping: b.shipping || {} } : {}),
     crating: false, rush: !!b.rush,
+    quoteOnly: !!b.quoteOnly,
+    unverifiedAddress: !!b.unverifiedAddress,
+    ...(b.sizeCheckQuote ? { sizeCheckQuote: true } : {}),
     ...(b.customDate ? { customDate: { note: String((b.schedule && b.schedule.customDateNote) || '').trim().slice(0, 500) } } : {}),
     ...(() => { const ds = DEDICATED.sides(b); return { dedicated: ds.pickup || ds.delivery, dedicatedPickup: ds.pickup, dedicatedDelivery: ds.delivery }; })(),
     // Access “Not sure” at any stop: CAD confirms access with the customer before the job (not priced as ground level silently).
@@ -601,7 +656,7 @@ app.post('/api/orders', (req, res) => {
   if (!special || (rv.needed && !order.rush)) { const held = holdSlots(order, special); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please go back and pick another date.', full: held.full }); }
   const all = load(); all.unshift(order); save(all);
   if (special) {
-    reviewAlert(order);
+    await reviewAlert(order);
     sheetSync.enqueue(order.id, 'quote_request'); // PENDING rows on SCHEDULE 2026 (PENDINGJOB / Pending Job) until approved and paid
     const sent = email.send('quote_received', order);
     update(order.id, (x) => x.emails.push(sent));
@@ -927,7 +982,7 @@ app.post('/api/palomas/quote', (req, res) => {
   if (!b.items.length) return res.json({ empty: true });
   try { res.json(palomasPublicQuote(PAL.partnerQuote(b))); } catch (e) { res.status(400).json({ error: 'Could not price that yet.' }); }
 });
-app.post('/api/palomas/availability', (req, res) => {
+app.post('/api/palomas/availability', async (req, res) => {
   const b = req.body || {};
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object').slice(0, 60);
@@ -935,20 +990,36 @@ app.post('/api/palomas/availability', (req, res) => {
   const zip = String(o.dropoff.zip || '');
   if (!/^\d{5}/.test(zip)) return res.json({ days: [] });
   const conflict = sched.routeConflict(o.dropoff, 'delivery') || sched.routeConflict(o.pickup, 'pickup');
-  if (conflict) return res.status(400).json({ error: conflict.message, conflict: true, days: [] });
+  if (conflict) return res.status(400).json({ error: conflict.message, conflict: true, days: [], requestQuote: true, prompt: 'Send quote request' });
+  const verify = await require('./lib/address-verify').verifyLegs(o.pickup, o.dropoff, true, { skipGeocode: process.env.SKIP_GEOCODE === '1' });
+  const quoteBy = require('./lib/business-days').quoteReplyBy();
+  const verifyMeta = (extra = {}) => {
+    if (!(verify.quote || !verify.ok)) return extra;
+    return {
+      quote: true, requestQuote: true, unverified: true, prompt: 'Send quote request', legs: verify.legs, quoteBy,
+      error: verify.message || 'We couldn’t fully verify this address. You can still pick preferred route days; this will be a quote request and nothing is charged until approved.',
+      ...extra,
+    };
+  };
+  if (!verify.offerDates) {
+    return res.json(verifyMeta({ days: [], error: verify.message || 'We couldn’t verify this address. Request a quote and we’ll confirm it by hand.' }));
+  }
+  if (sched.calendarUnavailable()) {
+    return res.json({ days: [], quote: true, requestQuote: true, prompt: 'Send quote request', calendarUnavailable: true, quoteBy, error: 'Live schedule data isn’t available right now. Request a quote and we’ll confirm dates by hand.' });
+  }
   const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(String(b.pickupDate || ''));
   const COUNT = 14; // next 14 available days; "Later date" asks for days from a chosen date (same scheduling rules)
   const laterOk = /^\d{4}-\d{2}-\d{2}$/.test(String(b.from || '')) && b.from >= sched.ptYmd();
   const dv = dedicatedView(o.pickup, o.dropoff), dedicatedBlocked = dv.dedicatedBlocked, ded = { dedicatedWhy: dv.dedicatedWhy, dedicatedNear: dv.dedicatedNear };
   if (b.leg === 'dropoff' && dateOk) {
     const start = laterOk && b.from > b.pickupDate ? b.from : b.pickupDate;
-    return res.json({ days: sched.availableDeliveryDays(o.dropoff, o.pickup, start, o, COUNT, laterOk ? { quickStops: 'all' } : {}), dedicatedBlocked, ...ded });
+    return res.json(verifyMeta({ days: sched.availableDeliveryDays(o.dropoff, o.pickup, start, o, COUNT, laterOk ? { quickStops: 'all' } : {}), dedicatedBlocked, ...ded }));
   }
   const earliest = sched.availablePickupDays(o.pickup, o.dropoff, { order: o, count: COUNT });
-  if (laterOk && earliest.length && b.from > earliest[0].date) return res.json({ days: sched.availablePickupDays(o.pickup, o.dropoff, { from: new Date(b.from + 'T12:00:00Z'), count: COUNT, order: o, leadTime: 0, quickStops: 'all' }), earliest: earliest[0].date, dedicatedBlocked, ...ded });
-  res.json({ days: earliest, earliest: (earliest[0] || {}).date, dedicatedBlocked, ...ded });
+  if (laterOk && earliest.length && b.from > earliest[0].date) return res.json(verifyMeta({ days: sched.availablePickupDays(o.pickup, o.dropoff, { from: new Date(b.from + 'T12:00:00Z'), count: COUNT, order: o, leadTime: 0, quickStops: 'all' }), earliest: earliest[0].date, dedicatedBlocked, ...ded }));
+  res.json(verifyMeta({ days: earliest, earliest: (earliest[0] || {}).date, dedicatedBlocked, ...ded }));
 });
-app.post('/api/palomas/orders', (req, res) => {
+app.post('/api/palomas/orders', async (req, res) => {
   const b = req.body || {};
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object');
@@ -961,8 +1032,11 @@ app.post('/api/palomas/orders', (req, res) => {
   if (!errs.length && customDate && !String(sc.customDateNote || '').trim()) errs.push('which dates would work (custom date request)');
   if (!errs.length && customDate) { const cp = DEDICATED.customNoteProblem({ ...eo, schedule: { customDateNote: sc.customDateNote }, dedicatedPickup: !!b.dedicatedPickup, dedicatedDelivery: !!b.dedicatedDelivery }); if (cp) errs.push(`other dates for your custom date request (${cp.replace(/\.$/, '')})`); }
   if (!errs.length && !q.special && !customDate) {
+    const quoteReq = !!(b.unverifiedAddress || b.quoteOnly);
     const ordForDates = { ...eo, schedule: { date: sc.date, deliveryDate: sc.deliveryDate, customDateNote: sc.customDateNote || '' } };
-    if (!sc.date || !sc.deliveryDate || sc.deliveryDate < sc.date) errs.push('pickup and delivery days');
+    if (quoteReq) {
+      if (sc.date && sc.deliveryDate && sc.deliveryDate >= sc.date) errs.push(...scheduleErrors(ordForDates));
+    } else if (!sc.date || !sc.deliveryDate || sc.deliveryDate < sc.date) errs.push('pickup and delivery days');
     else errs.push(...scheduleErrors(ordForDates));
   }
   if (errs.length) {
@@ -1016,6 +1090,7 @@ app.post('/api/palomas/orders', (req, res) => {
     order.quote = quote({ ...order, memberCode: PAL.PARTNER_CODE });
     const all = load(); all.unshift(order); save(all);
     sheetSync.enqueue(order.id, 'quote_request');
+    await reviewAlert(order);
     const sent = email.send('quote_received', order);
     update(order.id, (x) => x.emails.push(sent));
     return res.json({ id: order.id, status: order.status, quote: { special: true }, order: findOrder(order.id) });
@@ -1040,9 +1115,35 @@ app.post('/api/palomas/orders', (req, res) => {
     };
     const allC = load(); allC.unshift(order); save(allC);
     sheetSync.enqueue(order.id, 'quote_request');
+    await reviewAlert(order);
     const sentC = email.send('quote_received', order);
     update(order.id, (x) => x.emails.push(sentC));
     return res.json({ id: order.id, status: order.status, quote: { total: q.total, dueNow: 0, review: true, customDate: true }, order: findOrder(order.id) });
+  }
+  if (b.unverifiedAddress || b.quoteOnly) {
+    const palSvcQ = (b.service === 'delivery_install') ? 'delivery_install' : 'pickup_delivery';
+    const order = {
+      ...base, status: 'pending_approval', service: palSvcQ, serviceLabel: SERVICES[palSvcQ].label,
+      unverifiedAddress: !!b.unverifiedAddress, quoteOnly: true,
+      schedule: { date: sc.date || '', deliveryDate: sc.deliveryDate || '', deliveryLater: !!(sc.deliveryDate && sc.date && sc.deliveryDate > sc.date), region: sc.date ? (sched.regionForDate(new Date(sc.date + 'T12:00:00Z')) || '') : '', timePref: 'none', timeNote: '', deliveryTimePref: 'none', deliveryTimeNote: '' },
+    };
+    const linesQ = [
+      ...palReceiptLines(q),
+      ...(q.volumeOff ? [{ label: `Partnership volume discount: additional ${PAL.RULES.volumePct}% off (delivery orders of $${PAL.RULES.volumeThreshold.toLocaleString('en-US')}+ after partnership pricing)`, amount: -q.volumeOff }] : []),
+      ...(q.courtesyOff ? [{ label: "Manager's courtesy", amount: -q.courtesyOff }] : []),
+    ];
+    order.quote = {
+      ...q.engine, notes: (q.engine.notes || []).filter((n) => n !== ACCESS_PAL.PRICE_NOTE), accessFeeNote: q.accessFeeNote, accessReview: !!q.accessReview, totalLabel: q.totalLabel, lines: linesQ, total: q.total, regularTotal: q.total, protection: q.protection, protectionAmount: q.protectionAmount || 0, member: true, memberCompany: PAL.PARTNER_NAME,
+      ...q.payment, dueNow: 0,
+      partnerPricing: { standard: q.standard, partnerPrice: q.partner, partnerSavings: q.partnerSavings, volumeOff: q.volumeOff, courtesyOff: q.courtesyOff, delivery: q.delivery, items: q.lines.map(({ label, standard, amount, after, qty }) => ({ label, standard, partner: amount, allIn: after, qty })) },
+      reviewOnly: true, quoteNote: 'We’ll confirm the address and dates with you. Nothing is charged until approved.',
+    };
+    const allQ = load(); allQ.unshift(order); save(allQ);
+    sheetSync.enqueue(order.id, 'quote_request');
+    await reviewAlert(order);
+    const sentQ = email.send('quote_received', order);
+    update(order.id, (x) => x.emails.push(sentQ));
+    return res.json({ id: order.id, status: order.status, quote: { total: q.total, dueNow: 0, review: true, quoteRequest: true }, order: findOrder(order.id) });
   }
   const palSvc = (b.service === 'delivery_install') ? 'delivery_install' : 'pickup_delivery';
   const order = {

@@ -12,6 +12,7 @@ const S = {
   placedBy: '', placedOther: '', pickup: 'salinas', items: [], courtesy: false, staffOpen: false, payOpen: false, unlocked: false, pin: '', pinFor: '', pinVal: '', puMore: false, deMore: false, undo: null, staffMsg: '', staffVal: '', puFrom: '', deFrom: '',
   payer: 'client', card: '', exp: '', cvc: '', payError: '', quoteBusy: false,
   pickupDate: '', deliveryDate: '', puDays: [], deDays: [], quote: null, submitting: false, errors: [], showErrors: false,
+  avail: null, quoteOnly: false,
   dedicatedPickup: false, dedicatedDelivery: false, customDate: false, customDateNote: '', dedicatedBlocked: null, dedicatedWhy: null, dedicatedNear: null,
   service: 'pickup_delivery', installUpsell: '', wallType: '', installFitMsg: '', installBaseTotal: 0, upsellShownTracked: false, showInstallErrors: false,
 };
@@ -41,6 +42,7 @@ const payload = (payMode = 'now') => ({
   delivery: { ...delivery(), wallType: S.wallType || '' }, access: needsDeliveryAccess() ? access() : { mode: 'ground', hours: ($('#aHours') && $('#aHours').value.trim()) || '' },
   dedicatedPickup: !!S.dedicatedPickup, dedicatedDelivery: !!S.dedicatedDelivery, customDate: !!S.customDate,
   schedule: { date: S.pickupDate, deliveryDate: S.deliveryDate, customDateNote: S.customDateNote },
+  ...(isQuoteRequest() ? { quoteOnly: true, unverifiedAddress: !!(S.avail && S.avail.unverified) } : {}),
 });
 async function api(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -214,9 +216,12 @@ function clearStaff() {
 const payerInfo = () => (S.payer === 'palomas' ? { name: "Paloma's Home Furnishings", email: CFG.pay.partnerEmail } : { name: delivery().name, email: delivery().email });
 function payerLineHtml() { const p = payerInfo(); return p.name || p.email ? `Payer: <b>${esc(p.name || '—')}</b>${p.email ? ' · ' + esc(p.email) : ''}` : 'Payer: fill in the client name and email above.'; }
 const isHeavyReview = () => !!(S.quote && S.quote.special && S.quote.review === 'heavy');
+const isQuoteRequest = () => !!(isHeavyReview() || outOfState() || (S.quote && S.quote.special) || S.customDate || S.quoteOnly || (S.avail && (S.avail.requestQuote || S.avail.unverified || S.avail.calendarUnavailable || S.avail.quote)));
 function shippingButton() {
   const custom = !!S.customDate;
-  return `<button type="button" class="btn primary wide" id="place" ${S.submitting ? 'disabled' : ''}>${S.submitting ? 'Sending…' : isHeavyReview() ? 'Send for team review' : custom ? 'Send date request' : 'Request shipping quote'}</button><p class="billing">${custom ? 'We’ll confirm the date with you before anything is charged.' : 'No payment is taken online.'}</p>`;
+  const label = S.submitting ? 'Sending…' : isHeavyReview() ? 'Send for team review' : custom ? 'Send date request' : (outOfState() || (S.quote && S.quote.special)) ? 'Request shipping quote' : 'Send quote request';
+  const bill = custom ? 'We’ll confirm the date with you before anything is charged.' : 'Nothing is charged until approved.';
+  return `<button type="button" class="btn primary wide" id="place" ${S.submitting ? 'disabled' : ''}>${label}</button><p class="billing">${bill}</p>`;
 }
 function payBlock(q) {
   const pay = q.payment || {}; const deposit = pay.paymentPlan === 'deposit';
@@ -278,7 +283,7 @@ function renderSummary() {
   const errs = S.showErrors ? problems() : [];
   if (errs.length) html += `<div class="errs" role="alert"><b>Still needed:</b>${errs.map((e) => esc(e.msg)).join(' · ')}</div>`;
   if (q.includesDedicated && !S.customDate) html += `<p class="mini">Includes a dedicated trip.</p>`;
-  if (S.installUpsell !== 'ask') html += (q.special || S.customDate) ? shippingButton() : payBlock(q);
+  if (S.installUpsell !== 'ask') html += isQuoteRequest() ? shippingButton() : payBlock(q);
   box.innerHTML = html;
 }
 
@@ -414,6 +419,8 @@ function renderDatesVisibility() {
   const el = $('#datesSub'); if (!el) return;
   el.textContent = isHeavyReview() ? 'This order goes to our team for review first, so no days are needed yet. We will email the quote.' : outOfState() || (S.quote && S.quote.special)
     ? 'Delivery outside California is quoted as Shipping, so no dates are needed. We will email the quote.'
+    : (S.avail && (S.avail.unverified || S.avail.requestQuote))
+    ? (S.avail.error || 'We couldn’t fully verify this address. Pick preferred route days and send a quote request — nothing is charged until approved.')
     : /^\d{5}/.test(d.zip) ? (S.customDate ? 'Request a date that works for you. We’ll confirm it before anything is charged.' : 'Start with either side. We’ll gray out the days that don’t work together.') : 'Enter the delivery ZIP on the address step and the available days appear here.';
 }
 const SHOW_FIRST = 3;
@@ -478,6 +485,22 @@ function renderDays() {
   renderDatesVisibility();
 }
 function scheduleAvail() { availPending = true; clearTimeout(aTimer); aTimer = setTimeout(refreshDates, 250); }
+async function palomasAvailability(body) {
+  let r = await api('/api/palomas/availability', body);
+  if (r.ok && r.j && r.j.calendarUnavailable) {
+    for (const wait of [1500, 3000, 7000]) {
+      await new Promise((res) => setTimeout(res, wait));
+      const again = await api('/api/palomas/availability', body);
+      if (again.ok && again.j && !again.j.calendarUnavailable) { r = again; break; }
+      r = again;
+    }
+  }
+  if (r.ok && r.j) {
+    S.avail = { ...(S.avail || {}), ...r.j };
+    if (S.avail.unverified || S.avail.requestQuote || S.avail.calendarUnavailable) S.quoteOnly = true;
+  }
+  return r;
+}
 async function refreshDates() {
   const tok = ++availTok; const d = delivery();
   if (!/^\d{5}/.test(d.zip) || outOfState()) {
@@ -486,7 +509,7 @@ async function refreshDates() {
     if (!dedOn('delivery')) S.deliveryDate = '';
     renderDays(); availPending = false; return;
   }
-  const { ok, j } = await api('/api/palomas/availability', { ...payload(), leg: 'pickup', from: S.puFrom });
+  const { ok, j } = await palomasAvailability({ ...payload(), leg: 'pickup', from: S.puFrom });
   if (tok !== availTok) return;
   if (ok && j.dedicatedBlocked) { S.dedicatedBlocked = j.dedicatedBlocked; S.dedicatedWhy = j.dedicatedWhy || null; S.dedicatedNear = j.dedicatedNear || null; }
   S.puDays = ok ? (j.days || []) : [];
@@ -498,7 +521,7 @@ async function refreshDelivery(tok = availTok) {
   if (!/^\d{5}/.test(d.zip)) { if (!dedOn('delivery')) { S.deDays = []; if (!dedOn('delivery')) S.deliveryDate = ''; } renderDays(); availPending = false; return; }
   const puForDel = S.pickupDate || (S.puDays[0] || {}).date || '';
   if (!puForDel && !dedOn('delivery')) { S.deDays = []; if (!dedOn('delivery')) S.deliveryDate = ''; renderDays(); availPending = false; return; }
-  const { ok, j } = await api('/api/palomas/availability', { ...payload(), leg: 'dropoff', pickupDate: puForDel || S.pickupDate, from: S.deFrom });
+  const { ok, j } = await palomasAvailability({ ...payload(), leg: 'dropoff', pickupDate: puForDel || S.pickupDate, from: S.deFrom });
   if (tok !== availTok) return;
   if (ok && j.dedicatedBlocked) { S.dedicatedBlocked = j.dedicatedBlocked; S.dedicatedWhy = j.dedicatedWhy || null; S.dedicatedNear = j.dedicatedNear || null; }
   S.deDays = ok ? (j.days || []) : [];
@@ -531,7 +554,7 @@ async function place(mode = 'now', wallet = '') {
     showStepErrors(problemsFor(visibleSteps()[stepI]));
     markBad(errs); return;
   }
-  const special = !!(S.quote && S.quote.special) || !!S.customDate;
+  const special = isQuoteRequest();
   const card = S.card.replace(/\s/g, '');
   if (!special && mode === 'now' && !wallet && !CFG.pay.stripe && CFG.pay.testMode && !/^\d{15,16}$/.test(card)) { S.payError = 'Enter a card number (test: 4242 4242 4242 4242), or use Apple Pay / Google Pay.'; renderSummary(); return; }
   S.submitting = true; renderSummary();

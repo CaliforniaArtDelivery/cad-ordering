@@ -216,6 +216,10 @@ const payload = () => {
   ['member', 'memberCode', 'memberVerified', 'memberCompany', 'memberError', 'discountInput', 'discountMsg'].forEach((k) => delete o[k]);
   delete o.protectionDeclined; // always included (Chad, Nov 23 2026)
   if (!String(o.discountCode || '').trim()) delete o.discountCode;
+  if (isQuoteRequest()) {
+    o.quoteOnly = true;
+    if (avail && (avail.unverified || (avail.legs && Object.values(avail.legs).some((l) => l && l.status && l.status !== 'ok')))) o.unverifiedAddress = true;
+  }
   return o;
 };
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -312,6 +316,8 @@ const get = (path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), S
 const set = (path, v) => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((o, k) => o[k], S)[last] = v; persist(); };
 const isQuote = (q) => !!(q && q.paymentPlan === 'quote');
 const special = () => !!(isShip() || S.rush || S.crating || (S.customDate && dedAny()) || isQuote(quoteData));
+// Genuine quote-request fallback only (no bookable paid checkout): unverified / no dates / quote-only. Paid bookings stay "Pay $X and book".
+const isQuoteRequest = () => !!(special() || S.quoteOnly || (avail && (avail.requestQuote || avail.unverified || avail.calendarUnavailable || avail.quote)));
 const hasInstall = () => !!svc().install;
 // Only wall-hung pieces get hung. Sculpture, furniture and freestanding pieces are placed (never hung or installed).
 const DEFAULT_HUNG_DECOR = ['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mirror', 'Chandelier', 'Sconces'];
@@ -1139,7 +1145,7 @@ const timePrefBlock = (prefPath, notePath, { showReassure = false, explain = tru
     ${showReassure ? timeReassure : ''}`;
 };
 const promiseCard = (sub, extraStyle = '', editTarget = '') => {
-  const sp = special();
+  const sp = isQuoteRequest();
   const two = needsTwoDates() && S.schedule.date && S.schedule.deliveryDate;
   const title = S.customDate && dedAny() ? 'Custom date request'
     : two ? `Pickup ${esc(shortDate(S.schedule.date))} · Delivery ${esc(shortDate(S.schedule.deliveryDate))}`
@@ -1178,7 +1184,7 @@ async function loadDelivery() {
   const { ok, j } = await api('/api/availability', { ...payload(), leg: 'pairs' });
   if (!ok || !j || !j.delivery) return;
   delAvail = j.delivery; pairs = j.pairs || {}; dedBlocked = j.dedicatedBlocked || null; dedExtra = { dedicatedWhy: j.dedicatedWhy || null, dedicatedNear: j.dedicatedNear || null }; pickupAny = j.pickupAny || null; deliveryAny = j.deliveryAny || null;
-  if (j.days) avail = { ...(avail || {}), region: j.region, zone: j.zone, area: j.area, days: j.days, rush: j.rush || [] };
+  if (j.days) avail = { ...(avail || {}), region: j.region, zone: j.zone, area: j.area, days: j.days, rush: j.rush || [], requestQuote: !!(avail && avail.requestQuote) || !!j.requestQuote, unverified: !!(avail && avail.unverified) || !!j.unverified, quote: !!(avail && avail.quote) || !!j.quote, error: (avail && avail.error) || j.error, legs: j.legs || (avail && avail.legs), quoteBy: j.quoteBy || (avail && avail.quoteBy) };
   const okPair = (p, d) => !!(pairs[p] && pairs[p].includes(d));
   const puList = dedOn('delivery') && pickupAny ? pickupAny : null, deList = dedOn('pickup') && deliveryAny ? deliveryAny : delAvail.days;
   if (S.schedule.date && !dedOn('pickup') && !(puList ? puList.some((d) => d.date === S.schedule.date) : pairs[S.schedule.date])) { S.schedule.date = ''; S.rush = false; persist(); }
@@ -1795,12 +1801,15 @@ const views = {
   When() {
     if (isShip()) return views.ShipWhen();
     if (!avail) return panel('date', `<h1>Choose your date</h1><p class="sub">Finding route days near you…</p>`);
-    if (avail.requestQuote || avail.quote || avail.unverified || avail.calendarUnavailable || ((!(avail.days || []).length) && avail.prompt === 'Request a quote')) {
+    const quoteHold = !!(avail.requestQuote || avail.quote || avail.unverified || avail.calendarUnavailable || ((!(avail.days || []).length) && avail.prompt === 'Request a quote'));
+    const offered = [...(avail.days || []), ...(avail.rush || [])];
+    if (quoteHold && !offered.length) {
       const by = (avail.quoteBy && avail.quoteBy.text) || 'within 1 business day';
       return panel('date', `<h1>Request a quote</h1><p class="sub">${esc(avail.error || 'We couldn’t offer dates for this address yet.')}</p>
-        <p class="mini">Send this as a quote request and we’ll reply ${esc(by)}. Nothing is charged until you authorize payment.</p>
-        <div class="card" style="margin-top:14px">${toggle('quoteOnly', 'Request a quote (we’ll confirm details by hand)', 'Your request goes to the team. No dates are booked and nothing is charged until you authorize payment.', true, 'first')}</div>`);
+        <p class="mini">Send this as a quote request and we’ll reply ${esc(by)}. Nothing is charged until approved.</p>
+        <div class="card" style="margin-top:14px">${toggle('quoteOnly', 'Request a quote (we’ll confirm details by hand)', 'Your request goes to the team. No dates are booked and nothing is charged until approved.', true, 'first')}</div>`);
     }
+    if (quoteHold && offered.length && !S.quoteOnly) { S.quoteOnly = true; persist(); }
     const region = avail.region || 'your area';
     const card = (d) => { const [w, m, n] = d.label.replace(',', '').split(' '); return `<button type="button" class="day ${S.schedule.date === d.date && !!S.rush === !!d.rush ? 'on' : ''} ${d.rush ? 'rush' : ''}" data-date="${d.date}" data-rush="${d.rush ? 1 : ''}"><div class="dw">${w}</div><div class="dd">${m} ${n}</div><div class="rg">${d.rush ? 'Rush quote' : esc(d.shortLabel || d.routeLabel || d.region)}</div></button>`; };
     const simpleOc = (avail.days || []).some((d) => d.simpleStop);
@@ -1810,7 +1819,9 @@ const views = {
     const sel = [...avail.days, ...avail.rush].find((d) => d.date === S.schedule.date && !!S.rush === !!d.rush);
     const two = needsTwoDates();
     const title = two ? 'Choose your pickup date' : 'Choose your date';
-    const subTxt = two
+    const subTxt = (avail.requestQuote || avail.unverified || avail.quote)
+      ? (avail.error || 'We couldn’t fully verify this address. Pick preferred route days and send a quote request — nothing is charged until approved.')
+      : two
       ? 'Our van follows a weekly route. Pick a route day that serves the pickup address.'
       : 'Our van follows a weekly route. Pick a route day.'
     const dedOk = (side) => !dedOn(side) || !dedDateProblem(get(dedDatePath(side)), side);
@@ -1900,13 +1911,13 @@ const views = {
     const q = quoteData;
     // Full address with state and ZIP, so the customer can confirm the ZIP that sets their route (QA re-check N5).
     const addr = (a) => (a.street ? [a.street, a.city, [a.state, a.zip].map((x) => String(x || '').trim()).filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).map(esc).join(', ') : '—');
-    const sp = special();
-    const date = avail && [...avail.days, ...avail.rush].find((d) => d.date === S.schedule.date);
+    const sp = isQuoteRequest();
+    const date = avail && [...(avail.days || []), ...(avail.rush || [])].find((d) => d.date === S.schedule.date);
     const siteRows = (label, a, goto, ckey) => (a && a.street ? `<div class="sum-row"><span>${label}</span><span>${addr(a)}<br><span class="muted">${esc(contactLabel(ckey))}: ${esc(a.contactName)} · ${esc(formatPhone(a.contactPhone))}${a.sameAsMe ? (S.contact.clientType ? ` · ${esc(S.contact.clientType)}` : '') : a.contactRole ? ` · ${esc(a.contactRole === 'Other' ? (a.contactRoleOther || 'Other') : a.contactRole)}` : ''}</span> ${editBtn(goto)}</span></div>` : '');
     const payerCard = payerCardHtml();
     const payerName = payerNameLabel();
     return (payerShown() ? panel('payer', `<h1>Who’s paying?</h1>${payerCard}`) : '')
-      + panel('review', `<h1>${sp ? 'Review your order' : 'Review & pay'}</h1><p class="sub">${sp ? 'Check the details, then send it to our team for pricing.' : 'Your job is booked as soon as payment goes through.'}</p>${valueConfirmCard('review')}
+      + panel('review', `<h1>${sp ? 'Review your quote request' : 'Review & pay'}</h1><p class="sub">${sp ? 'Check the details, then send a quote request. Nothing is charged until approved.' : 'Your job is booked as soon as payment goes through.'}</p>${valueConfirmCard('review')}
       ${promiseCard(tripLine() || (date && date.routeLabel) || (avail && avail.region ? avail.region + ' route' : 'Route day'), 'margin-top:0', '2:date')}
       ${installUpsellCard()}${installAddedCard()}
       <div class="card">
@@ -1924,7 +1935,7 @@ const views = {
       ${q && q.notes && q.notes.filter((n) => n !== CADAccess.PRICE_NOTE && n !== CADAccess.WEIGHT_NOTE).length ? `<p class="mini">${q.notes.filter((n) => n !== CADAccess.PRICE_NOTE && n !== CADAccess.WEIGHT_NOTE).map((n) => esc(n)).join(' ')}</p>` : ''}
       ${discountBlock()}
       ${sp ? '<div class="err" id="err"></div>' : `<h2>Payment</h2>${paymentBlock(q)}`}
-      <p class="mini">${sp ? esc(q && q.quoteNote || 'We’ll email your price with a payment link within 1 business day. Nothing is charged until you authorize payment.') : 'Need to change or cancel? Reply to your confirmation email.'}</p>`);
+      <p class="mini">${sp ? esc(q && q.quoteNote || 'Send this as a quote request. Nothing is charged until approved.') : 'Need to change or cancel? Reply to your confirmation email.'}</p>`);
   },
 
   ShipPay() {
@@ -2147,7 +2158,9 @@ function missingFields(name = STEPS[step]) {
       if (!S.shipping.shipBy && !S.shipping.flexible) add('#f-shipping.shipBy', 'Ship by', 'Please pick a ship-by date, or tap that your dates are flexible.');
       return out;
     }
-    if (S.quoteOnly || (avail && (avail.requestQuote || avail.unverified || avail.calendarUnavailable))) {
+    const quoteHold = !!(S.quoteOnly || (avail && (avail.requestQuote || avail.unverified || avail.calendarUnavailable || avail.quote)));
+    const offered = avail ? [...(avail.days || []), ...(avail.rush || [])] : [];
+    if (quoteHold && !offered.length) {
       if (!S.quoteOnly) add('[data-reqblock="date"]', 'Request a quote', 'Turn on Request a quote so we can confirm the details by hand.');
     } else {
       const fs = firstSide();
@@ -2424,14 +2437,21 @@ function paintButton() {
     // Access "Not sure": the customer pays the base price now (Dot round 4).
     const payWhat = q && accessTbc(q) ? (q.paymentPlan === 'deposit' ? '50% of base price ' : 'base price ') : '';
     btn.classList.remove('next-desc');
-    if (existing || !special()) {
+    if (existing || !isQuoteRequest()) {
       // Longest label that fits the bar without pushing or covering anything (320–430px phones).
       const amt = q ? fmt(q.dueNow) : '';
       const opts = payMethod === 'zelle' ? ['Book and pay by Zelle', 'Book, pay by Zelle', 'Book'] : payWhat ? [`Pay ${payWhat}${amt} and book`, `Pay ${amt} and book`, `Pay ${amt}`] : [`Pay ${amt} and book`, `Pay ${amt}`];
       btn.textContent = opts[opts.length - 1];
       const base = dockOverflowAmount();
       btn.textContent = opts.find((t) => { btn.textContent = t; return dockOverflowAmount() <= base + 0.5; }) || opts[opts.length - 1];
-    } else btn.textContent = isShip() ? 'Request quote' : S.rush ? 'Request a rush quote' : 'Submit order';
+    } else if (isShip()) btn.textContent = 'Request quote';
+    else if (S.rush) btn.textContent = 'Request a rush quote';
+    else {
+      const opts = ['Send quote request', 'Send request', 'Request'];
+      btn.textContent = opts[opts.length - 1];
+      const base = dockOverflowAmount();
+      btn.textContent = opts.find((t) => { btn.textContent = t; return dockOverflowAmount() <= base + 0.5; }) || opts[0];
+    }
   } else applyNextLabel(btn);
   const wait = missingNow().length > 0;
   const hold = busy || (quotePending && name === 'Pay' && isLastPanel());
@@ -3061,11 +3081,23 @@ if (needLine) needLine.addEventListener('click', () => revealFirstMissing());
 // Edit or "fix" on one piece from the list: after that piece's last screen, Next goes back to the list, not on to the next piece.
 let returnToList = false;
 // After Edit on the review screen: check the booking is still complete and go straight back to the review.
+async function fetchAvailability(body, { retries = true } = {}) {
+  let r = await api('/api/availability', body);
+  if (retries && r.ok && r.j && r.j.calendarUnavailable) {
+    for (const wait of [1500, 3000, 7000]) {
+      await new Promise((res) => setTimeout(res, wait));
+      const again = await api('/api/availability', body);
+      if (again.ok && again.j && !again.j.calendarUnavailable) return again;
+      r = again;
+    }
+  }
+  return r;
+}
 async function backToReview() {
   busy = true; updateNext();
   try {
     if (!isShip() && S.service) {
-      const r = await api('/api/availability', payload());
+      const r = await fetchAvailability(payload());
       if (r.ok && r.j && r.j.days) {
         avail = r.j;
         if (S.schedule.date && ![...avail.days, ...avail.rush].some((d) => d.date === S.schedule.date)) { S.schedule.date = ''; S.rush = false; S.schedule.deliveryDate = ''; persist(); }
@@ -3095,7 +3127,7 @@ async function goNext() {
   if (name === 'Where') {
     busy = true; updateNext();
     try {
-      const { ok, j } = await api('/api/availability', payload());
+      const { ok, j } = await fetchAvailability(payload());
       if (!ok) { const nl = $('#needLine'); if (nl && j && j.error) { nl.textContent = j.error; nl.hidden = false; } return; }
       avail = j; pairs = null; delAvail = null;
       if (S.schedule.date && ![...avail.days, ...avail.rush].some((d) => d.date === S.schedule.date)) { S.schedule.date = ''; S.rush = false; persist(); }
@@ -3141,7 +3173,7 @@ app.addEventListener('keydown', (e) => {
     try { const u = JSON.parse(draftStore.getItem('cad-ui') || 'null'); if (u) { UI.showContact = Array.isArray(u.showContact) ? u.showContact.filter((k) => k === 'pickup' || k === 'dropoff') : []; UI.showPayer = !!u.showPayer; UI.showList = !!u.showList; returnToReview = !!u.rtr; if (u.installUpsell === 'ask' || u.installUpsell === 'no' || u.installUpsell === 'done') UI.installUpsell = u.installUpsell; } } catch (_) { /* ignore */ }
     const saved = Math.min(Math.max(0, parseInt(draftStore.getItem('cad-step'), 10) || 0), STEPS.indexOf('Pay'));
     if (saved >= STEPS.indexOf('When') && !isShip()) {
-      const r = await api('/api/availability', payload());
+      const r = await fetchAvailability(payload());
       avail = r.ok ? r.j : null;
       if (avail && needsTwoDates()) await loadDelivery();
     }

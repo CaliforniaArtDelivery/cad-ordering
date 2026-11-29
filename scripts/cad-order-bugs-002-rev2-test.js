@@ -45,9 +45,12 @@ ok(zones.addressComplete(emery) && !zones.addressComplete(incomplete), '1: stree
 ok(addr.localCheck(emery).offerDates, '1: a known complete address may be offered dates');
 ok(addr.localCheck(soma).offerDates, '1: a postal alias may be offered dates');
 ok(!addr.localCheck(danvilleBad).offerDates && addr.localCheck(danvilleBad).status === 'conflict', '1: a conflict is not offered dates');
-ok(!addr.localCheck(unknown).offerDates && addr.localCheck(unknown).quote, '1: unverified city+ZIP goes to quote, no dates');
-ok(!addr.localCheck(incomplete).offerDates, '1: incomplete street is not offered dates');
-ok(addr.localCheck(unknown).message && /quote|hand|verif/i.test(addr.localCheck(unknown).message), '1: unverified copy points to a quote / manual review');
+// Samantha Nov 28 2026: unverified-but-ZIP-known addresses still get preferred route dates (order stays a quote request).
+ok(addr.localCheck(unknown).offerDates && addr.localCheck(unknown).quote && addr.localCheck(unknown).status === 'unverified', '1: unverified city + known ZIP is a quote request with preferred dates');
+ok(addr.localCheck(incomplete).offerDates && addr.localCheck(incomplete).quote, '1: incomplete street + known ZIP still offers preferred route dates (quote request)');
+ok(addr.localCheck(unknown).message && /quote|hand|verif|preferred/i.test(addr.localCheck(unknown).message), '1: unverified copy points to a quote / manual review');
+const unknownZip = { street: '99 Mystery Ln', city: 'NotAPlace', state: 'CA', zip: '00000' };
+ok(!addr.localCheck(unknownZip).offerDates && addr.localCheck(unknownZip).quote, '1: an unknown ZIP is still a quote with no dates');
 
 // ---------- 2. Payment status wording ----------
 ok(PS.paymentStatusLabel({ payment: { status: 'paid' }, quote: { paymentPlan: 'full', dueNow: 200, total: 200 } }) === 'Paid', '2: Paid only when settled with no remaining balance');
