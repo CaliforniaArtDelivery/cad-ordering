@@ -322,7 +322,8 @@ const RULES = require('./lib/date-guard-rules');
 const DEDICATED = require('./lib/dedicated-fee');
 // Instant heads-up to the CAD inbox (through the schedule bridge). Never blocks or fails an order.
 const teamAlert = async (subject, body, o) => {
-  const subj = (TEST_MODE ? '[TEST SITE] ' : '') + subject;
+  const testAlert = o ? require('./lib/schedule').isTestOrder(o) : TEST_MODE;
+  const subj = (testAlert ? '[TEST SITE] ' : '') + subject;
   try {
     const r = await sheetSync.alert(subj, body);
     if (o && o.id) {

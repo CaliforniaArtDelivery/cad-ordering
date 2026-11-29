@@ -1,0 +1,59 @@
+/**
+ * Sheet destination is decoupled from payment mode (Chad t2160u / t2162u).
+ * Real orders (paid or quote request) must not be tagged TEST and must request live:true.
+ * Mock / QA-marked orders stay on the test sheet. TEST_MODE=1 alone is not a test flag.
+ *   node scripts/sheet-live-routing-test.js
+ */
+process.env.TEST_MODE = process.env.TEST_MODE || '1';
+delete process.env.LIVE_PAYMENTS;
+delete process.env.TEST_ONLY_MOCK_AS_LIVE;
+delete process.env.STRIPE_SECRET_KEY;
+const { isTestOrder } = require('../lib/schedule');
+const sync = require('../lib/sheets-sync');
+
+let pass = 0, fail = 0;
+const ok = (c, m, extra) => {
+  if (c) { pass++; console.log('  ok  :', m); }
+  else { fail++; console.log('  FAIL:', m, extra !== undefined ? JSON.stringify(extra).slice(0, 400) : ''); }
+};
+
+const contact = (name, email, phone) => ({ name, email, phone, clientType: 'Collector' });
+const order = (extra = {}) => ({
+  id: 'CAD-TEST',
+  service: 'pickup_delivery',
+  contact: contact('Jane Client', 'jane@charter.net', '619-990-4587'),
+  pickup: { street: 'Ocean and Mission', city: 'Carmel', state: 'CA', zip: '93921', contactName: 'Jane Client', contactPhone: '619-990-4587' },
+  dropoff: { street: '2449 Winding Brook Road', city: 'Paso Robles', state: 'CA', zip: '93446', contactName: 'Jane Client', contactPhone: '619-990-4587' },
+  items: [{ type: 'furniture', description: 'recliner', w: 41, h: 39, d: 43, weight: 155, value: 1000 }],
+  schedule: { date: '', deliveryDate: '' },
+  notes: '',
+  ...extra,
+});
+
+console.log('\n[isTestOrder: TEST_MODE=1 is not enough]');
+ok(process.env.TEST_MODE === '1', 'TEST_MODE is on for this suite (mirrors the public site)');
+ok(isTestOrder(order()) === false, 'a real quote request is not a test order');
+ok(isTestOrder(order({ contact: contact('John Whitcomb', 'jn-whitcomb@charter.net', '619-990-4587') })) === false, 'CAD-26X5E4 shape is not a test order');
+ok(isTestOrder(order({ contact: contact('Lisa Yulish', 'lisajones5@me.com', '8185221960') })) === false, 'CAD-0XAAEY shape is not a test order');
+ok(isTestOrder(order({ payment: { method: 'zelle', status: 'zelle_requested' } })) === false, 'a real Zelle request is not a test order');
+
+console.log('\n[isTestOrder: mock and QA stay on the test sheet]');
+ok(isTestOrder(order({ payment: { method: 'mock_card', ref: 'mock_card_ab' } })) === true, 'mock_card payment is a test order');
+ok(isTestOrder(order({ payment: { method: 'card', ref: 'mock_ach_ff' } })) === true, 'mock_ payment ref is a test order');
+ok(isTestOrder(order({ contact: contact('QA', 'qa-sheet-routing@example.com', '415-555-0199') })) === true, 'example.com + 555 phone is a test order');
+ok(isTestOrder(order({ contact: contact('Dot QA', 'dot-qa@example.com', '4155550199') })) === true, 'dot-qa@example.com is a test order');
+ok(isTestOrder(order({ contact: contact('John Smith', 'logistics@californiaartdelivery.co', '3333333333') })) === true, 'QA typo-domain email is a test order');
+ok(isTestOrder(order({ notes: 'QA verification — not a real job.' })) === true, 'notes saying not a real job is a test order');
+ok(isTestOrder(order({ partnerInfo: { email: 'qa-e2e-palomas@example.com', payer: 'client' }, partnerOrder: true })) === true, "Paloma's QA partner email is a test order");
+ok(isTestOrder(order({ partnerOrder: true, contact: contact('Pat Client', 'pat@carmel.example.com', '831-555-0123') })) === true, "Paloma's flow with a QA client email is a test order");
+
+console.log('\n[payload live flag]');
+const realP = sync.payloadFor(order({ id: 'CAD-26X5E4' }), 'quote_request');
+ok(realP.test === false, 'real quote_request payload has test:false', realP.test);
+const qaP = sync.payloadFor(order({ id: 'CAD-QA', contact: contact('QA', 'qa-sheet-routing@example.com', '415-555-0199'), notes: 'not a real job' }), 'quote_request');
+ok(qaP.test === true, 'QA quote_request payload has test:true');
+const palReal = sync.payloadFor(order({ id: 'CAD-PAL', partnerOrder: true, contact: contact('Pat Client', 'pat@realclient.com', '831-624-1111') }), 'quote_request');
+ok(palReal.test === false, "Paloma's real client payload is not a test order");
+
+if (fail) { console.error(`\n${fail} failed, ${pass} passed.`); process.exit(1); }
+console.log(`\n${pass} passed, 0 failed`);

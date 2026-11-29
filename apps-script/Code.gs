@@ -20,8 +20,9 @@
  *  - Photos: action "photo" saves an upload into "CAD Online Order Photos/<order id> <customer>" in this account's Drive
  *    (private); the pickup row's Update Notes ends with "Photos (N)", linked to that folder. Needs the Drive scope: run
  *    authorizeDrive once from the editor after pasting this file.
- *  - Go-live: LIVE_SPREADSHEET_ID (+ LIVE_TAB_NAME, default "SCHEDULE 2026") are inert until the site sends live:true
- *    (Render LIVE_PAYMENTS=1). Test orders never go to the live file.
+ *  - Go-live payments: Render LIVE_PAYMENTS=1 turns on live Stripe. Sheet destination is separate (Chad t2160u):
+ *    the site sends live:true for every real order (paid or quote request). LIVE_SPREADSHEET_ID / LIVE_TAB_NAME
+ *    (default "SCHEDULE 2026") must already be set. Test / mock / QA-marked orders never go to the live file.
  *
  * Where rows go on SCHEDULE 2026 (the team's own conventions):
  *  - Paid / confirmed order: each leg goes on its date. It fills the first EMPTY pre-made slot row of that date (a row with only
@@ -41,9 +42,9 @@
  */
 var TAB_MAIN_DEFAULT = 'SCHEDULE 2026', TAB_TEST_DEFAULT = 'TEST SCHEDULE 2026', TAB_CAL = 'ROUTE CALENDAR';
 // ---------- live cutover (Chad t2127u) ----------
-// LIVE_SPREADSHEET_ID / LIVE_TAB_NAME (default "SCHEDULE 2026") / LIVE_YEAR_TABS are set ahead of time and stay inert: rows go
-// there ONLY when the site sends live:true (it does that only with LIVE_PAYMENTS=1 on Render, i.e. real Stripe payments) and
-// the order is not a test order. Everything else keeps going to TARGET_* (the test sheet). Flipping Render is the one step.
+// LIVE_SPREADSHEET_ID / LIVE_TAB_NAME (default "SCHEDULE 2026") / LIVE_YEAR_TABS are set ahead of time. Rows go there when
+// the site sends live:true (Chad t2160u: every real order, paid or quote request — not only when LIVE_PAYMENTS=1) and the
+// order is not a test order. Mock / QA-marked orders keep going to TARGET_* (the test sheet).
 var CTX = { live: false };
 function liveOn_() { return !!CTX.live && !!String(props_().getProperty('LIVE_SPREADSHEET_ID') || '').trim(); }
 function tabName_() {
