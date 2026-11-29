@@ -1268,11 +1268,10 @@ const itemPhotoReason = (it) => (it.fragile ? 'Photo required for special handli
 const photosOk = (it) => !itemPhotoReason(it) || (it.photos || []).length > 0;
 const sitePhotosOk = () => true;
 const hangPhotosOk = (it) => it.hangHeight !== 'higher' || it.hangWhere !== 'stairwell' || (it.hangPhotos || []).length > 0;
+const VALUE_PROTECTION_LINE = "Declared value protection: 1.5% of this piece's declared value";
 const valueHint = (it) => (shipService() ? 'The value of this one piece. Our shipping partner uses it for coverage.'
   : num(it.value) > 50000 ? 'The value of this one piece.'
-  : num(it.value) > 0 ? (nearest5(num(it.value) * 0.015) > 0
-    ? `Declared value protection: 1.5% of this piece’s declared value (${fmt(nearest5(num(it.value) * 0.015))} per piece), included.`
-    : `Declared value protection is included.`)
+  : num(it.value) > 0 ? VALUE_PROTECTION_LINE
   : PROTECTION_HINT);
 // Declared value protection (Chad + Dot, Nov 16 2026; made optional Nov 19 2026): 1.5% of each ELIGIBLE piece's declared value
 // (pieces valued $50,000 or less), ALWAYS included, no opt-out (Chad, Nov 23 2026). Never called insurance or full coverage.
