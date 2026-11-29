@@ -32,7 +32,6 @@ const hdr = (t) => console.log('\n[' + t + ']');
   const page = await ctx.newPage();
   const pageErrors = []; page.on('pageerror', (e) => pageErrors.push(e.message));
   const quoteBodies = [];
-  if (process.env.UI_DEBUG) page.on('response', async (r) => { if (/\/api\/availability/.test(r.url())) { try { console.log('DEBUG avail', r.status(), (await r.text()).slice(0, 300)); } catch {} } });
   page.on('request', (r) => { if (/\/api\/quote$/.test(r.url()) && r.method() === 'POST') { try { quoteBodies.push(JSON.parse(r.postData())); } catch {} } });
 
   const settle = () => page.waitForFunction(() => !/Updating estimate/.test((document.querySelector('#estLabel') || {}).textContent || ''), null, { timeout: 10000 }).catch(() => {});
@@ -55,9 +54,14 @@ const hdr = (t) => console.log('\n[' + t + ']');
         else if (f.t === 'SELECT' && !f.v && f.opts) await page.selectOption(`[data-path="${f.k}"]`, f.k === 'heard.source' ? 'google' : f.opts[1]);
         else if (f.t === 'DIV' && /^(pickup|dropoff)\./.test(f.k) && !(await page.$(`[data-seg="${f.k}"] button.on`))) { const btn = page.locator(`[data-seg="${f.k}"] button`).first(); if (await btn.isVisible()) { await btn.click(); await page.waitForTimeout(120); } }
       }
-      if (await page.locator('[data-reqblock="date"] .day:not(.rush):visible').count()) { await page.click('[data-reqblock="date"] .day:not(.rush):visible >> nth=0'); await page.waitForTimeout(250); }
-      if (await page.locator('[data-deldate]:not([data-off]):visible').count()) { await page.click('[data-deldate]:not([data-off]):visible >> nth=0'); await page.waitForTimeout(250); }
+      // Split-screen date picker (35c1ce0 / 483cf68): grayed days carry data-off; pick the first open, non-rush pickup day once.
+      if (!(await page.$('[data-reqblock="date"] .day.on')) && await page.locator('[data-reqblock="date"] .day:not(.rush):not([data-off]):visible').count()) { await page.click('[data-reqblock="date"] .day:not(.rush):not([data-off]):visible >> nth=0'); await page.waitForTimeout(400); }
+      // Delivery days load after a pickup day is picked (loadDelivery), so wait for them on the date screen.
+      if ((await page.$('[data-reqblock="date"] .day.on')) && !(await page.$('[data-deldate].on'))) await page.waitForSelector('[data-deldate]:not([data-off])', { timeout: 8000 }).catch(() => {});
+      if (!(await page.$('[data-deldate].on')) && await page.locator('[data-deldate]:not([data-off]):visible').count()) { await page.click('[data-deldate]:not([data-off]):visible >> nth=0'); await page.waitForTimeout(400); }
       const before = await panel(); await next();
+      // The last Where screen checks the route with the server first (busy), so wait for that before deciding Next was blocked.
+      await page.waitForFunction(() => !document.querySelector('#nextBtn').classList.contains('is-busy'), null, { timeout: 10000 }).catch(() => {});
       if ((await panel()) === before) return before; // blocked
     }
     return panel();
@@ -120,7 +124,6 @@ const hdr = (t) => console.log('\n[' + t + ']');
     ok((await panel()) !== 'pickup-addr' && !/Pickup|pickup/.test(await need()), 'ticking the box lets a number-less street through (with a real ZIP)', { panel: await panel(), need: await need() });
     const st = await state();
     ok(st.pickup.street === 'Henry Adams St' && st.pickup.noStreetNumber === true, 'the street text is kept exactly as typed, flag recorded', st.pickup);
-    await page.goBack().catch(() => {}); await page.waitForTimeout(300);
     if ((await panel()) !== 'pickup-addr') { await page.click('#backBtn'); await page.waitForTimeout(300); }
     await fill('pickup.street', '2 Henry Adams St'); await page.waitForTimeout(150);
     // Streamlined flow: "Same as me" is the default and shows as one line on the address screen ("Pickup contact: you (name) Change").
@@ -133,8 +136,6 @@ const hdr = (t) => console.log('\n[' + t + ']');
     // shows the name and dollar amount only (eefa87f), prices at the nearest $5 (Chad, Nov 25), one short note (d280674).
     hdr('U3. Review & pay: protection is always included (no remove), name and amount only');
     at = await walkTo('review');
-    if (at !== 'review') console.log('DEBUG goNext', await page.evaluate(async () => { try { const b = [STEPS[step], sub, busy, quotePending]; await goNext(); return [b, STEPS[step], sub, avail && avail.days && avail.days.length, busy, S.schedule && S.schedule.date]; } catch (e) { return 'ERR ' + e.message; } }));
-    if (at !== 'review') console.log('DEBUG walk', await page.evaluate(() => { try { return [STEPS[step], sub, panelIds().join(','), ...['Where', 'When', 'Pay'].map((n) => n + ':' + JSON.stringify(missingFields(n).map((m) => m.sel + '=' + m.label)))]; } catch (e) { return String(e); } }));
     ok(at === 'review', 'reached Review & pay', at === 'review' ? at : [at, await need(), await page.evaluate(() => { const p = [...document.querySelectorAll('[data-panel]')].find((x) => !x.hidden); return p ? p.innerText.slice(0, 400) : ''; }), await page.evaluate(() => { try { return ['Where', 'When', 'Pay'].map((n) => n + ':' + JSON.stringify(missingFields(n).map((m) => m.sel + '=' + m.label))); } catch (e) { return String(e); } }), await page.evaluate(() => { try { return [STEPS[step], sub, panelIds().join(',')]; } catch (e) { return String(e); } })]);
     await settle(); await page.waitForTimeout(400);
     ok(await noStepsLabel(), 'no step numbers on Review & pay');
