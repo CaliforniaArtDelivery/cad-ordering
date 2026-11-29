@@ -626,6 +626,16 @@ app.get('/api/orders/:id', (req, res) => {
   res.json({ order: o });
 });
 
+// Paloma's stored order lines: each piece at its partnership price (the dedicated-trip fee, internal, folded into the first piece so
+// the customer still sees one price), protection, then the 10% and courtesy lines; they add up to q.total.
+function palReceiptLines(q) {
+  let ded = Number(q.dedicatedFee) || 0;
+  return (q.lines || []).map(({ label, amount, protection, install }) => {
+    let a = Number(amount) || 0;
+    if (ded && !protection && !install) { a += ded; ded = 0; }
+    return { label, amount: a };
+  });
+}
 function sendConfirmationEmails(id) {
   const o = findOrder(id);
   if (!o || o.emails.find((e) => e.kind === 'confirmation')) return;
@@ -1018,7 +1028,7 @@ app.post('/api/palomas/orders', (req, res) => {
       notes: `CUSTOM DATE REQUEST: ${note}. Nothing is charged until we confirm the date. ` + base.notes,
     };
     const lines = [
-      ...q.lines.map(({ label, amount }) => ({ label, amount })),
+      ...palReceiptLines(q),
       ...(q.volumeOff ? [{ label: `Partnership volume discount: additional ${PAL.RULES.volumePct}% off (delivery orders of $${PAL.RULES.volumeThreshold.toLocaleString('en-US')}+ after partnership pricing)`, amount: -q.volumeOff }] : []),
       ...(q.courtesyOff ? [{ label: "Manager's courtesy", amount: -q.courtesyOff }] : []),
     ];
@@ -1040,7 +1050,7 @@ app.post('/api/palomas/orders', (req, res) => {
     schedule: { date: sc.date, deliveryDate: sc.deliveryDate, deliveryLater: sc.deliveryDate > sc.date, region: sched.regionForDate(new Date(sc.date + 'T12:00:00Z')), timePref: 'none', timeNote: '', deliveryTimePref: 'none', deliveryTimeNote: '' },
   };
   const lines = [
-    ...q.lines.map(({ label, amount }) => ({ label, amount })),
+    ...palReceiptLines(q),
     ...(q.volumeOff ? [{ label: `Partnership volume discount: additional ${PAL.RULES.volumePct}% off (delivery orders of $${PAL.RULES.volumeThreshold.toLocaleString('en-US')}+ after partnership pricing)`, amount: -q.volumeOff }] : []),
     ...(q.courtesyOff ? [{ label: "Manager's courtesy", amount: -q.courtesyOff }] : []),
   ];

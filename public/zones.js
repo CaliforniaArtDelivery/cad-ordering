@@ -9,7 +9,7 @@
   const macroOfZone = (z) => (z ? (SOCAL_ZONES.includes(z) ? 'SoCal' : 'NorCal') : null);
 const ZONE_CITIES = {
   LA: ['la', 'agoura', 'alhambra', 'altadena', 'arcadia', 'bel air', 'beverly', 'beverly hills', 'brentwood', 'burbank', 'calabasas', 'carson', 'compton', 'culver', 'diamond bar', 'downey', 'echo park', 'el monte', 'el segundo', 'encino', 'flintridge', 'gardena', 'glendale', 'hawthorne', 'hermosa', 'hidden hills', 'hollywood', 'industry', 'inglewood', 'la canada', 'la canada flintridge', 'lakewood', 'long beach', 'los angeles', 'los feliz', 'malibu', 'manhattan beach', 'marina del rey', 'monrovia', 'northridge', 'norwalk', 'pacific palisades', 'palos verdes estates', 'pasadena', 'playa del rey', 'playa vista', 'pomona', 'rancho palos verdes', 'redondo', 'rolling hills', 'san fernando', 'san marino', 'san pedro', 'santa monica', 'sherman oaks', 'silver lake', 'south pasadena', 'studio city', 'thousand oaks', 'toluca', 'topanga', 'torrance', 'van nuys', 'venice', 'west hollywood', 'west los angeles', 'westlake village', 'westwood', 'whittier', 'wilmington', 'woodland hills'],
-  OC: ['aliso viejo', 'anaheim', 'brea', 'corona del mar', 'costa mesa', 'coto de caza', 'cypress', 'dana point', 'fountain valley', 'fullerton', 'garden grove', 'huntington', 'huntington beach', 'irvine', 'laguna', 'laguna beach', 'laguna hills', 'laguna niguel', 'laguna woods', 'lake forest', 'los alamitos', 'mission viejo', 'newport', 'newport beach', 'newport coast', 'orange', 'rancho santa margarita', 'san clemente', 'santa ana', 'seal beach', 'tustin', 'westminster', 'yorba', 'yorba linda'],
+  OC: ['aliso viejo', 'menifee', 'anaheim', 'brea', 'corona del mar', 'costa mesa', 'coto de caza', 'cypress', 'dana point', 'fountain valley', 'fullerton', 'garden grove', 'huntington', 'huntington beach', 'irvine', 'laguna', 'laguna beach', 'laguna hills', 'laguna niguel', 'laguna woods', 'lake forest', 'los alamitos', 'mission viejo', 'newport', 'newport beach', 'newport coast', 'orange', 'rancho santa margarita', 'san clemente', 'santa ana', 'seal beach', 'tustin', 'westminster', 'yorba', 'yorba linda'],
   SD: ['cardiff', 'carlsbad', 'chula vista', 'coronado', 'del mar', 'el cajon', 'encinitas', 'escondido', 'imperial beach', 'la jolla', 'la mesa', 'leucadia', 'national city', 'oceanside', 'poway', 'rancho santa fe', 'san diego', 'solana'],
   Coachella: ['bermuda dunes', 'cathedral city', 'coachella', 'desert hot springs', 'indian wells', 'indio', 'la quinta', 'palm desert', 'palm springs', 'rancho mirage', 'thousand palms'],
   SB: ['camarillo', 'carpinteria', 'goleta', 'montecito', 'ojai', 'oxnard', 'santa barbara', 'santa paula', 'summerland', 'ventura'],
@@ -41,7 +41,9 @@ const ZONE_ZIPS = {
   const MIXED_PREFIXES = { 945: 'EastBay', 950: 'BayWest', 954: 'NapaWine' };
   const NAPA_945 = /^945(08|15|58|59|62|73|74|76|81|99)$/; // St Helena, Napa, Calistoga, Yountville, Deer Park, etc.
   // Gilroy, Watsonville, Healdsburg; Santa Cruz / Aptos / Capitola / Soquel / Scotts Valley and the San Lorenzo Valley are their own area (Dot #4).
-  const ZIP5_ZONES = { 95020: 'Carmel', 95021: 'Carmel', 95076: 'Carmel', 95077: 'Carmel', 95448: 'BayWest',
+  // Menifee (Riverside County, prefix 925) is served on the Orange County day: the team's own rows put Menifee on the Thu Dec 10
+  // "Orange County" route. Without this the 925 prefix fell back to Los Angeles.
+  const ZIP5_ZONES = { 92584: 'OC', 92585: 'OC', 92586: 'OC', 92587: 'OC', 95020: 'Carmel', 95021: 'Carmel', 95076: 'Carmel', 95077: 'Carmel', 95448: 'BayWest',
     95060: 'SantaCruz', 95061: 'SantaCruz', 95062: 'SantaCruz', 95063: 'SantaCruz', 95064: 'SantaCruz', 95065: 'SantaCruz', 95066: 'SantaCruz', 95067: 'SantaCruz',
     95003: 'SantaCruz', 95001: 'SantaCruz', 95010: 'SantaCruz', 95073: 'SantaCruz', 95005: 'SantaCruz', 95006: 'SantaCruz', 95007: 'SantaCruz', 95018: 'SantaCruz', 95041: 'SantaCruz' };
 

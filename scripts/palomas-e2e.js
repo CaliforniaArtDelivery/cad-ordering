@@ -132,8 +132,12 @@ const nextTo = async (page, id) => {
     await page.fill('#search', 'arco captiva sofa'); await page.locator('.pcard').first().click(); await page.fill('#search', '');
     ok((await page.locator('.irow').count()) === 4, 'a sofa added to push the order over $1,000 after partnership pricing');
     // size and handling come from the catalog: no size tier, oversized checkbox or declared value inputs on any item
-    ok((await page.locator('[data-f=size], [data-f=oversized], [data-f=value], #cSize, #cValue').count()) === 0, 'items have no Size tier, Oversized checkbox or Declared value field (also none on the custom item form)');
-    ok(!/declared value|oversized|size tier|\$/i.test(await txt(page, '#items')), 'item rows show only name, type, dimensions and quantity');
+    // Size and handling still come from the catalog. Declared value came back per item (Chad, Nov 23 / Nov 25 2026, ddc0b38): every row
+    // asks for it, with the 1.5% protection note.
+    ok((await page.locator('[data-f=size], [data-f=oversized], #cSize').count()) === 0, 'items have no Size tier or Oversized checkbox (also none on the custom item form)');
+    ok((await page.locator('.irow [data-f=value]').count()) === 4 && /Declared value protection \(1\.5%\)/.test(await txt(page, '#items')), 'every item row asks for its declared value, with the protection note');
+    ok(!/oversized|size tier/i.test(await txt(page, '#items')), 'item rows show no oversized or size tier wording');
+    for (const [k, v] of [[0, '2500'], [1, '900'], [2, '1200'], [3, '4000']]) { await page.locator('.irow [data-f=value]').nth(k).fill(v); }
     await page.locator('#sec-items').screenshot({ path: `${OUT}/palomas-${name}-items.png` });
     // delivery (client step, then address)
     await nextTo(page, 'client');
@@ -199,16 +203,18 @@ const nextTo = async (page, id) => {
     const sumNow = await txt(page, '#sumBody');
     const stairsTxt = await txt(page, '#sumBody');
     ok(/Stairs — Arco Captiva Sofa, delivery \(1 flight × \$100\)/.test(stairsTxt) && !/Piece \d/.test(stairsTxt), 'stairs fee line appears automatically in the summary for the large piece, named after the item (1 flight × $100)');
-    ok((await page.locator('.li').count()) === 6 && (await page.locator('.li .li-p s').count()) === 4, '(custom bench 90 lb now carries its own weight-based stairs fee) each line item shows its standard price struck through next to its partnership price');
-    ok((await page.locator('.li .li-all').count()) === 6 && /After all discounts/.test(sumNow), 'with the 10% applying, each item also shows its price after all discounts');
+    // 7 lines: 4 pieces, 2 stairs fees (the custom bench 90 lb carries its own weight-based stairs fee) and the declared value
+    // protection line (required since ddc0b38).
+    ok((await page.locator('.li').count()) === 7 && (await page.locator('.li .li-p s').count()) === 4, '(custom bench 90 lb now carries its own weight-based stairs fee) each piece line shows its standard price struck through next to its partnership price');
+    ok((await page.locator('.li .li-all').count()) === 7 && /After all discounts/.test(sumNow), 'with the 10% applying, each line also shows its price after all discounts');
     const money = (t) => Number(String(t).replace(/[^0-9.]/g, ''));
     const allIn = async () => (await page.locator('.li .li-all b').allInnerTexts()).map(money);
     const totalNow = async () => money(await page.locator('.sl.big .a').first().evaluate((e) => e.lastChild.textContent));
     const sumCents = (arr) => Math.round(arr.reduce((x, y) => x + y, 0) * 100);
     ok(sumCents(await allIn()) === Math.round((await totalNow()) * 100), `per-item all-in prices add up exactly to the total ($${(await allIn()).join(' + $')} = $${await totalNow()})`);
     ok((await page.locator('.sl.big .a s').count()) === 1, 'the total shows the standard total struck through, then the final total');
-    ok(!/protection/i.test(sumNow) && !/Declared value protection/i.test(await page.content()), 'no declared value protection line or terms anywhere');
-    ok(!/declared value/i.test(await page.content().then((h) => h.replace(/<script[\s\S]*?<\/script>/g, ''))), 'no declared value field or wording anywhere on the page');
+    // Declared value protection is back on Paloma's (Chad, Nov 23 / Nov 25 2026, ddc0b38): 1.5% of the declared values (per piece × qty), on the $5 step.
+    ok(/Declared value protection \$145/.test(sumNow), 'the declared value protection line shows in the summary (1.5% of the declared values)');
     ok(!/cost less than|that's intended|that’s intended/i.test(sumNow) && /Delivery orders of \$1,000 or more \(after partnership pricing\) get an additional 10% off the whole delivery price\./.test(sumNow), 'the $1,000 note is precise ("after partnership pricing") and has no "that\'s intended" sentence');
     // staff / employee discount code: a visible, labeled field in the summary (Kaila Nov 19: she could not find it behind an unlabeled chevron)
     ok((await page.locator('#more').count()) === 0, 'the old unlabeled arrow under the total is gone');
@@ -322,7 +328,8 @@ const nextTo = async (page, id) => {
       throw new Error('confirmation (.done) did not appear: ' + JSON.stringify(info));
     }
     ok(/Delivery locked in/.test(await txt(page, '.done')) && /CAD-/.test(await txt(page, '.done')), 'path 1: card payment goes through, confirmation screen with order number');
-    ok(/Paid today/.test(await txt(page, '.done .box')) && /by Pat Client/.test(await txt(page, '.done .box')), 'confirmation shows what was paid and that the client paid');
+    // "Paid" (not "Paid today") is said only for a settled payment (Dot changes, Nov 25 2026, 086f70d).
+    ok(/\bPaid \$[\d,]+/.test(await txt(page, '.done .box')) && /by Pat Client/.test(await txt(page, '.done .box')), 'confirmation shows what was paid and that the client paid');
     ok(/Dave Tester/.test(await txt(page, '.done .box')), 'confirmation shows the Other name');
     await page.screenshot({ path: `${OUT}/palomas-${name}-done.png` });
 
@@ -333,6 +340,7 @@ const nextTo = async (page, id) => {
       await nextTo(page, 'items');
       await page.waitForSelector('.pcard');
       await page.fill('#search', 'coffee table'); await page.locator('.pcard').first().click(); await page.fill('#search', '');
+      await page.locator('.irow [data-f=value]').first().fill('1500'); // declared value is required (ddc0b38)
       await nextTo(page, 'client');
       await page.fill('#dName', 'Lee Buyer'); await page.fill('#dPhone', '8315550188'); await page.fill('#dEmail', 'lee@example.com');
       await nextTo(page, 'address');

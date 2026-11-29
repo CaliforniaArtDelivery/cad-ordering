@@ -8,6 +8,8 @@ const BASE = process.env.BASE || '';
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗ FAIL:', m); } };
 const r2 = (n) => Math.round((n + 1e-9) * 100) / 100;
+// Customer amounts are on a $5 step (Chad, Nov 25 2026, 240215f), the 10% and the courtesy included (lib/palomas.js partnerQuote).
+const R5 = require('../lib/pricing').roundToNearest5;
 const body = (items, extra = {}) => ({
   payer: 'client', payMode: 'now', placedBy: { name: 'Arnie' }, pickupLocation: 'salinas', courtesy: false, items,
   delivery: { name: 'Pat Client', phone: '(831) 555-0123', email: 'pat@example.com', street: '100 Ocean Ave', city: 'Carmel-by-the-Sea', state: 'CA', zip: '93921' },
@@ -24,9 +26,9 @@ const big = [it('Sofa', 'large', 4), it('Dining Table', 'large', 2)]; // well ov
     const a = PAL.partnerQuote(body(items)), b = PAL.partnerQuote(body(items, { courtesy: true }));
     rows.push([label, a, b]);
     ok(!a.special && r2(a.partner) <= r2(a.standard), `${label}: partnership price (${a.partner}) is at or below the standard price (${a.standard})`);
-    ok(a.volumeEligible === (a.partner >= 1000) && a.volumeOff === (a.partner >= 1000 ? r2(a.partner * 0.10) : 0), `${label}: extra 10% only when the partnership price is $1,000 or more (partner $${a.partner}, 10% off = $${a.volumeOff})`);
+    ok(a.volumeEligible === (a.partner >= 1000) && a.volumeOff === (a.partner >= 1000 ? R5(a.partner * 0.10) : 0), `${label}: extra 10% only when the partnership price is $1,000 or more (partner $${a.partner}, 10% off = $${a.volumeOff})`);
     ok(a.courtesyOff === 0 && a.total === r2(a.partner - a.volumeOff), `${label}: no staff code means no courtesy; total $${a.total}`);
-    ok(b.courtesyOff === r2((b.partner - b.volumeOff) * 0.15), `${label}: courtesy is 15% of what is left after the 10% ($${b.afterVolume} x 15% = $${b.courtesyOff})`);
+    ok(b.courtesyOff === R5((b.partner - b.volumeOff) * 0.15), `${label}: courtesy is 15% of what is left after the 10% ($${b.afterVolume} x 15% = $${b.courtesyOff})`);
     ok(b.total === r2(b.afterVolume - b.courtesyOff), `${label}: total with courtesy = $${b.total}`);
     ok(b.standard === a.standard && b.partner === a.partner && b.volumeOff === a.volumeOff, `${label}: the courtesy does not change the partnership price or the 10% (it is applied last, and never counts toward the $1,000)`);
   }
