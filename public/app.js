@@ -1410,7 +1410,7 @@ const dimsBlock = (i) => {
   const warn = V.belowMinWarning && V.belowMinWarning(it);
   return `<label class="f">Size in inches (W × H × D)${req}</label>
         <div class="row3">${input(`${p}.w`, '', { type: 'number', ph: 'W', attrs: dimAttrs('w', 'Width') })}${input(`${p}.h`, '', { type: 'number', ph: 'H', attrs: dimAttrs('h', 'Height') })}${input(`${p}.d`, '', { type: 'number', ph: 'D', attrs: dimAttrs('d', 'Depth') })}</div>
-        ${warn ? `<p class="mini warn-line" data-sizewarn="${i}">${esc(warn.message)} You can still request a quote so we can review this size.</p>${toggle('sizeCheckQuote', 'Request a quote for this size (manual review)', 'We won’t book a date until the team checks the size.', true)}` : ''}`;
+        ${warn ? `<p class="mini warn-line" data-sizewarn="${i}">${esc(warn.message)}</p>${toggle('sizeCheckQuote', 'Request a quote for this size (manual review)', 'We won’t book a date until the team checks the size.', true)}` : ''}`;
 };
 const pieceHasSize = (it, ship) => ship || needsDims(it);
 const pieceSize = (it, i, ship) => (pieceHasSize(it, ship) ? dimsBlock(i) + (FRAMING_TYPES.includes(it.type || 'painting') ? framingBlock(it, i) : '') : '');
@@ -1517,6 +1517,7 @@ const quickEditBlock = () => {
         ${input(`${p}.description`, 'Description', { ...ip })}
         ${dimsOn ? `<label class="f">Size in inches (W × H × D)</label><div class="row3">${['w', 'h', 'd'].map((k, n2) => input(`${p}.${k}`, '', { ...ip, type: 'number', ph: 'WHD'[n2], attrs: dimAttrs(k, ['Width', 'Height', 'Depth'][n2]) })).join('')}</div>` : ''}
         ${FRAMING_TYPES.includes(it.type || 'painting') ? `<div class="field"><label class="f">Framed?</label>${seg(`${p}.framed`, [['yes', 'Yes'], ['no', 'No']])}</div>` : ''}
+        ${needsFrameType(it) ? frameTypeField(it, i) : ''}
         ${it.type !== 'custom' ? input(`${p}.value`, 'Declared value ($)', { ...ip, ph: 'e.g. 12,000', attrs: 'inputmode="numeric"' }) : ''}
         ${it.checkValue ? `<button type="button" class="pill-btn" data-valok="${esc(it.id)}">Value is right</button>` : ''}
         ${askWeight(it) ? `<div class="field"><div class="qweight"><label class="f" for="q-${p}.weight">Weight (lb)</label><button type="button" class="pill-btn ${it.weightUnsure ? 'on' : ''}" data-weightunsure="${i}">${it.weightUnsure ? '✓ Not sure' : 'Not sure'}</button></div>

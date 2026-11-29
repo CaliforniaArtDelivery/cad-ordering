@@ -31,8 +31,12 @@ hdr('1. Rush: only the moving price is multiplied');
   console.log(`  rush range now: $${r.quoteRange.low} to $${r.quoteRange.high} (was $577.74 to $770.32)`);
   ok(near(r.quoteRange.low, 485.16) && near(r.quoteRange.high, 585.16), 'rush: $485.16 to $585.16 (200 x 1.5 / 2.0, plus protection once)', r.quoteRange);
   ok(near(r.total, 385.16) && r.lines.some((l) => /protection/.test(l.label) && near(l.amount, 185.16)), 'the protection line is still exactly 1.5% of declared value, unmultiplied');
-  const d = quote(order([art(12344)], { dedicated: true }));
-  ok(near(d.quoteRange.low, 485.16) && near(d.quoteRange.high, 585.16), 'dedicated trip uses the same split', d.quoteRange);
+  // Dedicated trips are priced and paid online since Chad's Nov 25 2026 rule (1a156ed, t2069u-t2075u): one exact price = the regular
+  // moving price + the internal dedicated fee (lib/dedicated-fee). No 1.5x-2x range any more; protection still stays unmultiplied.
+  const dOrder = order([art(12344)], { dedicated: true });
+  const d = quote(dOrder);
+  const dFee = require('../lib/dedicated-fee').fees(dOrder).fee;
+  ok(d.paymentPlan !== 'quote' && !d.quoteRange && dFee > 0 && near(d.total, 200 + dFee + 185.16) && d.lines.some((l) => /protection/.test(l.label) && near(l.amount, 185.16)), 'dedicated trip: one exact price ($200 + dedicated fee + $185.16 protection, unmultiplied), payable online', { plan: d.paymentPlan, total: d.total, fee: dFee });
   const two = quote(order([art(12344), art(5000)], { rush: true }));
   ok(near(two.quoteRange.valueCharges, 185.16 + 75) && near(two.quoteRange.movingTotal + two.quoteRange.valueCharges, two.total), 'two pieces: both protection lines stay unmultiplied', two.quoteRange);
 
@@ -186,25 +190,26 @@ hdr('3v3. Atlas v3: the folded 0.75% only ever attaches to an eligible service l
   ok(jr.discount && near(jr.discount.amount, jrReg.discount.amount) && jr.discount.type === 'percent', 'JT in a rush quote uses the same 25% of the order total as the normal quote', { rush: jr.discount && jr.discount.amount, reg: jrReg.discount.amount });
 }
 
-hdr('3e. Declared value protection: optional, included by default (Chad, Nov 19)');
+// Superseded rule: protection was optional on Nov 19; since Chad's Nov 23 2026 booking rule (1212877) it is always included on
+// pieces up to $50,000, with no opt-out (not even an explicit protectionDeclined = true), and the line shows the name only (eefa87f).
+hdr('3e. Declared value protection: always included, no opt-out (Chad, Nov 23)');
 {
   const base = quote(order([art(12344)]));
   ok(base.protection && near(base.protection.amount, 185.16) && base.protectionOption.declined === false && !base.protectionDeclined, 'default: included');
-  for (const v of ['true', 1, 'yes', {}, [], 'on', false, null, undefined, 0]) ok(quote(order([art(12344)], { protectionDeclined: v })).protection !== null, `protectionDeclined ${JSON.stringify(v)} does not decline`);
+  for (const v of ['true', 1, 'yes', {}, [], 'on', false, null, undefined, 0, true]) ok(quote(order([art(12344)], { protectionDeclined: v })).protection !== null, `protectionDeclined ${JSON.stringify(v)} does not decline`);
   const dec = quote(order([art(12344)], { protectionDeclined: true }));
-  ok(dec.protection === null && near(dec.total, 200) && dec.protectionDeclined === true && near(dec.protectionOption.amount, 185.16) && dec.protectionOption.declined, 'explicit true: protection line gone, total $200, add-back amount ($185.16) still reported');
-  ok(!dec.lines.some((l) => /protection/i.test(l.label)), 'no protection line in the declined quote');
+  ok(dec.protection && near(dec.total, 385.16) && !dec.protectionDeclined && !dec.protectionOption.declined, 'explicit true is ignored: protection stays, total $385.16');
   const decRush = quote(order([art(12344)], { protectionDeclined: true, rush: true }));
-  ok(near(decRush.quoteRange.low, 300) && near(decRush.quoteRange.high, 400) && decRush.quoteRange.valueCharges === 0, 'declined + rush: plain 1.5x to 2x of $200 ($300 to $400)', decRush.quoteRange);
+  ok(near(decRush.quoteRange.low, 485.16) && near(decRush.quoteRange.high, 585.16) && near(decRush.quoteRange.valueCharges, 185.16), 'rush with the flag: protection still added once, unmultiplied ($485.16 to $585.16)', decRush.quoteRange);
   const multi = quote(order([art(12344), art(5000)], { protectionDeclined: true }));
-  ok(!multi.lines.some((l) => /protection/i.test(l.label)), 'declined removes the protection line for every piece');
+  ok(multi.lines.filter((l) => /^Declared value protection — Piece [12] /.test(l.label)).length === 2, 'every piece up to $50,000 keeps its protection line');
   const big = quote(order([art(60000)], { protectionDeclined: true }));
   const bigDef = quote(order([art(60000)]));
   ok(big.protectionOption === null && big.total === bigDef.total && !big.protectionDeclined && !big.lines.some((l) => /protection|0\.75|value/i.test(l.label)) && !JSON.stringify(big.notes).match(/0\.75|protection/i), 'over-$50k piece: unchanged by the flag, no protection line, no 0.75% wording anywhere');
   const mix = quote(order([art(12344), art(60000)], { protectionDeclined: true }));
-  ok(near(mix.total, quote(order([art(12344), art(60000)])).total - 185.16), 'mixed order: declining removes only the up-to-$50k protection');
-  ok(quote(order([art(12344)], { service: 'crating_shipping', protectionDeclined: true })).protectionOption == null, 'shipping quotes have no protection to decline');
-  ok(/^Declared value protection: 1\.5% of \$12,344$/.test(base.lines.find((l) => /protection/i.test(l.label)).label), 'the line is no longer labelled "Required"');
+  ok(near(mix.total, quote(order([art(12344), art(60000)])).total), 'mixed order: the flag changes nothing');
+  ok(quote(order([art(12344)], { service: 'crating_shipping', protectionDeclined: true })).protectionOption == null, 'shipping quotes have no protection line');
+  ok(base.lines.find((l) => /protection/i.test(l.label)).label === 'Declared value protection', 'the line shows the name only: no "Required", no rate (eefa87f)', base.lines.map((l) => l.label));
 }
 
 hdr('3f. Member rate removed from the public site');
@@ -235,7 +240,7 @@ hdr('3g. Discount codes: percent and delivery credit');
   ok(quote(order([art(12344)], { discountCode: 'NOPE' })).discount.applied === false && quote(order([art(12344)], { discountCode: 'NOPE' })).total === 385.16, 'an unknown code does nothing');
   ok(quote(order([art(12344)], { discountCode: 'FREEDELIVERY500' })).total === 385.16, 'FREEDELIVERY500 is inactive by default and does nothing');
   ok(D.lookup('FREEDELIVERY500').reason === 'inactive', 'the sample delivery credit exists and is inactive');
-  ok(quote(order([art(12344)], { discountCode: 'JT', protectionDeclined: true })).total === 150, 'JT after declining protection: 25% of $200 = $150');
+  ok(near(quote(order([art(12344)], { discountCode: 'JT', protectionDeclined: true })).total, 288.87), 'JT with the (ignored) decline flag: 25% off $385.16 = $288.87 (protection cannot be declined since Nov 23)');
 
   // table features
   withRow({ code: 'OLD', type: 'percent', percent: 10, expires: '2020-01-01' }, () => ok(D.lookup('old').reason === 'expired' && quote(order([art(12344)], { discountCode: 'OLD' })).total === 385.16, 'an expired code does nothing'));
@@ -289,7 +294,9 @@ hdr('3g. Discount codes: percent and delivery credit');
   ok(near(rc.quoteRange.low, 485.16 - 200) && near(rc.quoteRange.high, 585.16 - 200), 'rush + $500 credit: capped at the regular $200 transport, so $285.16 to $385.16', rc.quoteRange);
   const rn = quote(order([art(12344)], { rush: true, discountCode: 'NOPE' }));
   ok(near(rn.quoteRange.low, 485.16) && near(rn.quoteRange.high, 585.16), 'rush + a bad code: range unchanged');
-  ok(quote(order([art(12344)], { dedicated: true, discountCode: 'JT' })).quoteRange.low > 0, 'dedicated trip with a code still gets a range');
+  // Dedicated trips are one exact, payable price since 1a156ed (Nov 25): a code comes off that price (no range any more).
+  { const dj = quote(order([art(12344)], { dedicated: true, discountCode: 'JT' })), dn = quote(order([art(12344)], { dedicated: true }));
+    ok(dj.paymentPlan !== 'quote' && !dj.quoteRange && dj.discount && dj.discount.applied && dj.discount.amount > 0 && near(dj.total, dn.total - dj.discount.amount), 'dedicated trip with a code: one exact payable price, the code taken off it', { total: dj.total, noCode: dn.total, off: dj.discount && dj.discount.amount }); }
   // big order: deposit plan follows the discounted total
   const big = Array.from({ length: 40 }, (_, i) => art(40000, { description: 'p' + i }));
   const b0 = quote(order(big)), b1 = quote(order(big, { discountCode: 'JT' }));
@@ -303,9 +310,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); let j = null; try { j = await r.json(); } catch {} return { status: r.status, j }; };
 (async () => {
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-fix19-'));
-  const child = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, STORAGE_DIR: storage, TEST_MODE: '1', BASE_URL: BASE }, stdio: 'ignore' });
+  // Only dates the sheet routes are offered (Chad t2094u), so the server reads the schedule fixture through the mock bridge
+  // (Code.gs unchanged), with a SCHEDULE 2027 tab so there are enough route days past the lead time.
+  const seed = JSON.parse(fs.readFileSync(process.env.SCHEDULE_FIXTURE || '/workspace/fixtures/schedule-2026.json', 'utf8'));
+  const bridge = await require('./mock-bridge').startBridge({ seed: seed.map((r) => r.slice()) });
+  require('./fixtures/schedule-2027-ext').addScheduleYear(bridge, seed, { cycles: 10 });
+  const child = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, STORAGE_DIR: storage, TEST_MODE: '1', BASE_URL: BASE, NODE_ENV: 'test', SKIP_GEOCODE: '1', SHEETS_WEBHOOK_URL: bridge.url, SHEETS_WEBHOOK_SECRET: bridge.secret, SHEETS_PUMP_MS: '250' }, stdio: 'ignore' });
   try {
     for (let i = 0; i < 60; i++) { try { await fetch(BASE + '/api/config'); break; } catch { await sleep(250); } }
+    for (let i = 0; i < 40; i++) { const st = await (await fetch(BASE + '/api/sync-status')).json().catch(() => ({})); if (st && (st.days || st.routeDays || st.sheetDays)) break; await sleep(250); }
+    await sleep(900);
     const o = order([art(5000)]);
     const good = (await post('/api/availability', o));
     ok(good.status === 200 && good.j.days && good.j.days.length > 0 && !!good.j.region, 'valid address still gets a route and dates', { status: good.status });
@@ -329,7 +343,7 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
     ok(tiny.status === 200 && tiny.j && tiny.j.id, 'a 1 x 1 x 1 piece is accepted (below-minimum is a warning, not a hard block)', tiny.j);
     const blank = await post('/api/orders', full({ items: [{ ...art(5000), framed: 'no', w: '', h: '', d: '' }] }));
     ok(blank.status === 400 && /dimension|size/i.test(blank.j.error), 'order with blank sizes is refused', blank.j);
-  } finally { child.kill(); }
+  } finally { child.kill(); await bridge.close(); }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

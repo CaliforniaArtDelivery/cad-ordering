@@ -1,7 +1,7 @@
 /**
  * Evidence suite for Atlas's review of the description-step / Value-and-care change.
- * Local only. The sheet half writes to the mock bridge's TEST ORDERS tab and never
- * touches a real Google Sheet or the SCHEDULE 2026 seed.
+ * Local only. The sheet half writes to the mock bridge (one tab since Chad's Nov 25 2026 rule: mock-payment rows go on the
+ * SCHEDULE year tab marked "TEST ORDER (not a real job)") and never touches a real Google Sheet.
  *
  *   node scripts/atlas-review-test.js
  */
@@ -95,7 +95,7 @@ async function sectionPhotoRules() {
 }
 
 async function sectionMaterialNotes() {
-  hdr('2. materialNotes lifecycle, sheet TEST ORDERS path, formula safety');
+  hdr('2. materialNotes lifecycle, sheet TEST-marked rows path, formula safety');
 
   ok(schedule.safeSheetText('') === '', 'safeSheetText: empty / missing is empty');
   ok(schedule.safeSheetText('ceramic vase, glass top') === 'ceramic vase, glass top', 'safeSheetText: commas are kept (one cell, not a CSV split)');
@@ -146,12 +146,17 @@ async function sectionMaterialNotes() {
   ok(/ceramic vase, glass top/.test(sheetLine) && /Piece 1 — Vase piece/.test(sheetLine) && /Piece 2 — Frame piece/.test(sheetLine), 'sheet Items text names both pieces and keeps notes on the right piece', sheetLine);
   ok(/'=SUM\(1\+1\) \+bonus @home -wrap/.test(sheetLine) && !/^\s*=/m.test(sheetLine.split('\n')[1] || ''), 'formula-like notes are neutralized with a leading quote; line breaks flattened', sheetLine);
 
-  // Mock-bridge TEST ORDERS path (no TEST_ONLY_MOCK_AS_LIVE, so mock payments never go to ONLINE ORDERS).
+  // Mock-bridge path. One tab (Chad, Nov 25 2026, 1f2e7ee): there is no TEST ORDERS / ONLINE ORDERS tab any more; a mock-payment
+  // order fills empty slot rows on the SCHEDULE year tab, tagged "TEST ORDER (not a real job) · ONLINE ORDER <id> ·".
   await killServer(); availCache = null;
   const seed = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   const bridge = await startBridge({ seed: seed.map((r) => r.slice()) });
-  const mainSnap = () => JSON.stringify((bridge.sheet('SCHEDULE 2026').cells || []).map((r) => r.slice()));
-  const mainBefore = mainSnap();
+  require('./fixtures/schedule-2027-ext').addScheduleYear(bridge, seed, { cycles: 10 });
+  const TABS = ['SCHEDULE 2026', 'SCHEDULE 2027'];
+  const isSlot = (r) => !(r || []).slice(5, 36).some((v) => v !== '' && v != null);
+  const isOnline = (r) => /ONLINE ORDER /.test(String((r || [])[9] || ''));
+  const teamSnap = () => JSON.stringify((bridge.sheet('SCHEDULE 2026').cells || []).filter((r) => !isSlot(r) && !isOnline(r)));
+  const teamBefore = teamSnap();
   const storage2 = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-br-'));
   await startServer({
     STORAGE_DIR: storage2,
@@ -167,23 +172,19 @@ async function sectionMaterialNotes() {
   const c2 = await post('/api/orders', body);
   const p2 = await post(`/api/orders/${c2.j.id}/pay`, { method: 'card', card: '4242424242424242' });
   ok(p2.status === 200 && p2.j.order.payment && /^mock/.test(String(p2.j.order.payment.method)), 'bridge: mock payment (no live charge)', p2.j && p2.j.order && p2.j.order.payment);
-  ok(schedule.isTestOrder(p2.j.order) === true, 'bridge: isTestOrder is true, so the hook writes TEST ORDERS, not ONLINE ORDERS');
+  ok(schedule.isTestOrder(p2.j.order) === true, 'bridge: isTestOrder is true, so the rows are marked TEST ORDER');
   const waitFor = async (fn, ms = 10000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(150); } return null; };
   const testRows = await waitFor(() => {
-    const sh = bridge.sheet('TEST ORDERS');
-    if (!sh) return null;
-    const rows = sh.cells.map((r, i) => ({ r, i: i + 1 })).filter(({ r }) => String(r[9] || '').startsWith(`ONLINE ORDER ${c2.j.id} `));
+    const rows = [].concat(...TABS.map((tab) => { const sh = bridge.sheet(tab); return sh ? sh.cells.map((r, i) => ({ r, i: i + 1, tab })).filter(({ r }) => String(r[9] || '').includes(`ONLINE ORDER ${c2.j.id} `)) : []; }));
     return rows.length >= 2 ? rows : null;
   });
-  ok(!!testRows, 'bridge: two rows landed on the TEST ORDERS tab only', testRows && testRows.length);
-  const live = bridge.sheet('ONLINE ORDERS');
-  const liveHits = live ? live.cells.filter((r) => String(r[9] || '').includes(c2.j.id)).length : 0;
-  ok(liveHits === 0, 'bridge: nothing written to ONLINE ORDERS');
-  ok(mainSnap() === mainBefore, 'bridge: SCHEDULE 2026 tab is unchanged (harness never writes the real sheet)');
+  ok(!!testRows && testRows.every(({ r }) => String(r[9] || '').startsWith(`TEST ORDER (not a real job) · ONLINE ORDER ${c2.j.id} `)), 'bridge: two rows landed on the schedule tab, marked TEST ORDER (not a real job)', testRows && testRows.map(({ r, tab }) => tab + ': ' + String(r[9]).slice(0, 60)));
+  ok(!bridge.sheet('ONLINE ORDERS') && !bridge.sheet('TEST ORDERS'), 'bridge: no ONLINE ORDERS / TEST ORDERS tab is created (one-tab rule)');
+  ok(teamSnap() === teamBefore, "bridge: the team's own SCHEDULE 2026 rows are unchanged (only empty slot rows are filled)");
   const itemsCell = testRows ? String(testRows[0].r[col] || '') : '';
-  ok(/Piece 1 — Bridge A/.test(itemsCell) && /silk, watercolor/.test(itemsCell) && /Piece 2 — Bridge B/.test(itemsCell) && /'=HYPERLINK/.test(itemsCell), 'bridge TEST ORDERS Items line has both notes, formula neutralized', itemsCell);
-  ok(!testRows.some(({ r }) => r.some((c) => String(c).startsWith('#FORMULA:'))), 'bridge: no cell was executed as a formula');
-  ok(testRows.every(({ r }) => r.length === schedule.COLUMNS.length || r.length >= schedule.COLUMNS.length), 'bridge: column count on TEST ORDERS rows matches COLUMNS');
+  ok(/Piece 1 — Bridge A/.test(itemsCell) && /silk, watercolor/.test(itemsCell) && /Piece 2 — Bridge B/.test(itemsCell) && /'=HYPERLINK/.test(itemsCell), 'bridge Items cell on the TEST rows has both notes, formula neutralized', itemsCell);
+  ok(!(testRows || []).some(({ r }) => r.some((c) => String(c).startsWith('#FORMULA:'))), 'bridge: no cell was executed as a formula');
+  ok((testRows || []).length > 0 && testRows.every(({ r }) => r.length >= schedule.COLUMNS.length), 'bridge: column count on the TEST rows matches COLUMNS');
   await bridge.close();
   await killServer(); availCache = null;
   await startServer();
@@ -230,8 +231,8 @@ async function sectionLabelsAndUi() {
     ok((await panelOf(page)) === 'p0c' && (await btnOf(page)) === 'Next', 'Value and care says "Next"');
     await page.fill('[data-path="items.0.value"]', '5000');
     await page.fill('[data-path="items.0.materialNotes"]', 'note A original');
-    await nextFree(page); // list
-    await page.click('#addItem'); await page.waitForTimeout(250);
+    // Streamlined flow (55fbdbc): with one piece there is no list screen; "Add another piece" sits on its Value and care screen.
+    await settle(page); await page.click('#addItem'); await page.waitForTimeout(250);
     ok((await panelOf(page)) === 'p1a' && (await btnOf(page)) === 'Next: size of piece 2', 'second piece description: "Next: size of piece 2"', await btnOf(page));
     await page.fill('[data-path="items.1.description"]', 'Second');
     await nextFree(page);
@@ -263,7 +264,8 @@ async function sectionLabelsAndUi() {
     await openWhat(page);
     await page.click('[data-itemtype="0"] [data-v="furniture"]'); await page.waitForTimeout(250);
     const furn = await btnOf(page);
-    ok(/^Next: value/.test(furn), 'furniture (no size step): Next starts with "Next: value"', furn);
+    // Inches-only size (240215f, Nov 26 2026): the size-class toggle is gone, so furniture now asks W × H × D on its own size step.
+    ok(/^Next: size/.test(furn), 'furniture (size step since inches-only sizes): Next starts with "Next: size"', furn);
     await page.click('[data-itemtype="0"] [data-v="custom"]'); await page.waitForTimeout(250);
     const cus = await btnOf(page);
     ok(/^Next: value/.test(cus), 'custom (no size step): Next starts with "Next: value"', cus);
@@ -271,11 +273,14 @@ async function sectionLabelsAndUi() {
   }
 
   // 375 / 320 fallback, zoom + long description, special-handling copy, sculpture helper, browser photo rules.
-  for (const [w, h, expectBtn] of [[375, 812, 'Next: size'], [320, 568, 'Next: size']]) {
+  // 375px: since the slimmer dock (240215f: no step labels) the full "Next: size of piece 1" fits without overflow, so either label
+  // is right there; the overflow check right below still guards it. 320px must still fall back to the short label.
+  for (const [w, h, expectBtn] of [[375, 812, /^Next: size( of piece 1)?$/], [320, 568, 'Next: size']]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const page = await ctx.newPage();
     await openWhat(page);
-    ok((await btnOf(page)) === expectBtn, `${w}px painting: Next is "${expectBtn}"`, await btnOf(page));
+    { const bt = await btnOf(page); ok(expectBtn instanceof RegExp ? expectBtn.test(bt) : bt === expectBtn, `${w}px painting: Next is "${expectBtn}"`, bt); }
+    ok(await page.evaluate(() => { const r = document.querySelector('#nextBtn').getBoundingClientRect(); return r.right <= innerWidth && r.left >= 0 && document.querySelector('#nextBtn').scrollWidth <= document.querySelector('#nextBtn').clientWidth + 1; }), `${w}px: the Next label fits inside its button and the screen`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     ok(overflow <= 0, `${w}px description step has no horizontal overflow`, overflow);
     await page.fill('[data-path="items.0.description"]', 'A very long description that a client might type when they are tempted to put the size and the artist and the medium all in one box ' + 'x'.repeat(80));

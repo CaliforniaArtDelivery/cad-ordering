@@ -1,5 +1,6 @@
 /**
- * Samantha's answers (Nov 18 2026) built into the Date Guard: cap 8 with a flag at 6, remote areas pencil-in, Monday OC to review,
+ * Samantha's answers (Nov 18 2026) built into the Date Guard: cap 8 with a flag at 6, remote areas flagged (book and pay now since
+ * Chad's Nov 23 2026 booking rule), Monday OC to review,
  * NEED HELPER hold, dedicated/rush to the team, closed dates kept, alerts to the CAD inbox. Real server + Code.gs in a mock
  * Spreadsheet seeded with a copy of SCHEDULE 2026 (never the live sheet).
  *   node scripts/date-guard-rules-test.js
@@ -41,7 +42,8 @@ const baseOrder = (date, over = {}) => ({
 });
 const placeAndPay = async (b) => { const c = await post('/api/orders', b); if (c.status !== 200) return { create: c }; const p = await post(`/api/orders/${c.j.id}/pay`, { method: 'card', card: '4242424242424242' }); return { create: c, pay: p, id: c.j.id, order: c.j.order }; };
 const waitFor = async (fn, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(150); } return null; };
-const orderRows = (bridge, id, tab = 'ONLINE ORDERS') => { const sh = bridge.sheet(tab); if (!sh) return []; return sh.cells.map((r, i) => ({ r, i: i + 1 })).filter(({ r }) => String(r[9] || '').startsWith(`ONLINE ORDER ${id} `)); };
+// One tab (Chad, Nov 25 2026): orders are rows on SCHEDULE 2026 / 2027 tagged "ONLINE ORDER <id> ·" in Update Notes.
+const orderRows = (bridge, id, tabs = ['SCHEDULE 2026', 'SCHEDULE 2027']) => [].concat(...[].concat(tabs).map((tab) => { const sh = bridge.sheet(tab); if (!sh) return []; return sh.cells.map((r, i) => ({ r, i: i + 1, tab })).filter(({ r }) => /^(TEST ORDER \(not a real job\) · )?ONLINE ORDER /.test(String(r[9] || '')) && String(r[9] || '').includes(`ONLINE ORDER ${id} `)); }));
 const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').cells);
 
 
@@ -90,6 +92,10 @@ const ord = (o = {}) => ({ service: 'pickup_delivery', pickup: addr('8678 Melros
 
   const seed = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   const bridge = await startBridge({ seed });
+  // Test-only: SCHEDULE 2027 tab (fixture ends Dec 31 2026) and an empty ROUTE CALENDAR tab, which the bridge honors when the team
+  // adds one (DATE_GUARD=strict); the bridge itself never creates tabs (one-tab rule).
+  require('./fixtures/schedule-2027-ext').addScheduleYear(bridge, seed, { cycles: 10 });
+  bridge.book._mk('ROUTE CALENDAR', [['Date', 'Day', 'Status', 'Areas', 'Capacity', 'Crew', 'Vehicle', 'Notes']]);
   const mainBefore = snapshotMain(bridge);
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-dgr-'));
   const envBase = { SHEETS_WEBHOOK_URL: bridge.url, SHEETS_WEBHOOK_SECRET: bridge.secret, DATE_GUARD: 'strict' };
@@ -108,7 +114,9 @@ const ord = (o = {}) => ({ service: 'pickup_delivery', pickup: addr('8678 Melros
   const probe = await Promise.all(['LA', 'SD', 'Coachella'].map((z) => avail({ service: 'pickup_delivery', pickup: { zip: z === 'LA' ? '90069' : z === 'SD' ? '92101' : '92262', city: z === 'LA' ? 'West Hollywood' : z === 'SD' ? 'San Diego' : 'Palm Springs' }, dropoff: { street: '100 Main St', zip: '90210', city: 'Beverly Hills' }, items: [{ qty: 1, type: 'painting', framed: 'no', description: 'p' }] })));
   ok(probe.every((p) => p.days.every((d) => !closed.includes(d.date))), 'the site never offers a closed date');
 
-  console.log('\n[D] Remote area: pencil-in request, date held, nothing charged, team alerted, approve -> pay -> sheet');
+  // Booking, not a request (Chad, Nov 23 2026, 1212877): a remote-area job books and pays now at the shown price; the team is
+  // alerted ("CHECK PAID BOOKING") and the schedule row is flagged REMOTE AREA. No pencil-in hold, no "team confirms" copy.
+  console.log('\n[D] Remote area: books and pays now, team alerted, row flagged REMOTE AREA');
   const sacAddr = addr('1 Capitol Mall', 'Sacramento', '95814', { contactName: 'Sam Sac' });
   const sacBody = { service: 'pickup_delivery', pickup: addr('8678 Melrose Ave', 'West Hollywood', '90069'), dropoff: sacAddr, items: [item()] };
   const sacDays = (await avail(sacBody)).days;
@@ -119,21 +127,18 @@ const ord = (o = {}) => ({ service: 'pickup_delivery', pickup: addr('8678 Melros
     const o = baseOrder(dLA, { ...sacBody, schedule: { date: dLA, deliveryDate: dDel.date, timePref: 'midday' } });
     bridge.mails.length = 0;
     const c = await post('/api/orders', o);
-    ok(c.status === 200 && c.j.status === 'pending_approval' && c.j.order.review && c.j.order.review.pencilIn, 'Sacramento order is saved as a pending pencil-in request');
-    ok(c.j.quote && c.j.quote.reviewOnly && c.j.quote.total > 0, 'the customer sees the regular price (review only)');
-    const pay = await post(`/api/orders/${c.j.id}/pay`, { method: 'card', card: '4242424242424242' });
-    ok(pay.status === 400, 'cannot be paid before the team confirms');
+    ok(c.status === 200 && c.j.status === 'awaiting_payment' && c.j.order.review && c.j.order.review.pencilIn, 'Sacramento order books at once (awaiting payment), flagged remote area for the team', c.j && (c.j.error || c.j.status));
+    ok(c.j.quote && !c.j.quote.reviewOnly && c.j.quote.total > 0 && c.j.quote.dueNow > 0, 'the customer pays the regular price now');
+    ok(!/pencil|confirms it within|Nothing is charged until/i.test(JSON.stringify(c.j.quote || {})), 'no pencil-in / team-confirms copy for the customer');
     const guard = await (await fetch(BASE + '/api/admin/date-guard?key=' + ADMIN)).json();
-    ok(guard.holds.some((h) => h.orderId === c.j.id && h.dates[dLA]), 'the date is held while the team decides');
-    ok(await waitFor(async () => bridge.mails.some((m) => /REVIEW NEEDED/.test(m.subject) && m.subject.includes(c.j.id) && /californiaartdelivery/.test(m.to)), 6000), 'instant alert email goes to the CAD inbox');
-    ok(orderRows(bridge, c.j.id).length === 0, 'nothing on the schedule tab until it is confirmed and paid');
-    const ap = await post(`/api/admin/orders/${c.j.id}/approve?key=${ADMIN}`, {});
-    ok(ap.status === 200 && ap.j.order.status === 'awaiting_payment', 'team approval (no price needed) opens payment at the shown price');
+    ok(guard.holds.some((h) => h.orderId === c.j.id && h.dates[dLA]), 'the date is held while the client pays');
+    ok(orderRows(bridge, c.j.id).length === 0, 'nothing on the schedule tab until it is paid');
     const pay2 = await post(`/api/orders/${c.j.id}/pay`, { method: 'card', card: '4242424242424242' });
-    ok(pay2.status === 200, 'then it pays normally');
-    ok(await waitFor(async () => orderRows(bridge, c.j.id).length >= 1, 8000), 'rows land on the ONLINE ORDERS tab');
+    ok(pay2.status === 200, 'it pays normally');
+    ok(await waitFor(async () => bridge.mails.some((m) => /CHECK PAID BOOKING/.test(m.subject) && m.subject.includes(c.j.id) && /californiaartdelivery/.test(m.to)), 6000), 'instant "check paid booking" alert email goes to the CAD inbox');
+    ok(await waitFor(async () => orderRows(bridge, c.j.id).length >= 1, 8000), 'rows land on the schedule tab');
     const row = orderRows(bridge, c.j.id)[0].r;
-    ok(/REMOTE AREA/.test(String(row[9])) , 'the row notes say it was a penciled-in remote area');
+    ok(/REMOTE AREA/.test(String(row[9])), 'the row notes flag the remote area for the team');
   }
 
   console.log('\n[E] NEED HELPER, dedicated, rush, normal');
@@ -151,7 +156,7 @@ const ord = (o = {}) => ({ service: 'pickup_delivery', pickup: addr('8678 Melros
     ok(sofa.status === 200 && sofa.j.status === 'awaiting_payment' && sofa.j.order.review.helper, 'a sofa (any weight) is flagged NEED HELPER but books and pays immediately (not held)');
     const sp = await post(`/api/orders/${sofa.j.id}/pay`, { method: 'card', card: '4242424242424242' });
     ok(sp.status === 200, 'and the sofa order pays at the card price');
-    ok(await helperLabelled(sofa.j.id), 'the sofa rows on the ONLINE ORDERS tab carry NEED HELPER so Samantha books a helper');
+    ok(await helperLabelled(sofa.j.id), 'the sofa rows on the schedule carry NEED HELPER so Samantha books a helper');
   }
   const heavy = await post('/api/orders', baseOrder(laDays[1].date, { items: [item({ type: 'sculpture', weight: 200, w: 16, h: 40, d: 16, description: 'Bronze' })] }));
   if (HOLD) ok(heavy.status === 200 && heavy.j.status === 'pending_approval' && heavy.j.order.review.helper, 'a 200 lb piece holds the date for a helper');
@@ -164,7 +169,8 @@ const ord = (o = {}) => ({ service: 'pickup_delivery', pickup: addr('8678 Melros
   ok(pp.status === 200, 'and pays');
 
   console.log("\n[E2] Paloma's partner flow follows the same rules");
-  const palItem = (kind, size, name) => ({ name: name || kind, kind, size, value: 0, qty: 1 });
+  // Paloma's items carry a declared value like the general flow (Chad, Nov 23 / Nov 25 2026; lib/palomas.js).
+  const palItem = (kind, size, name) => ({ name: name || kind, kind, size, value: 2500, qty: 1 });
   const palBase = (items, delivery, extra = {}) => ({ placedBy: { name: 'Arnie' }, pickupLocation: 'salinas', courtesy: false, items, delivery: { name: 'Pat Client', phone: '(831) 555-0123', email: 'pat@example.com', street: '100 Ocean Ave', city: 'Carmel-by-the-Sea', state: 'CA', zip: '93921', notes: 'dgr ' + Date.now(), ...delivery }, access: { mode: 'ground' }, ...extra });
   const pav = async (b) => { const a = await post('/api/palomas/availability', { ...b, leg: 'pickup' }); const pu = a.j.days[0].date; const d2 = await post('/api/palomas/availability', { ...b, leg: 'dropoff', pickupDate: pu }); return { pu, de: d2.j.days[0].date }; };
   const sofaBody = palBase([palItem('Sofa', 'medium', 'Arco Captiva Sofa')]);
@@ -175,9 +181,9 @@ const ord = (o = {}) => ({ service: 'pickup_delivery', pickup: addr('8678 Melros
     ok(ps.status === 200 && ps.j.status === 'pending_approval' && ps.j.order.review && ps.j.order.review.helper, "Paloma's sofa order is held for a helper (pending, nothing charged)");
     ok(pps.status === 400, "and cannot be paid until the team approves");
   } else {
-    ok(ps.status === 200 && ps.j.status === 'awaiting_payment', "Paloma's sofa order is not held: it goes straight to payment");
+    ok(ps.status === 200 && ps.j.status === 'awaiting_payment', "Paloma's sofa order is not held: it goes straight to payment" + (ps.status === 200 && ps.j.status === 'awaiting_payment' ? '' : ' ' + JSON.stringify([ps.status, ps.j && (ps.j.error || ps.j.status), sd]).slice(0, 300)));
     ok(pps.status === 200, "and pays at the card price");
-    ok(await helperLabelled(ps.j.id), "and its rows on the ONLINE ORDERS tab carry NEED HELPER so Samantha books a helper");
+    ok(await helperLabelled(ps.j.id), "and its rows on the schedule carry NEED HELPER so Samantha books a helper");
   }
   const lampBody = palBase([palItem('Table Lamp', 'medium', 'Lamp')], { street: '200 Ocean Ave' });
   const ld = await pav(lampBody);
@@ -202,10 +208,14 @@ const ord = (o = {}) => ({ service: 'pickup_delivery', pickup: addr('8678 Melros
   console.log('\n[G] Instant new-order alert');
   ok(bridge.mails.some((m) => /NEW ONLINE ORDER|Getting busy|FULL/.test(m.subject)), 'alert mails reached the CAD inbox');
 
-  console.log('\n[H] Existing SCHEDULE 2026 never touched');
+  console.log('\n[H] Existing SCHEDULE 2026 work never touched');
+  // One tab (Chad, Nov 25 2026): orders fill empty slot rows (and pending rows go in the PENDING block). Every row holding the
+  // team's own work must still be there, unchanged and in order.
   const mainAfter = JSON.parse(snapshotMain(bridge)); const mainB = JSON.parse(mainBefore);
-  let changed = 0; for (let i = 0; i < mainB.length; i++) if (JSON.stringify(mainB[i]) !== JSON.stringify(mainAfter[i])) changed++;
-  ok(changed === 0 && mainAfter.length === mainB.length, `all ${mainB.length} original SCHEDULE 2026 rows unchanged`);
+  const isSlot = (r) => !(r || []).slice(5, 36).some((v) => v !== '' && v != null);
+  const isOnline = (r) => /ONLINE ORDER /.test(String((r || [])[9] || ''));
+  const teamB = mainB.filter((r) => !isSlot(r)).map((r) => JSON.stringify(r)), teamA = mainAfter.filter((r) => !isSlot(r) && !isOnline(r)).map((r) => JSON.stringify(r));
+  ok(teamB.length === teamA.length && teamB.every((r, k) => r === teamA[k]), `all ${teamB.length} team rows on SCHEDULE 2026 unchanged and in order`);
 
   await stopServer(); await bridge.close();
   console.log(`\n${passes.length} passed, ${failures.length} failed`);

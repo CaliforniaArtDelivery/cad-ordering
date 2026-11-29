@@ -244,6 +244,8 @@ exports.uiTests = async (H) => {
     ok(geo.h >= 40 && geo.right <= 390 && geo.w > 120, 'Quick edit inputs are finger-sized and fit the 390px width', geo);
     // weight "Not sure" and special handling from Quick edit (72×60 unframed hides weight; framed + over 60 in shows it)
     await page.click('details[data-qpiece][open] [data-seg="items.6.framed"] [data-v="yes"]'); await page.waitForTimeout(250);
+    // Framed and over 48 in. asks the frame type (546a439): answer it so Piece 7 stays complete.
+    await page.click('details[data-qpiece][open] [data-seg="items.6.frameType"] [data-v="small"]'); await page.waitForTimeout(250);
     await page.click('details[data-qpiece][open] [data-weightunsure]'); await page.waitForTimeout(250);
     ok((await state()).items[6].weightUnsure === true && (await state()).items[5].weightUnsure === false, 'Not sure (weight) toggles on Piece 7 only');
     ok((await page.$$eval('details[data-qpiece][open]', (e) => e.length)) === 1, 'the open row stays open after a change');
@@ -377,7 +379,9 @@ exports.uiTests = async (H) => {
     // Protection is shown by name and dollar amount only, no rate (eefa87f), at the nearest $5 (Chad, Nov 25 2026).
     ok(/Declared value protection — Piece 1 \(Under\)\s*\$750/.test(txt) && /Declared value protection — Piece 2 \(Exactly\)\s*\$750/.test(txt) && !/Piece 3 \(Over\)[^$]*protection|protection — Piece 3/i.test(txt) && !/1\.5%/.test(txt), 'price lines: protection for Piece 1 and Piece 2, none for Piece 3');
     // Chad, Nov 23 2026 (1212877 + d280674): the old terms sentence became one short note under the price, never repeated.
-    ok((txt.match(/Covers each piece valued up to \$50,000\./g) || []).length === 1 && (txt.match(/\$50,000/g) || []).length === 1, 'one neutral checkout-terms sentence about the $50,000 limit');
+    // Piece 2 is declared at exactly $50,000, so its own value shows in its row (" · $50,000 · "); apart from that, the limit is named once.
+    const txtNoValues = txt.replace(/ · \$50,000 · /g, ' · ');
+    ok((txt.match(/Covers each piece valued up to \$50,000\./g) || []).length === 1 && (txtNoValues.match(/\$50,000/g) || []).length === 1, 'one neutral checkout-terms sentence about the $50,000 limit', [(txt.match(/Covers each piece valued up to \$50,000\./g) || []).length, (txt.match(/[^.]{0,80}\$50,000[^.]{0,40}/g) || [])]);
     ok(!/over \$50,000|high-value|no protection|not protected|call us/i.test(txt), 'no over-$50,000 note, no "no protection" wording, no "call us"');
     await shot('11-review-top');
     await shot('12-review-full', true);
@@ -391,7 +395,10 @@ exports.uiTests = async (H) => {
     ok(/^Pay /.test(btnText), 'button reads Pay $…', btnText);
     ok(after.length === before + 1, 'double-clicking Pay created exactly one order', after.length - before);
     const o = after[0];
-    ok(o.items.length === 3 && o.items.map((i) => i.description).join() === 'Under,Exactly,Over' && o.payment && o.payment.status === 'paid', 'one paid order with three separate pieces', { status: o.status, payment: o.payment });
+    // Orders at or above config.payment.bankProminentFrom default to Pay by bank (CAD-TIMESLOTS-001, Nov 26 2026), and a bank (ACH)
+    // payment is 'ach_processing', never 'paid', until it clears (Chad, Nov 25 2026). Smaller orders default to card and are paid at once.
+    const bankDefault = Number(o.quote.dueNow || o.quote.total) >= Number(require('../config').payment.bankProminentFrom || Infinity);
+    ok(o.items.length === 3 && o.items.map((i) => i.description).join() === 'Under,Exactly,Over' && o.status === 'confirmed' && o.payment && (bankDefault ? o.payment.bank === true && o.payment.status === 'ach_processing' : o.payment.status === 'paid'), 'one booked order with three separate pieces (paid by card, or bank payment processing for a large order)', { status: o.status, payment: o.payment });
     await shot('13-confirmation');
     // refresh after booking shows the confirmation, never the draft again
     await page.reload(); await page.waitForTimeout(800);
@@ -405,7 +412,10 @@ exports.uiTests = async (H) => {
   {
     await freshStart();
     await fillPiece(0, { desc: 'Master', value: 12000 });
-    await page.click('[data-piece-row="0"] [data-dupopen]'); await page.waitForSelector('#dup-n');
+    // Nov 25 2026 (55fbdbc, streamlined flow): one piece goes straight to Where; Back, then Duplicate this piece opens the list + dialog.
+    if ((await panel()) === 'you') { await page.click('#backBtn'); await page.waitForTimeout(400); await page.click('[data-duplist]'); await page.waitForTimeout(400); }
+    if (!(await page.$('#dup-n'))) await page.click('[data-piece-row="0"] [data-dupopen]');
+    await page.waitForSelector('#dup-n');
     await page.fill('#dup-n', '4'); await page.click('#dupGo'); await page.waitForTimeout(400);
     ok((await rowCount()) === 5 && (await page.locator('[data-checkvalue]').count()) === 4, 'Duplicate x4: five pieces, four flagged Check value');
     ok(!(await blocked()), 'the other steps are not blocked by Check value flags (Next works from the list)');
@@ -417,15 +427,19 @@ exports.uiTests = async (H) => {
     ok((await page.locator('[data-checkvalues="review"] [data-vc]').count()) === 4 && (await blocked()), 'review lists the 4 unconfirmed values and Pay is blocked');
     ok(/Payment is on hold/.test(await page.textContent('[data-checkvalues="review"]')), 'the card explains payment is on hold');
     const before = orders().length;
+    // Wait out the price refresh (the button is truly disabled only while busy), then press the on-hold Pay button.
+    await page.waitForFunction(() => !document.querySelector('#nextBtn').disabled, null, { timeout: 8000 }).catch(() => {});
     await page.click('#nextBtn', { force: true }); await page.waitForTimeout(500);
     ok((await panel()) === 'review' && orders().length === before, 'pressing Pay does nothing: no order created while a value is unconfirmed', orders().length - before);
-    ok(/confirm the declared values? of the 4 copied pieces/i.test(await page.textContent('[data-panel="review"]')), 'and says which fields are missing');
+    ok(/confirm the declared values? of the 4 copied pieces/i.test(await page.textContent('[data-panel="review"]')), 'and says which fields are missing', (await page.textContent('[data-panel="review"]')).replace(/\s+/g, ' ').match(/.{0,80}(confirm|copied).{0,120}/gi));
     await shot('15-blocked-pay-review');
     // edit one value: clears that flag
     await page.click('[data-vc] >> nth=0 >> text=Edit value'); await page.waitForTimeout(300);
     ok(/^p\dc$/.test(await panel()), 'Edit value opens that piece\'s value screen', await panel());
     await page.fill('input[data-path$=".value"]:visible', '13000'); await next();
-    ok((await panel()) === 'review' && (await page.locator('[data-checkvalues="review"] [data-vc]').count()) === 3, 'editing the value clears its flag and returns to the review (3 left)');
+    // "Back to review" re-checks the dates with the server first (backToReview awaits /api/availability), so wait for the review screen.
+    await page.waitForFunction(() => ([...document.querySelectorAll('[data-panel]')].find((x) => !x.hidden) || {}).dataset.panel === 'review', null, { timeout: 8000 }).catch(() => {});
+    ok((await panel()) === 'review' && (await page.locator('[data-checkvalues="review"] [data-vc]').count()) === 3, 'editing the value clears its flag and returns to the review (3 left)', [await panel(), await page.locator('[data-checkvalues="review"] [data-vc]').count()]);
     // per-piece confirm
     await page.click('[data-vc] >> nth=0 >> text=Value is right'); await page.waitForTimeout(250);
     ok((await page.locator('[data-checkvalues="review"] [data-vc]').count()) === 2 && (await blocked()), 'per-piece confirm clears one (2 left), still blocked');
@@ -437,7 +451,9 @@ exports.uiTests = async (H) => {
     await page.click('#nextBtn'); await page.waitForFunction(() => /You’re booked/.test(document.body.textContent), null, { timeout: 15000 }).catch(() => {});
     await sleep(400);
     const o = orders()[0]; // newest first
-    ok(orders().length === before + 1 && o.items.length === 5 && o.items.every((i) => !i.checkValue) && o.payment && o.payment.status === 'paid', 'Pay now creates one paid order with five pieces and no unconfirmed flags', o && o.items.map((i) => i.checkValue));
+    // Large orders default to Pay by bank and stay 'ach_processing' until the bank payment clears (Chad, Nov 25 2026); see the check in section 10.
+    const bankDef5 = !!o && Number(o.quote.dueNow || o.quote.total) >= Number(require('../config').payment.bankProminentFrom || Infinity);
+    ok(orders().length === before + 1 && o.items.length === 5 && o.items.every((i) => !i.checkValue) && o.payment && (bankDef5 ? o.payment.bank === true && o.payment.status === 'ach_processing' : o.payment.status === 'paid'), 'Pay now creates one paid order with five pieces and no unconfirmed flags (bank processing for a large order)', o && { flags: o.items.map((i) => i.checkValue), payment: o.payment && o.payment.status, bank: o.payment && o.payment.bank, due: o.quote.dueNow });
     ok(/Your pieces \(5\)/.test(await page.textContent('#app')), 'confirmation page has a "Your pieces (5)" section');
     const det = await page.$('[data-yourpieces]');
     ok(det && !(await det.evaluate((d) => d.open)), 'it is collapsed by default');
@@ -454,7 +470,10 @@ exports.uiTests = async (H) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await freshStart();
     await fillPiece(0, { desc: 'Master', value: 12000 });
-    await page.click('[data-piece-row="0"] [data-dupopen]'); await page.waitForSelector('#dup-n');
+    // Nov 25 2026 (55fbdbc, streamlined flow): one piece goes straight to Where; Back, then Duplicate this piece opens the list + dialog.
+    if ((await panel()) === 'you') { await page.click('#backBtn'); await page.waitForTimeout(400); await page.click('[data-duplist]'); await page.waitForTimeout(400); }
+    if (!(await page.$('#dup-n'))) await page.click('[data-piece-row="0"] [data-dupopen]');
+    await page.waitForSelector('#dup-n');
     await page.fill('#dup-n', '11'); await page.click('#dupGo'); await page.waitForTimeout(400);
     ok((await rowCount()) === 12 && (await page.locator('[data-piece-row].compact').count()) === 1, '12 pieces: only the master (not flagged) is collapsed; the 11 copies stay open until their value is confirmed', await page.locator('[data-piece-row].compact').count());
     await page.click('[data-valall]'); await page.waitForTimeout(300);
@@ -484,7 +503,8 @@ exports.uiTests = async (H) => {
     await freshStart();
     await dockCheck('375x667 first screen');
     await fill('items.0.description', 'Canvas'); await next(); await dockCheck('375x667 size screen');
-    await fill('items.0.w', 72); await fill('items.0.h', 60); await fill('items.0.d', 2); await page.click('[data-seg="items.0.framed"] [data-v="no"]'); if (await page.$(`[data-seg="items.0.glazing"]`)) await page.click(`[data-seg="items.0.glazing"] [data-v="no"]`); await next(); await dockCheck('375x667 value and care screen');
+    await fill('items.0.w', 73); await fill('items.0.h', 60); await fill('items.0.d', 2); await page.click('[data-seg="items.0.framed"] [data-v="no"]'); if (await page.$(`[data-seg="items.0.glazing"]`)) await page.click(`[data-seg="items.0.glazing"] [data-v="no"]`); await next(); await dockCheck('375x667 value and care screen');
+    // Weight is asked only when it matters (weight-conditional rule): an unframed piece over 72 in. asks it, so the size above is 73 in.
     await page.setViewportSize({ width: 375, height: 330 }); // keyboard open: the visible area shrinks
     for (const sel of ['[data-path="items.0.value"]', '[data-path="items.0.weight"]']) {
       await page.evaluate(() => window.scrollTo(0, 0)); await page.focus(sel); await page.waitForTimeout(400);
