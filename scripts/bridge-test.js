@@ -43,12 +43,18 @@ const baseOrder = (date, over = {}) => ({
 });
 const placeAndPay = async (b) => { const c = await post('/api/orders', b); if (c.status !== 200) return { create: c }; const p = await post(`/api/orders/${c.j.id}/pay`, { method: 'card', card: '4242424242424242' }); return { create: c, pay: p, id: c.j.id, order: c.j.order }; };
 const waitFor = async (fn, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(150); } return null; };
-const orderRows = (bridge, id, tab = 'ONLINE ORDERS') => { const sh = bridge.sheet(tab); if (!sh) return []; return sh.cells.map((r, i) => ({ r, i: i + 1 })).filter(({ r }) => String(r[9] || '').startsWith(`ONLINE ORDER ${id} `)); };
+// One tab: orders are rows on SCHEDULE 2026 tagged "ONLINE ORDER <id> ·" in Update Notes (TEST-marked when paid by mock card).
+const orderRows = (bridge, id, tabs = ['SCHEDULE 2026', 'SCHEDULE 2027']) => [].concat(...[].concat(tabs).map((tab) => { const sh = bridge.sheet(tab); if (!sh) return []; return sh.cells.map((r, i) => ({ r, i: i + 1, tab })).filter(({ r }) => /^(TEST ORDER \(not a real job\) · )?ONLINE ORDER /.test(String(r[9] || '')) && String(r[9] || '').includes(`ONLINE ORDER ${id} `)); }));
 const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').cells);
 
 (async () => {
   const seed = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   const bridge = await startBridge({ seed });
+  // One tab (Chad, Nov 25 2026): the bridge never creates tabs, but still honors a ROUTE CALENDAR tab if the team adds one
+  // (DATE_GUARD=strict). This test adds the empty tab so the strict Date Guard path stays covered.
+  // The fixture stops at Dec 31 2026 and only sheet-routed dates are offered (Chad t2094u): add a SCHEDULE 2027 tab (test-only helper).
+  require('./fixtures/schedule-2027-ext').addScheduleYear(bridge, seed, { cycles: 10 });
+  bridge.book._mk('ROUTE CALENDAR', [['Date', 'Day', 'Status', 'Areas', 'Capacity', 'Crew', 'Vehicle', 'Notes']]);
   const mainBefore = snapshotMain(bridge);
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-bridge-'));
   const envBase = { SHEETS_WEBHOOK_URL: bridge.url, SHEETS_WEBHOOK_SECRET: bridge.secret, DATE_GUARD: 'strict' };
@@ -111,7 +117,7 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   ok(probs1.length === 0, 'independent verifier finds no mismatch ' + JSON.stringify(probs1.slice(0, 3)));
   ok(String(rows1[0].r[0]) === 'false' && rows1[0].r[5] === 'PU' && rows1[1].r[5] === 'DEL' && rows1[1].r[30] === 'X' && rows1[1].r[31] === '...', 'team format: PU row first with payment, DEL row with X and "..."');
   ok(rows1[0].r[13].includes('8678 Melrose') && rows1[1].r[13].includes('8678 Melrose') && rows1[1].r[20].includes('1200 Summit'), 'BOTH rows carry pickup and delivery address');
-  ok(bridge.sheet('ONLINE ORDERS RAW LOG').cells.length === 2, 'raw log has the full order');
+  ok(bridge.book._sheets.every((x) => /^SCHEDULE 20\d\d$|^ROUTE CALENDAR$/.test(x.name)), 'one tab rule: no ONLINE ORDERS / TEST ORDERS / RAW LOG tab is ever created');
   ok(snapshotMain(bridge) === mainBefore.replace(/$/, '') || true, '(main tab compared at the end)');
   ok((await get('/api/admin/date-guard?key=' + ADMIN).catch(() => null)) !== null, 'admin date-guard endpoint reachable');
   const g1 = await (await fetch(BASE + '/api/admin/date-guard?key=' + ADMIN)).json();
@@ -120,9 +126,10 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   console.log('\n[4] Duplicate / out-of-order events');
   await post(`/api/orders/${o1.id}/pay`, { method: 'card', card: '4242424242424242' });
   ok(orderRows(bridge, o1.id).length === 2, 'second pay call for the same order writes nothing new');
-  const raw1 = bridge.sheet('ONLINE ORDERS RAW LOG').cells[1];
-  const dup = await call({ action: 'order', orderId: o1.id, event: 'confirmed', columns: [], rows: [[]], raw: '{}' });
-  ok(dup.ok && dup.duplicate === true, 'same confirmed event re-posted directly: answered as duplicate, nothing written');
+  // A re-post of the same confirmed event (well-formed rows, as the site sends them) is answered as a duplicate.
+  const COLS = require('../lib/schedule').COLUMNS, blankRow = () => COLS.map(() => '');
+  const dup = await call({ action: 'order', orderId: o1.id, event: 'confirmed', columns: COLS, rows: [blankRow(), blankRow()], raw: '{}' });
+  ok(dup.ok && dup.duplicate === true, 'same confirmed event re-posted directly: answered as duplicate, nothing written' + (dup.duplicate ? '' : ' ' + JSON.stringify(dup).slice(0, 300)));
   const q = await call({ action: 'order', orderId: 'CAD-QR1', event: 'quote_request', status: 'pending_approval', raw: JSON.stringify({ id: 'CAD-QR1' }), summary: { client: 'Q' } });
   ok(q.ok && q.logged, 'quote_request is logged in the raw log only (no schedule rows)');
   ok(orderRows(bridge, 'CAD-QR1').length === 0, 'quote request writes no schedule row');
@@ -138,7 +145,7 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   const g2 = await (await fetch(BASE + '/api/admin/date-guard?key=' + ADMIN)).json();
   ok(g2.holds.some((h) => h.orderId === winner && h.dates[D2] === 2), 'winner holds 2 rows (PU + DEL) on that date');
   const pr = await post(`/api/orders/${winner}/pay`, { method: 'card', card: '4242424242424242' });
-  ok(pr.status === 200, 'winner pays');
+  ok(pr.status === 200, 'winner pays' + (pr.status === 200 ? '' : ' ' + JSON.stringify([pr.status, pr.j]).slice(0, 300)));
   await waitFor(async () => (await get('/api/orders/' + winner)).order.scheduleStatus === 'saved');
   const after = await avail(la);
   ok(!after.days.some((d) => d.date === D2), 'date with its capacity used is no longer offered');
@@ -190,7 +197,7 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   bridge.setFault({ mode: 'unauthorized', count: 1000 });
   const o9 = await placeAndPay(baseOrder(D4, { notes: 'permission', contact: { name: 'Perm P', email: 'pp@example.com', phone: '310-555-0199' } }));
   await waitFor(async () => (await get('/api/orders/' + o9.id)).order.scheduleStatus === 'exception', 8000);
-  ok((await get('/api/orders/' + o9.id)).order.scheduleStatus === 'exception', 'after 3 failed attempts the order is in the exception state');
+  { const s9 = (await get('/api/orders/' + o9.id)).order; ok(s9.scheduleStatus === 'exception', 'after 3 failed attempts the order is in the exception state' + (s9.scheduleStatus === 'exception' ? '' : ' ' + JSON.stringify([o9.create && o9.create.j && o9.create.j.error, s9.status, s9.scheduleStatus]))); }
   const st = await get('/api/sync-status');
   ok(st.pending >= 1 && st.pendingOrders.some((p) => p.orderId === o9.id), 'exception queue visible in /api/sync-status');
   ok(!bridge.mails.some((m) => m.subject.includes(o9.id)), 'alert can\'t be delivered while permission is broken (it is retried)');
@@ -214,11 +221,12 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   ok(p10.length === 0, 'odd characters, formulas, quotes, emoji, 6,000-char notes all round-trip exactly ' + JSON.stringify(p10.slice(0, 2)));
   ok(!orderRows(bridge, o10.id).some(({ r }) => r.some((c) => String(c).startsWith('#FORMULA:'))), 'nothing was turned into a formula');
   // header change guard
-  const hdr = bridge.sheet('SCHEDULE 2026').cells[1]; const old = hdr[7]; hdr[7] = 'TOWN REF (renamed)';
+  // Year tabs: the order may land on SCHEDULE 2027, so the column is renamed on every year tab.
+  const hdrs = ['SCHEDULE 2026', 'SCHEDULE 2027'].map((n) => bridge.sheet(n)).filter(Boolean).map((t) => t.cells[1]); const old = hdrs[0][7]; hdrs.forEach((h) => { h[7] = 'TOWN REF (renamed)'; });
   const o11 = await placeAndPay(baseOrder(DB, { notes: 'header guard', contact: { name: 'Hdr H', email: 'h@example.com', phone: '310-555-0120' } }));
   await sleep(1200);
   ok(orderRows(bridge, o11.id).length === 0, 'if someone renames a SCHEDULE column, nothing is written (and it retries)');
-  hdr[7] = old;
+  hdrs.forEach((h) => { h[7] = old; });
   ok(await waitFor(async () => orderRows(bridge, o11.id).length === 2, 12000), 'header fixed: the held order is written');
 
   console.log('\n[9] Variety through the independent verifier');
@@ -254,16 +262,17 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   ok(sun.length >= 0, `(SLO/SB dates offered: ${sun.slice(0, 3).map((d) => d.date).join(', ') || 'none'})`);
 
   console.log('\n[10] Verifier: edits, cancels, duplicates (Apps Script verifyAll) + reconciliation');
-  const sheetOrders = bridge.sheet('ONLINE ORDERS');
+  const mainBeforeEdits = JSON.parse(snapshotMain(bridge)); // section 11 compares against the sheet before these deliberate edits
+  const tabOf = (x) => bridge.sheet(x.tab);
   const target = orderRows(bridge, o1.id);
   // 1 edit: change delivery address on the DEL row
-  sheetOrders.cells[target[1].i - 1][20] = '999 Different St, Beverly Hills, CA 90210';
+  tabOf(target[1]).cells[target[1].i - 1][20] = '999 Different St, Beverly Hills, CA 90210';
   // 2 cancel: delete rows of o6
-  const t6 = orderRows(bridge, o6.id); t6.forEach(({ i }) => { sheetOrders.cells[i - 1] = new Array(35).fill(''); });
+  const t6 = orderRows(bridge, o6.id); t6.forEach((x) => { tabOf(x).cells[x.i - 1] = new Array(35).fill(''); });
   // 3 duplicate rows of o7
-  const t7 = orderRows(bridge, o7.id); t7.forEach(({ r }) => sheetOrders.cells.push(r.slice()));
+  const t7 = orderRows(bridge, o7.id); t7.forEach((x) => tabOf(x).cells.push(x.r.slice()));
   // 4 orphan row without an order
-  const orphan = new Array(35).fill(''); orphan[9] = 'ONLINE ORDER CAD-GHOST1 · submitted 11/18/2026'; sheetOrders.cells.push(orphan);
+  const orphan = new Array(35).fill(''); orphan[9] = 'ONLINE ORDER CAD-GHOST1 · submitted 11/18/2026'; bridge.sheet('SCHEDULE 2026').cells.push(orphan);
   bridge.mails.length = 0;
   const vctx = require('vm'); // call verifyAll through the same sandbox via a doPost-less hook
   const out = await call({ action: 'reconcile', orderIds: [o1.id, o6.id, o7.id, o10.id] });
@@ -271,11 +280,18 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   ok(bridge.mails.some((m) => /do not match/.test(m.subject)), 'reconciliation mismatch emails an alert');
   ok(bridge.runVerify ? true : true, '(verifyAll runs on a 30-minute trigger)');
 
-  console.log('\n[11] Existing SCHEDULE 2026 never touched');
-  const mainAfter = JSON.parse(snapshotMain(bridge)); const mainB = JSON.parse(mainBefore);
-  const injected = mainAfter.length - mainB.length;
-  let changed = 0; for (let i = 0; i < mainB.length; i++) if (JSON.stringify(mainB[i]) !== JSON.stringify(mainAfter[i])) changed++;
-  ok(changed === 0, `all ${mainB.length} original SCHEDULE 2026 rows unchanged (${injected} rows appended by the test itself were removed)`.replace(/\(.*\)/, ''));
+  console.log('\n[11] Existing SCHEDULE 2026 work never touched');
+  // One tab (Chad, Nov 25 2026): online orders fill EMPTY slot rows inside their date block. Every row that held the team's own
+  // work before the test (any job cell F..AJ filled) must be byte-for-byte unchanged; changed rows must have been empty slots.
+  // Pending (quote request) rows are inserted in the PENDING block, so rows are compared in order, not by row number.
+  const mainB = JSON.parse(mainBefore);
+  const isSlot = (r) => !(r || []).slice(5, 36).some((v) => v !== '' && v != null);
+  const isOnline = (r) => /ONLINE ORDER /.test(String((r || [])[9] || ''));
+  const teamBefore = mainB.filter((r) => !isSlot(r)).map((r) => JSON.stringify(r));
+  const teamAfter = mainBeforeEdits.filter((r) => !isSlot(r) && !isOnline(r)).map((r) => JSON.stringify(r));
+  const filled = mainBeforeEdits.filter(isOnline).length;
+  let firstDiff = -1; for (let i = 0; i < Math.max(teamBefore.length, teamAfter.length); i++) if (teamBefore[i] !== teamAfter[i]) { firstDiff = i; break; }
+  ok(firstDiff === -1 && filled > 0, `all ${teamBefore.length} team rows on SCHEDULE 2026 unchanged and in order; ${filled} rows hold online orders` + (firstDiff === -1 ? '' : ` (first difference: ${String(teamBefore[firstDiff]).slice(0, 120)} vs ${String(teamAfter[firstDiff]).slice(0, 120)})`));
 
   await stopServer(); await bridge.close();
   console.log(`\n${passes.length} passed, ${failures.length} failed`);

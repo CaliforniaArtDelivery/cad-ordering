@@ -473,7 +473,9 @@ function dedicatedView(puAddr, deAddr) {
   const P = DEDICATED.pickerInfo(puAddr), Q = DEDICATED.pickerInfo(deAddr);
   return { dedicatedBlocked: { pickup: P.blocked, delivery: Q.blocked }, dedicatedWhy: { pickup: P.why, delivery: Q.why }, dedicatedNear: { pickup: P.near, delivery: Q.near } };
 }
-function scheduleErrors(o) {
+// Dates re-checked for an existing order never count that order's own slot hold (see lib/holds.js asOrder).
+function scheduleErrors(o) { return require('./lib/holds').asOrder(o && o.id, () => scheduleErrors0(o)); }
+function scheduleErrors0(o) {
   const errs = [];
   const svc = SERVICES[o.service] || {};
   const d = String((o.schedule && o.schedule.date) || '');

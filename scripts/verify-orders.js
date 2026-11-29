@@ -8,6 +8,11 @@ const L = (c) => { let n = 0; for (const ch of c) n = n * 26 + (ch.charCodeAt(0)
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thur', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dateText = (iso) => { const d = new Date(iso + 'T12:00:00Z'); return `${DOW[d.getUTCDay()]}, ${MON[d.getUTCMonth()]} ${d.getUTCDate()}${d.getUTCFullYear() === 2026 ? '' : ', ' + d.getUTCFullYear()}`; };
 const has = (cell, needle) => !needle || String(cell || '').includes(String(needle));
+// Phones are written in the team format 818-555-0142 (Chad t2122u), so phones compare by their 10 digits.
+const digits10 = (x) => String(x || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+const hasPhone = (cell, phone) => !phone || String(cell || '').replace(/\D/g, '').includes(digits10(phone));
+// Year tabs (Chad t2122u): a row on "SCHEDULE 2027" carries "Mon, Jan 4" and the year lives in the tab name.
+const sameDate = (cell, want) => String(cell) === want || String(cell) === String(want).replace(/, 20\d\d$/, '');
 const num = (s) => Number(String(s ?? '').replace(/,/g, ''));
 
 function expectedLegs(o) {
@@ -24,7 +29,7 @@ function verifyOrder(o, rows) {
   legs.forEach((leg, i) => {
     const r = rows[i], tag = `${leg.type} row`;
     if (String(r[L('F')]) !== leg.type) bad('CRITICAL', `${tag}: JOB TYPE "${r[L('F')]}" should be "${leg.type}"`);
-    if (leg.date && String(r[L('B')]) !== leg.date) bad('CRITICAL', `${tag}: Date "${r[L('B')]}" should be "${leg.date}"`);
+    if (leg.date && !sameDate(r[L('B')], leg.date)) bad('CRITICAL', `${tag}: Date "${r[L('B')]}" should be "${leg.date}"`);
     if (!leg.date && String(r[L('B')]) === '') bad('CRITICAL', `${tag}: date empty`);
     if (!has(r[L('J')], 'ONLINE ORDER ' + o.id)) bad('CRITICAL', `${tag}: order id missing from Update Notes`);
     const pickupSide = o.service === 'install_only' ? o.dropoff : o.pickup, deliverySide = o.service === 'install_only' ? null : o.dropoff;
@@ -34,7 +39,7 @@ function verifyOrder(o, rows) {
       [side.street, side.city, side.zip].forEach((x) => { if (x && !has(r[addr], x)) bad('CRITICAL', `${tag}: ${sideName} address lacks "${x}"`); });
       if (side.business && !has(r[biz], side.business)) bad('CRITICAL', `${tag}: ${sideName} business`);
       if (side.contactName && String(r[nm]) !== side.contactName) bad('CRITICAL', `${tag}: ${sideName} contact name "${r[nm]}"`);
-      if (side.contactPhone && String(r[ph]) !== side.contactPhone) bad('CRITICAL', `${tag}: ${sideName} phone "${r[ph]}"`);
+      if (side.contactPhone && digits10(r[ph]) !== digits10(side.contactPhone)) bad('CRITICAL', `${tag}: ${sideName} phone "${r[ph]}"`);
       if (side.notes && !has(r[notes], side.notes)) bad('CRITICAL', `${tag}: ${sideName} notes lost ("${String(side.notes).slice(0, 30)}...")`);
       if (side.hours && !has(r[notes], side.hours)) bad('WARNING', `${tag}: ${sideName} hours missing from notes`);
       if (side.accessMode === 'stairs' && side.stairFlights && !has(r[notes], String(side.stairFlights))) bad('WARNING', `${tag}: ${sideName} stairs flights not in notes`);
@@ -51,12 +56,18 @@ function verifyOrder(o, rows) {
     const J = String(r[L('J')]);
     if (o.contact && o.contact.name && !has(J, o.contact.name)) bad('CRITICAL', `${tag}: client name missing from notes`);
     if (o.contact && o.contact.email && !has(J, o.contact.email)) bad('CRITICAL', `${tag}: client email missing from notes`);
-    if (o.contact && o.contact.phone && !has(J, o.contact.phone)) bad('CRITICAL', `${tag}: client phone missing from notes`);
+    if (o.contact && o.contact.phone && !hasPhone(J, o.contact.phone)) bad('CRITICAL', `${tag}: client phone missing from notes`);
     if (o.notes && String(o.notes).trim() && !has(J, String(o.notes).trim())) bad('CRITICAL', `${tag}: client notes lost`);
     if (o.rush && !/RUSH/.test(J)) bad('WARNING', `${tag}: rush flag missing`);
     if ((o.items || []).some((it) => num(it.weight) > 150) && !/NEED HELPER/.test(r[L('G')])) bad('CRITICAL', `${tag}: heavy piece but Job Assignments is not NEED HELPER`);
     if (i === 0) { // price and payment on the first row only
-      if (num(r[L('AE')]) !== Number(o.quote.total)) bad('CRITICAL', `${tag}: Amount Due ${r[L('AE')]} should be ${o.quote.total}`);
+      // Amount Due is what is still owed (Dot CHANGES REQUIRED, Nov 25 2026, 086f70d): 0 once paid in full, the balance after a
+      // deposit, and the whole amount while a bank (ACH) payment is still processing (Chad, Nov 26 2026, c69f38b).
+      const q = o.quote || {}, st = String((o.payment && o.payment.status) || ''), r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+      const due = st === 'paid' ? (q.paymentPlan === 'deposit' ? r2(q.balanceDue) : 0)
+        : st === 'ach_processing' ? r2((q.paymentPlan === 'deposit' ? Number(q.balanceDue || 0) : 0) + Number((o.payment && o.payment.amount) || 0))
+        : r2(q.dueNow != null ? q.dueNow : q.total);
+      if (num(r[L('AE')]) !== due) bad('CRITICAL', `${tag}: Amount Due ${r[L('AE')]} should be ${due}`);
       if (o.payment && ['paid'].includes(o.payment.status) && num(r[L('AG')]) !== Number(o.payment.amount)) bad('CRITICAL', `${tag}: Amount Paid ${r[L('AG')]} should be ${o.payment.amount}`);
       if (o.payment && o.payment.ref && !has(r[L('AI')], o.payment.ref)) bad('WARNING', `${tag}: payment reference missing`);
     } else if (String(r[L('AE')]) !== 'X') bad('WARNING', `${tag}: second row should show X for Amount Due`);
