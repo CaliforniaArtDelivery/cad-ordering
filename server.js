@@ -630,10 +630,10 @@ app.get('/api/orders/:id', (req, res) => {
 // the customer still sees one price), protection, then the 10% and courtesy lines; they add up to q.total.
 function palReceiptLines(q) {
   let ded = Number(q.dedicatedFee) || 0;
-  return (q.lines || []).map(({ label, amount, protection, install }) => {
+  return (q.lines || []).map(({ label, amount, protection, install, highValue, included }) => {
     let a = Number(amount) || 0;
-    if (ded && !protection && !install) { a += ded; ded = 0; }
-    return { label, amount: a };
+    if (ded && !protection && !install && !highValue) { a += ded; ded = 0; }
+    return { label, amount: a, ...(included ? { included: true } : {}), ...(protection ? { protection: true } : {}) };
   });
 }
 function sendConfirmationEmails(id) {
