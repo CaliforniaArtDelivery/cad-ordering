@@ -62,6 +62,14 @@ ok(/referred by Ann Lee \(\(415\) 555-0123, ann@example.com\)/.test(notesOf(fake
 
 (async () => {
   require('../server');
+  // Only dates the sheet routes are offered (Chad t2094u): give the server the team's live route days (Nov 25 2026 snapshot).
+  // The days digest comes from Code.gs (unchanged) over the schedule fixture plus a SCHEDULE 2027 tab, so every region has route days.
+  const seed = JSON.parse(fs.readFileSync(process.env.SCHEDULE_FIXTURE || '/workspace/fixtures/schedule-2026.json', 'utf8'));
+  const bridge = await require('./mock-bridge').startBridge({ seed: seed.map((r) => r.slice()) });
+  require('./fixtures/schedule-2027-ext').addScheduleYear(bridge, seed, { cycles: 10 });
+  const dg = JSON.parse(await (await fetch(bridge.url, { method: 'POST', body: JSON.stringify({ action: 'days', secret: bridge.secret }) })).text());
+  await bridge.close();
+  require('../lib/sheet-days')._setForTests(dg.days);
   await new Promise((r) => setTimeout(r, 600));
   const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, j: await r.json().catch(() => null) }; };
   hdr('6. Pickup + delivery pairs = the existing route logic');
@@ -89,6 +97,7 @@ ok(/referred by Ann Lee \(\(415\) 555-0123, ann@example.com\)/.test(notesOf(fake
     }
     ok(mismatch === 0 && checked > 0, `${name}: pairs[P] matches leg=dropoff for all ${checked} pickup days`);
     // The server's own order check must accept every pair it offers and refuse a delivery outside pairs[P].
+    if (!r.j.days.length) { ok(false, `${name}: at least one pickup day can be paired (none offered: the order could not be booked)`); continue; }
     const first = r.j.days[0].date, okD = (r.j.pairs[first] || [])[0];
     const col = r.j.delivery.days.map((d) => d.date);
     const badD = col.find((d) => d < first) || null;

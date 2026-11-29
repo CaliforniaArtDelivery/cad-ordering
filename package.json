@@ -23,7 +23,9 @@
     "test:payments": "node scripts/zelle-payments-test.js",
     "test:weight": "node scripts/weight-conditional-test.js",
     "test:contact-access": "node scripts/contact-access-labels-test.js",
-    "test:dedicated": "node scripts/dedicated-dates-test.js"
+    "test:dedicated": "node scripts/dedicated-dates-test.js",
+    "test:palomas": "node scripts/run-with-local-server.js scripts/palomas-test.js",
+    "test:palomas-e2e": "node scripts/run-with-local-server.js scripts/palomas-e2e.js"
   },
   "keywords": [],
   "author": "",

@@ -7,6 +7,9 @@ const zones = require('../public/zones');
 const VALID = require('../public/validate');
 const ACCESS = require('../public/access');
 const sched = require('../lib/scheduling');
+// Only dates the sheet routes are offered (Chad t2094u): load the team's live route days (Nov 25 2026 snapshot of SCHEDULE 2026)
+// so the pairing rules are checked against real route days, as on the live site.
+require('../lib/sheet-days')._setForTests(JSON.parse(JSON.stringify(require('./fixtures/sheet-days-live-2026-11-25.json').days)));
 const { quote, paymentPlan, hardwareFee, movingPortion, pieceWeight } = require('../lib/pricing');
 const PAL = require('../lib/palomas');
 const schedule = require('../lib/schedule');
@@ -152,6 +155,8 @@ ok(!(noInst.lines || []).some((l) => /z-?bar/i.test(l.label) || (l.amount === 75
   '7: a leftover Z-bar selection is not charged on a non-install job', noInst.lines);
 
 // ---------- 8. Pickup before delivery in actual route order ----------
+// Section 5 cleared the sheet snapshot; pairing is checked against the live route days again (t2094u).
+days._setForTests(JSON.parse(JSON.stringify(require('./fixtures/sheet-days-live-2026-11-25.json').days)));
 ok(typeof sched.pickupBeforeDelivery === 'function', '8: pickupBeforeDelivery is exported');
 ok(sched.pickupBeforeDelivery('2026-12-04', '2026-12-04', emery, emery, {}), '8: same-zone same-day is allowed on an East Bay Friday');
 // Friday NorCal catalog: EastBay, then NapaWine, then BayWest — Emeryville (EastBay) before SF (BayWest) is OK; reverse is not.
@@ -161,6 +166,7 @@ ok(!sched.pickupBeforeDelivery('2026-12-04', '2026-12-04', sf, emery, {}), '8: F
 ok(!sched.canPairPickupDelivery('2026-12-05', { street: '329 Rianda St', city: 'Salinas', state: 'CA', zip: '93901' }, emery, {}),
   '8: Saturday Carmel still cannot pair with Emeryville after the van has passed East Bay');
 // Capacity gap: documented — in legacy with no calendar snap, capacityLeft is Infinity.
+days._setForTests({}, { fetchedAt: 0 }); // the documented gap is about having no calendar data at all
 ok(days.capacityLeft('2026-12-04') === Infinity, '8: gap — legacy + no calendar data does not expose a live capacity cap (Infinity)');
 
 // ---------- 9. All three dims or size-class-only; soft mins; typo suggest; no silent address change ----------

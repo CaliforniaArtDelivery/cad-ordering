@@ -3,7 +3,8 @@
  *   node scripts/smoke-test.js
  * A real server process (NODE_ENV=production, strict Date Guard, fresh storage, admin key) talks to the Google Sheet bridge test double
  * (Code.gs unchanged, in-memory Spreadsheet). One six-piece order goes through quote -> order -> test-mode payment -> confirmation ->
- * emails -> admin -> schedule CSV -> schedule sheet (TEST ORDERS tab) -> raw log, and every piece must show up, by number, at every stop.
+ * emails -> admin -> schedule CSV -> SCHEDULE 2026 rows marked TEST (one-tab rule, Chad Nov 25 2026), and every piece must show up, by number,
+ * at every stop. Date Guard runs as deployed (render.yaml: no DATE_GUARD, so legacy mode; the ROUTE CALENDAR tab no longer exists).
  */
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -46,7 +47,7 @@ const PIECES = [
 
 let child;
 const startServer = async (storage, env) => {
-  child = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, STORAGE_DIR: storage, TEST_MODE: '1', ADMIN_KEY: ADMIN, BASE_URL: BASE, NODE_ENV: 'production', DATE_GUARD: 'strict', SHEETS_PUMP_MS: '250', SHEETS_BACKOFF_SCALE: '0.01', HOLD_MS: '60000', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  child = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, STORAGE_DIR: storage, TEST_MODE: '1', ADMIN_KEY: ADMIN, BASE_URL: BASE, NODE_ENV: 'production', SHEETS_PUMP_MS: '250', SHEETS_BACKOFF_SCALE: '0.01', HOLD_MS: '60000', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stderr.on('data', () => {}); child.stdout.on('data', () => {});
   for (let i = 0; i < 60; i++) { try { await get('/api/config'); return; } catch { await sleep(250); } }
   throw new Error('server did not start');
@@ -122,22 +123,18 @@ const startServer = async (storage, env) => {
     const adminHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.html'), 'utf8');
     ok(/NEEDS MANUAL REVIEW/.test(adminHtml) && /legacyQty/.test(adminHtml), 'admin page has the needs-manual-review banner and original-record view');
 
-    hdr('7. schedule CSV and schedule sheet (TEST ORDERS tab) and raw log');
+    hdr('7. schedule CSV and SCHEDULE 2026 (one tab, rows marked TEST)');
     const csv = await fetch(BASE + '/api/admin/schedule.csv', { headers: { 'x-admin-key': ADMIN } });
     const csvT = await csv.text();
     ok(csv.status === 200 && PIECES.every((p, k) => csvT.includes(`Piece ${k + 1} — ${p.description}`)), 'schedule CSV has one labeled line per piece');
-    const tabRows = () => { const sh = bridge.sheet('TEST ORDERS'); return sh ? sh.cells.filter((r) => String(r[9] || '').startsWith(`ONLINE ORDER ${id} `)) : []; };
+    // One tab (Chad, Nov 25 2026): every online order goes onto SCHEDULE 2026; mock payments are marked TEST in Update Notes.
+    const tabRows = () => bridge.sheet('SCHEDULE 2026').cells.filter((r) => String(r[9] || '').includes(`ONLINE ORDER ${id} `));
     const rows = await waitFor(() => (tabRows().length ? tabRows() : null));
-    ok(rows && rows.length > 0, 'the booking reached the sheet (mock payment goes to TEST ORDERS, never the live tab)');
+    ok(rows && rows.length > 0 && rows.every((r) => String(r[9]).startsWith('TEST ORDER (not a real job) · ONLINE ORDER ')), 'the booking reached SCHEDULE 2026, every row marked TEST (mock payment)', (rows || []).map((r) => String(r[9]).slice(0, 60)));
     const rowText = (rows || []).map((r) => r.join(' | ')).join('\n');
     ok(PIECES.every((p, k) => rowText.includes(`Piece ${k + 1} — ${p.description}`)), 'the sheet rows list every piece by number and description', rowText.slice(0, 400));
-    ok(!(bridge.sheet('ONLINE ORDERS') && bridge.sheet('ONLINE ORDERS').cells.some((r) => String(r[9] || '').includes(id))), 'nothing leaked to the live ONLINE ORDERS tab');
-    const raw = bridge.sheet('ONLINE ORDERS RAW LOG');
-    const rawText = raw ? raw.cells.map((r) => r.join('')).join('\n') : '';
-    ok(rawText.includes(id) && PIECES.every((p) => rawText.includes(p.description)), 'the raw log (Drive-side test log) holds the whole order, all six pieces');
-    ok(!/Smoke Sunrise[^\n]{0,200}"qty"/.test(rawText), 'raw log has no quantity field on the pieces');
-    const mainBefore = JSON.stringify(seed.length);
-    ok(bridge.sheet('SCHEDULE 2026').cells.length >= 1430, 'the existing SCHEDULE 2026 tab is untouched (no rows added)');
+    ok(bridge.book._sheets.map((x) => x.name).join('|') === 'SCHEDULE 2026', 'one tab only: no ONLINE ORDERS / TEST ORDERS / RAW LOG tabs', bridge.book._sheets.map((x) => x.name));
+    ok(!/"qty"/.test(rowText), 'sheet rows have no quantity field on the pieces');
 
     hdr('8. internal email: pending request and old quantity entry');
     const rush = await post('/api/orders', base(D, [paint('Rush A', 3000), paint('Rush B', 4000)], { rush: true }));

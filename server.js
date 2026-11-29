@@ -473,7 +473,9 @@ function dedicatedView(puAddr, deAddr) {
   const P = DEDICATED.pickerInfo(puAddr), Q = DEDICATED.pickerInfo(deAddr);
   return { dedicatedBlocked: { pickup: P.blocked, delivery: Q.blocked }, dedicatedWhy: { pickup: P.why, delivery: Q.why }, dedicatedNear: { pickup: P.near, delivery: Q.near } };
 }
-function scheduleErrors(o) {
+// Dates re-checked for an existing order never count that order's own slot hold (see lib/holds.js asOrder).
+function scheduleErrors(o) { return require('./lib/holds').asOrder(o && o.id, () => scheduleErrors0(o)); }
+function scheduleErrors0(o) {
   const errs = [];
   const svc = SERVICES[o.service] || {};
   const d = String((o.schedule && o.schedule.date) || '');
@@ -624,6 +626,16 @@ app.get('/api/orders/:id', (req, res) => {
   res.json({ order: o });
 });
 
+// Paloma's stored order lines: each piece at its partnership price (the dedicated-trip fee, internal, folded into the first piece so
+// the customer still sees one price), protection, then the 10% and courtesy lines; they add up to q.total.
+function palReceiptLines(q) {
+  let ded = Number(q.dedicatedFee) || 0;
+  return (q.lines || []).map(({ label, amount, protection, install }) => {
+    let a = Number(amount) || 0;
+    if (ded && !protection && !install) { a += ded; ded = 0; }
+    return { label, amount: a };
+  });
+}
 function sendConfirmationEmails(id) {
   const o = findOrder(id);
   if (!o || o.emails.find((e) => e.kind === 'confirmation')) return;
@@ -1016,7 +1028,7 @@ app.post('/api/palomas/orders', (req, res) => {
       notes: `CUSTOM DATE REQUEST: ${note}. Nothing is charged until we confirm the date. ` + base.notes,
     };
     const lines = [
-      ...q.lines.map(({ label, amount }) => ({ label, amount })),
+      ...palReceiptLines(q),
       ...(q.volumeOff ? [{ label: `Partnership volume discount: additional ${PAL.RULES.volumePct}% off (delivery orders of $${PAL.RULES.volumeThreshold.toLocaleString('en-US')}+ after partnership pricing)`, amount: -q.volumeOff }] : []),
       ...(q.courtesyOff ? [{ label: "Manager's courtesy", amount: -q.courtesyOff }] : []),
     ];
@@ -1038,7 +1050,7 @@ app.post('/api/palomas/orders', (req, res) => {
     schedule: { date: sc.date, deliveryDate: sc.deliveryDate, deliveryLater: sc.deliveryDate > sc.date, region: sched.regionForDate(new Date(sc.date + 'T12:00:00Z')), timePref: 'none', timeNote: '', deliveryTimePref: 'none', deliveryTimeNote: '' },
   };
   const lines = [
-    ...q.lines.map(({ label, amount }) => ({ label, amount })),
+    ...palReceiptLines(q),
     ...(q.volumeOff ? [{ label: `Partnership volume discount: additional ${PAL.RULES.volumePct}% off (delivery orders of $${PAL.RULES.volumeThreshold.toLocaleString('en-US')}+ after partnership pricing)`, amount: -q.volumeOff }] : []),
     ...(q.courtesyOff ? [{ label: "Manager's courtesy", amount: -q.courtesyOff }] : []),
   ];
@@ -1052,20 +1064,11 @@ app.post('/api/palomas/orders', (req, res) => {
     order.statusNote = 'Awaiting payment — not scheduled until paid';
     order.paymentLink = { sentAt: new Date().toISOString(), lastEmailAt: new Date().toISOString(), reminders: 0 };
   }
-  // Date Guard review rules (remote-area pencil-in, NEED HELPER such as any sofa, Monday OC): a pending request, never auto-confirmed.
+  // Date Guard rules (remote area, NEED HELPER, Monday OC, oversized, no street number): booking, not a request (Chad, Nov 23 2026,
+  // same as the general flow since 1212877). The order books and pays now at the shown price; the review is kept on the order so
+  // the schedule row is flagged (REMOTE AREA / NEED HELPER ...) and finalize() sends the team a CHECK PAID BOOKING alert.
   const rvp = RULES.review(order);
-  if (rvp.needed) {
-    order.status = 'pending_approval'; order.review = rvp; delete order.paymentLink; delete order.statusNote;
-    order.quote = { ...order.quote, reviewOnly: true, reviewKinds: rvp.kinds, reviewReasons: rvp.reasons.map((r) => r.text), quoteNote: RULES.customerNote(rvp) };
-    const heldR = holdSlots(order, true);
-    if (!heldR.ok) return res.status(409).json({ error: 'That date just filled up. Please go back and pick another date.', full: heldR.full });
-    const allR = load(); allR.unshift(order); save(allR);
-    reviewAlert(order);
-    sheetSync.enqueue(order.id, 'quote_request');
-    const sentR = email.send('quote_received', order);
-    update(order.id, (x) => x.emails.push(sentR));
-    return res.json({ id: order.id, status: order.status, quote: { total: q.total, dueNow: 0, review: true }, order: findOrder(order.id) });
-  }
+  if (rvp.kinds.length) order.review = rvp;
   { const held = holdSlots(order, b.payMode === 'link'); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please go back and pick another date.', full: held.full }); }
   const all = load(); all.unshift(order); save(all);
   if (b.payMode === 'link') {

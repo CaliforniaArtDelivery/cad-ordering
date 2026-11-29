@@ -211,7 +211,8 @@ const config = require('../config');
 check(config.pricing.valuation.optional === false && config.pricing.valuation.rate === 0.015 && config.pricing.valuation.maxValue === 50000, 'protection config must be required, 1.5%, up to $50,000', config.pricing.valuation);
 const sc = (value, extra = {}) => q('pickup_delivery', [{ qty: 1, type: 'sculpture', weight: 120, value, description: 's', ...extra }]);
 const at50 = sc(50000), over50 = sc(50001);
-const DVP = /^Declared value protection( — Piece \d+[^:]*)?: 1\.5% of \$/;
+// Customer label is the name only, no rate or formula (approved Nov 26, eefa87f: "Declared value protection plus the dollar amount only").
+const DVP = /^Declared value protection( — Piece \d+ \([^)]*\))?$/;
 const pl = line(at50, DVP);
 check(pl && pl.label === 'Declared value protection' && pl.amount === 750, '$50,000 piece: required protection line, $750', at50.lines);
 check(at50.protection && at50.protection.amount === 750 && at50.protection.eligibleValue === 50000, '$50,000 piece: quote.protection should carry $750 on $50,000 eligible', at50.protection);
@@ -359,7 +360,9 @@ for (const r of [at50, over50, mixedDv, instP, s750, p72, shipP]) for (const t o
 for (const f of ['public/app.js', 'public/index.html', 'public/admin.html', 'lib/email.js', 'lib/pricing.js', 'lib/shiptext.js', 'config.js', 'server.js']) check(!/\btax(es)?\b/i.test(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')), `${f} must not mention tax`);
 const TERMS = 'Declared value protection applies to pieces valued up to $50,000.';
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'public/app.js'), 'utf8');
-check(appJs.includes('data-protection-terms') && appJs.includes(TERMS), 'checkout small print must include the exact protection terms sentence');
+// Chad, Nov 23 2026 (1212877 + d280674): the checkout terms sentence became one short note under the price, not repeated elsewhere.
+check(!appJs.includes('data-protection-terms') && appJs.includes("'Covers each piece valued up to $50,000.'"), 'checkout carries one short note about the $50,000 limit (Covers each piece valued up to $50,000.)');
+void TERMS;
 for (const f of ['public/app.js', 'public/index.html', 'lib/email.js']) {
   const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   check(!/protection not offered|isn’t eligible for declared value protection|isn't eligible for declared value protection/i.test(src), `${f} must not tell the customer protection is not offered`);
@@ -368,7 +371,7 @@ for (const f of ['public/app.js', 'public/index.html', 'lib/email.js']) {
 // CAD are fine art handlers, not movers (Chad, Nov 18 2026): the items-step heading follows the service and customer copy never says "moving".
 check(!/What are we moving|Anything else to move/i.test(appJs), 'customer copy must not say "What are we moving?" / "Anything else to move?"');
 for (const [k, h] of [['pickup_delivery', 'delivering'], ['delivery_install', 'delivering and installing'], ['install_only', 'installing'], ['crating_shipping', 'shipping']]) check(new RegExp(`${k}: '${h}'`).test(appJs), `items-step heading for ${k} is "What are we ${h}?"`);
-check(/Within California/.test(appJs) && /Domestic & International/.test(appJs) && /anything going outside California/.test(appJs), 'service cards carry the Within California / Domestic & International subtitles and the clear Shipping description');
+check(/Within California/.test(appJs) && /Domestic & International/.test(appJs) && /crating_shipping: 'Outside California, anywhere in the US or overseas\.'/.test(appJs), 'service cards carry the Within California / Domestic & International subtitles and the short Shipping description (fd0820e, shorter service copy)');
 
 console.log(JSON.stringify({ errors }, null, 2));
 if (errors.length) {

@@ -102,15 +102,17 @@ const body = (date, over = {}) => ({
   await refused('mojibake city (â€™)', { dropoff: stop('1 Main St', 'Oâ€™Fallon', '94110') }, /city/);
 
   hdr('E3. /api/orders: missing, undersized and malformed sizes fail on the server (browser bypassed)');
-  await refused('blank sizes', { items: [art(5000, { w: '', h: '', d: '' })] }, /size/);
-  await refused('sizes missing entirely', { items: [(() => { const x = art(5000); delete x.w; delete x.h; delete x.d; return x; })()] }, /size/);
-  await refused('1 x 1 x 1', { items: [art(5000, { w: 1, h: 1, d: 1 })] }, /size/);
-  await refused('width 3.9', { items: [art(5000, { w: 3.9 })] }, /size/);
-  await refused('depth 0.5', { items: [art(5000, { d: 0.5 })] }, /size/);
+  // Inches-only size (240215f, Nov 26 2026): the server names the missing piece field as "all three dimensions (width, height and
+  // depth)" (the old text said "size-class"), so the problem is named by /dimension|size/. Below-minimum sizes (1 x 1 x 1, 3.9, 0.5)
+  // are a soft size check since Dot's CHANGES REQUIRED (086f70d): they become a team size-check request (section E4b), not a refusal.
+  const SIZE = /dimension|size/;
+  await refused('blank sizes', { items: [art(5000, { w: '', h: '', d: '' })] }, SIZE);
+  await refused('sizes missing entirely', { items: [(() => { const x = art(5000); delete x.w; delete x.h; delete x.d; return x; })()] }, SIZE);
   for (const [name, v] of [['hex "0x10"', '0x10'], ['exponent "1e3"', '1e3'], ['comma "4,5"', '4,5'], ['"NaN"', 'NaN'], ['"Infinity"', 'Infinity'], ['negative "-24"', '-24'], ['plus sign "+24"', '+24'], ['text "24 in"', '24 in'], ['array [24]', [24]], ['object {}', {}], ['boolean true', true], ['1e21 (number)', 1e21], ['huge digits', '9'.repeat(400)]]) {
-    await refused(`bad size string ${name}`, { items: [art(5000, { w: v })] }, /size/);
+    await refused(`bad size string ${name}`, { items: [art(5000, { w: v })] }, SIZE);
   }
-  await refused('bad size on a furniture piece (blank is fine, junk is not)', { items: [{ type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', description: 'Sofa', value: 3000, weight: 100, w: '0x10' }] }, /plain-number size|size/);
+  // Furniture asks W x H x D too since inches-only sizes (240215f), so junk is refused like any piece.
+  await refused('bad size on a furniture piece', { items: [{ type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', description: 'Sofa', value: 3000, weight: 100, w: '0x10' }] }, SIZE);
 
   hdr('E4. positive controls: counters really are wired, and valid input succeeds');
   let okOrder;
@@ -125,6 +127,17 @@ const body = (date, over = {}) => ({
     ok(pay.status === 200 && calls.stripeSession === 1, 'paying a valid order reaches the Stripe stub (the counter works)', { pay: pay.status, calls });
     const rush = await post('/api/orders', body(D, { rush: true, contact: { name: 'Rush Client', email: 'rush@example.com', phone: '310-555-0102', clientType: 'Collector' } }));
     ok(rush.status === 200 && rush.j.status === 'pending_approval' && calls.sheetEnqueue >= 1 && calls.email >= 1, 'a rush request enqueues a sheet row and sends email (those counters work too)', { st: rush.status, calls });
+  }
+
+  hdr('E4b. below-minimum sizes are a soft size check (086f70d): a team size-check request, nothing charged, never payable as-is');
+  for (const [name, dims] of [['1 x 1 x 1', { w: 1, h: 1, d: 1 }], ['width 3.9', { w: 3.9 }], ['depth 0.5', { d: 0.5 }]]) {
+    const st0 = calls.stripeSession;
+    const r = await post('/api/orders', body(D, { items: [art(5000, dims)], contact: { name: 'Size Client ' + name, email: 'size@example.com', phone: '310-555-0108', clientType: 'Collector' } }));
+    const rv = ((r.j || {}).order || {}).review || {};
+    ok(r.status === 200 && r.j.status === 'pending_approval' && (rv.kinds || []).includes('size_check'), `${name}: saved as a size-check request for the team (not booked)`, r.j && { st: r.j.status, kinds: rv.kinds, err: r.j.error });
+    ok((rv.reasons || []).some((x) => x.kind === 'size_check' && /size|inch|width|height|depth/i.test(x.text)), `${name}: the review reason names the size`, rv.reasons);
+    const p = await post(`/api/orders/${r.j.id}/pay`, { method: 'card' });
+    ok(p.status === 400 && calls.stripeSession === st0, `${name}: it cannot be paid until the team confirms (no Stripe call)`, { pay: p.status, calls });
   }
 
   hdr('E5. non-US shipping is relaxed; a US pickup in the same request stays strict');
@@ -147,18 +160,21 @@ const body = (date, over = {}) => ({
     ok(badDimShip.status === 400, 'shipping with an exponent size is refused too', badDimShip);
   }
 
-  hdr('E6. oversized piece and "no street number" become manual-review requests (never refused, never payable)');
+  // Booking, not a request (Chad, Nov 23 2026, 1212877): oversized and no-street-number jobs book and pay now at the shown price;
+  // the review is kept on the order (row flagged, CHECK PAID BOOKING alert to the team on payment). Never refused.
+  hdr('E6. oversized piece and "no street number" book and pay now, flagged for the team (never refused)');
   {
     const big = await post('/api/orders', body(D, { items: [art(5000, { w: 130, h: 40, d: 3 })], contact: { name: 'Big Client', email: 'big@example.com', phone: '310-555-0104', clientType: 'Collector' } }));
-    ok(big.status === 200 && big.j.status === 'pending_approval', 'a 130 in piece is accepted as a pending request (limit 120 in)', big);
+    ok(big.status === 200 && big.j.status === 'awaiting_payment', 'a 130 in piece is accepted and books at once (limit 120 in)', big.j && { st: big.j.status, err: big.j.error });
     const rv = (big.j.order || {}).review || {};
     ok((rv.kinds || []).includes('oversized') && (rv.reasons || []).some((r) => /^Oversized piece: CAD will confirm handling/.test(r.text)), 'review reason reads "Oversized piece: CAD will confirm handling"', rv);
+    const stBig = calls.stripeSession;
     const payBig = await post(`/api/orders/${big.j.id}/pay`, { method: 'card' });
-    ok(payBig.status === 400, 'an oversized request cannot be paid until CAD approves', payBig);
+    ok(payBig.status === 200 && calls.stripeSession === stBig + 1, 'an oversized booking pays now (reaches the Stripe stub), flagged for the team', { pay: payBig.status, calls });
     const edge = await post('/api/orders', body(D, { items: [art(5000, { w: 120, h: 40, d: 3 })], contact: { name: 'Edge Client', email: 'edge@example.com', phone: '310-555-0105', clientType: 'Collector' } }));
     ok(edge.status === 200 && edge.j.status === 'awaiting_payment' && !((edge.j.order || {}).review || {}).kinds, 'exactly 120 in is NOT reviewed (over the limit only)', edge.j && edge.j.status);
     const noNum = await post('/api/orders', body(D, { pickup: stop('Star Route', 'San Francisco', '94103', { noStreetNumber: true }), contact: { name: 'Rural Client', email: 'rural@example.com', phone: '310-555-0106', clientType: 'Collector' } }));
-    ok(noNum.status === 200 && noNum.j.status === 'pending_approval' && (((noNum.j.order || {}).review || {}).kinds || []).includes('no_street_number'), '"Star Route" + the no-number checkbox -> pending manual review', noNum);
+    ok(noNum.status === 200 && noNum.j.status === 'awaiting_payment' && (((noNum.j.order || {}).review || {}).kinds || []).includes('no_street_number'), '"Star Route" + the no-number checkbox -> books, flagged no street number for the team', noNum.j && { st: noNum.j.status, kinds: ((noNum.j.order || {}).review || {}).kinds });
     ok(/No street number|NO STREET NUMBER|no street number/i.test(JSON.stringify((noNum.j.order || {}).review || {})) && ((noNum.j.order || {}).pickup || {}).street === 'Star Route', 'the stored street is exactly what the customer typed (no invented number)', ((noNum.j.order || {}).pickup || {}).street);
     const noNumNoBox = await post('/api/orders', body(D, { pickup: stop('Star Route', 'San Francisco', '94103') }));
     ok(noNumNoBox.status === 400, 'the same address without the checkbox is refused', noNumNoBox);
@@ -168,20 +184,22 @@ const body = (date, over = {}) => ({
     ok(avNo.status === 200 && avNo.j.days.length > 0, 'availability still works for a ticked no-number address, with a real ZIP', avNo.status);
   }
 
-  hdr('E7. protection opt-out, member flag and discount codes through the real handlers');
+  // Declared value protection is always included on eligible pieces (Chad, Nov 23 2026, 1212877): there is no opt-out, so even an
+  // explicit protectionDeclined = true sent straight to the API is ignored and nothing is recorded.
+  hdr('E7. protection always included (no opt-out), member flag and discount codes through the real handlers');
   {
     const mk = (over) => body(D, { contact: { name: 'Opt Client ' + Math.random().toString(36).slice(2, 6), email: 'opt@example.com', phone: '310-555-0107', clientType: 'Collector' }, items: [art(12344)], ...over });
     const dflt = await post('/api/quote', mk({}));
     ok(Math.abs(dflt.j.total - 385) < 0.006 && dflt.j.protection && dflt.j.protectionOption.declined === false, 'default: protection is included ($385)', dflt.j.total);
     for (const [n, v] of [['string "true"', 'true'], ['1', 1], ['"yes"', 'yes'], ['false', false], ['null', null]]) {
       const r = await post('/api/quote', mk({ protectionDeclined: v }));
-      ok(r.j.protection && Math.abs(r.j.total - 385) < 0.006, `protectionDeclined = ${n} is ignored (only explicit true declines)`, r.j.total);
+      ok(r.j.protection && Math.abs(r.j.total - 385) < 0.006, `protectionDeclined = ${n} is ignored`, r.j.total);
     }
     const dec = await post('/api/quote', mk({ protectionDeclined: true }));
-    ok(!dec.j.protection && Math.abs(dec.j.total - 200) < 0.006 && dec.j.protectionOption.declined === true && dec.j.protectionOption.amount === 185, 'protectionDeclined = true: line drops ($200), add-back amount stays known ($185)', dec.j);
+    ok(dec.j.protection && Math.abs(dec.j.total - 385) < 0.006 && !(dec.j.protectionOption && dec.j.protectionOption.declined) && dec.j.lines.some((l) => /^Declared value protection/.test(l.label) && l.amount === 185), 'protectionDeclined = true is ignored too: protection stays ($185, total $385)', dec.j && { total: dec.j.total, opt: dec.j.protectionOption });
     const o1 = await post('/api/orders', mk({ protectionDeclined: true }));
     const stored = o1.j && o1.j.order;
-    ok(o1.status === 200 && stored.protectionDeclined === true && !!stored.protectionDeclinedAt && stored.declaredValueProtection === false && !stored.quote.protection, 'the order record stores the opt-out, timestamp included', stored && { d: stored.protectionDeclined, at: stored.protectionDeclinedAt });
+    ok(o1.status === 200 && !stored.protectionDeclined && !stored.protectionDeclinedAt && stored.declaredValueProtection === true && !!stored.quote.protection, 'an order sent with protectionDeclined = true keeps protection and records no opt-out', stored && { d: stored.protectionDeclined, at: stored.protectionDeclinedAt, dvp: stored.declaredValueProtection });
     const o2 = await post('/api/orders', mk({ protectionDeclined: true, items: [art(60000)] }));
     ok(o2.status === 200 && !o2.j.order.protectionDeclined, 'no opt-out is recorded when there was no protection to decline (piece over $50,000)', o2.j.order && o2.j.order.protectionDeclined);
     const o3 = await post('/api/orders', mk({}));

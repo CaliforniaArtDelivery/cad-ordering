@@ -8,6 +8,9 @@ const zones = require('../public/zones');
 const VALID = require('../public/validate');
 const ACCESS = require('../public/access');
 const sched = require('../lib/scheduling');
+// Only dates the sheet routes are offered (Chad t2094u): load the team's live route days (Nov 25 2026 snapshot of SCHEDULE 2026)
+// so the pairing rules are checked against real route days, as on the live site.
+require('../lib/sheet-days')._setForTests(JSON.parse(JSON.stringify(require('./fixtures/sheet-days-live-2026-11-25.json').days)));
 const { quote, paymentPlan, hardwareFee, movingPortion } = require('../lib/pricing');
 const PAL = require('../lib/palomas');
 const schedule = require('../lib/schedule');
