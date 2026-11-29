@@ -26,11 +26,14 @@ const big = [it('Sofa', 'large', 4), it('Dining Table', 'large', 2)]; // well ov
     const a = PAL.partnerQuote(body(items)), b = PAL.partnerQuote(body(items, { courtesy: true }));
     rows.push([label, a, b]);
     ok(!a.special && r2(a.partner) <= r2(a.standard), `${label}: partnership price (${a.partner}) is at or below the standard price (${a.standard})`);
-    ok(a.volumeEligible === (a.partner >= 1000) && a.volumeOff === (a.partner >= 1000 ? R5(a.partner * 0.10) : 0), `${label}: extra 10% only when the partnership price is $1,000 or more (partner $${a.partner}, 10% off = $${a.volumeOff})`);
+    // The 10% / 15% are on a $5 step. Identical-piece rounding can move the displayed 10% or courtesy by one $5 step so the
+    // lines still add up to the total (Chad, Nov 28 2026); the threshold itself is unchanged.
+    const near5 = (got, raw) => got % 5 === 0 && Math.abs(got - R5(raw)) <= 5;
+    ok(a.volumeEligible === (a.partner >= 1000) && (a.partner < 1000 ? a.volumeOff === 0 : near5(a.volumeOff, a.partner * 0.10)), `${label}: extra 10% only when the partnership price is $1,000 or more (partner $${a.partner}, 10% off = $${a.volumeOff})`);
     ok(a.courtesyOff === 0 && a.total === r2(a.partner - a.volumeOff), `${label}: no staff code means no courtesy; total $${a.total}`);
-    ok(b.courtesyOff === R5((b.partner - b.volumeOff) * 0.15), `${label}: courtesy is 15% of what is left after the 10% ($${b.afterVolume} x 15% = $${b.courtesyOff})`);
+    ok(near5(b.courtesyOff, (b.partner - b.volumeOff) * 0.15), `${label}: courtesy is 15% of what is left after the 10%, on the $5 step ($${b.afterVolume} x 15% → $${b.courtesyOff})`);
     ok(b.total === r2(b.afterVolume - b.courtesyOff), `${label}: total with courtesy = $${b.total}`);
-    ok(b.standard === a.standard && b.partner === a.partner && b.volumeOff === a.volumeOff, `${label}: the courtesy does not change the partnership price or the 10% (it is applied last, and never counts toward the $1,000)`);
+    ok(b.standard === a.standard && b.partner === a.partner && b.volumeEligible === a.volumeEligible, `${label}: the courtesy does not change the partnership price or whether the 10% applies (it is applied last, and never counts toward the $1,000)`);
   }
   // the courtesy never pushes a job over or under the $1,000 line: the threshold looks at the partnership price only
   const edge = PAL.applyExtras(1000, true), edge2 = PAL.applyExtras(999.99, true);

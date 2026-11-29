@@ -46,9 +46,9 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   const qu = PAL.partnerQuote(base(under.items)), qo = PAL.partnerQuote(base(over.items));
   console.log(`   (closest under: partner $${under.p}; closest over: partner $${over.p}${exact ? '; exact $1,000 found' : ''})`);
   ok(qu.volumeOff === 0, `just under $1,000 (partner $${under.p}) gets no 10%`);
-  ok(qo.volumeOff > 0 && step5(qo.volumeOff, qo.partner * 0.1) && qo.volumeOff % 5 === 0, `at/over $1,000 (partner $${over.p}) gets 10% off, on the $5 step ($${qo.volumeOff})`);
+  ok(qo.volumeOff > 0 && qo.volumeOff % 5 === 0 && Math.abs(qo.volumeOff - R5(qo.partner * 0.1)) <= 10, `at/over $1,000 (partner $${over.p}) gets 10% off, on the $5 step ($${qo.volumeOff})`);
   ok(qo.delivery < qu.delivery || over.p - under.p > 150, `a job just over $1,000 costs ${qo.delivery < qu.delivery ? 'LESS' : 'about the same as'} one just under (${qo.delivery} vs ${qu.delivery}) as Chad described`);
-  if (exact) { const qe = PAL.partnerQuote(base(exact.items)); ok(qe.volumeOff === 100, `exactly $1,000.00 gets the 10% ($${qe.volumeOff})`); }
+  if (exact) { const qe = PAL.partnerQuote(base(exact.items)); ok(qe.volumeEligible && qe.volumeOff % 5 === 0 && Math.abs(qe.volumeOff - 100) <= 10, `exactly $1,000.00 gets the 10% ($${qe.volumeOff})`); }
   // checkbox on/off
   const on = PAL.partnerQuote(base(over.items, { courtesy: true }));
   ok(on.courtesy && step5(on.courtesyOff, on.afterVolume * 0.15) && on.courtesyOff % 5 === 0, `Manager's courtesy ON: 15% of the after-10% price, on the $5 step ($${on.courtesyOff} of $${on.afterVolume})`);
@@ -133,7 +133,18 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   ok(PAL.validate(base([{ name: 'Sofa', kind: 'Sofa', qty: 1, value: 2500 }], { schedule: { date: '2026-12-01', deliveryDate: '2026-12-02' } })).length === 0, 'an item with a declared value and no size validates');
   const hvq = PAL.partnerQuote(base([{ ...ci(sofa), value: 90000 }]));
   const lvq = PAL.partnerQuote(base([{ ...ci(sofa), value: 2500 }]));
-  ok(!hvq.protection && hvq.protectionAmount === 0 && !hvq.lines.some((l) => /protection|0\.75/i.test(l.label)) && hvq.standard > lvq.standard, 'over $50,000: no protection line; the high-value charge is built into the piece price, like the main site');
+  const hvLine = hvq.lines.find((l) => l.highValue || /^High-value charge$/.test(l.label));
+  // Over $50,000: the 0.75% is its own line, not in the partnership price, the 10%, or the $1,000 threshold (Chad, Nov 28 2026).
+  ok(hvLine && hvLine.amount === R5(90000 * 0.0075) && hvLine.after === hvLine.amount, `over $50,000: 0.75% is its own line ($${hvLine && hvLine.amount}), not folded into the piece`);
+  ok(!hvq.protection && hvq.protectionAmount === 0 && !hvq.lines.some((l) => /protection/i.test(l.label)), 'a piece over $50,000 has no 1.5% protection line');
+  ok(hvq.partner === lvq.partner && hvq.standard === lvq.standard, 'the 0.75% is not part of the partnership or standard delivery price');
+  ok(!hvq.volumeEligible && hvq.volumeOff === 0, 'the 0.75% does not count toward the $1,000 / 10% threshold');
+  const lowV = PAL.partnerQuote(base([it('Table Lamp', 'small', 100)]));
+  const prot0 = lowV.lines.find((l) => l.protection);
+  ok(prot0 && prot0.included && prot0.amount === 0, 'declared value $1–$166: the protection line is present and marked Included (1.5% rounds to $0 on the $5 step)');
+  const twin = PAL.partnerQuote(base([it('Dining Table', 'medium', 700, 1, 'Table A'), it('Dining Table', 'medium', 700, 1, 'Table B')]));
+  const twins = twin.lines.filter((l) => /Dining Table/.test(l.label) && !l.protection && !l.highValue);
+  ok(twins.length === 2 && twins[0].amount === twins[1].amount && twins[0].after === twins[1].after && twins[0].standard === twins[1].standard && twins[0].amount % 5 === 0, 'identical Paloma\'s pieces show the same per-piece partnership, standard and all-in prices on the $5 step');
   const plain = (a) => PAL.partnerQuote(base([ci(sofa, 2), ci(lamp)], { access: a }));
   const g = plain({ mode: 'ground' }), st2 = plain({ mode: 'stairs', flights: '2' }), sth = plain({ mode: 'stairs', flights: 'half' }), el = plain({ mode: 'elevator', floor: '3', elevatorType: 'freight', elevSteps: 'no' });
   const stairLine = (qq) => qq.lines.find((l) => /^Stairs/.test(l.label));

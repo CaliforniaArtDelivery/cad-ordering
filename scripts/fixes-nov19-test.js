@@ -294,9 +294,11 @@ hdr('3g. Discount codes: percent and delivery credit');
   ok(near(rc.quoteRange.low, 485.16 - 200) && near(rc.quoteRange.high, 585.16 - 200), 'rush + $500 credit: capped at the regular $200 transport, so $285.16 to $385.16', rc.quoteRange);
   const rn = quote(order([art(12344)], { rush: true, discountCode: 'NOPE' }));
   ok(near(rn.quoteRange.low, 485.16) && near(rn.quoteRange.high, 585.16), 'rush + a bad code: range unchanged');
-  // Dedicated trips are one exact, payable price since 1a156ed (Nov 25): a code comes off that price (no range any more).
-  { const dj = quote(order([art(12344)], { dedicated: true, discountCode: 'JT' })), dn = quote(order([art(12344)], { dedicated: true }));
-    ok(dj.paymentPlan !== 'quote' && !dj.quoteRange && dj.discount && dj.discount.applied && dj.discount.amount > 0 && near(dj.total, dn.total - dj.discount.amount), 'dedicated trip with a code: one exact payable price, the code taken off it', { total: dj.total, noCode: dn.total, off: dj.discount && dj.discount.amount }); }
+  // Dedicated trips are one exact, payable price since 1a156ed (Nov 25). Intended (Chad, Nov 28 2026): JT takes 25% off the
+  // regular price only (protection included), not the dedicated-trip fee; the fee is added after the code is computed.
+  { const dj = quote(order([art(12344)], { dedicated: true, discountCode: 'JT' })), dn = quote(order([art(12344)], { dedicated: true })), regularJt = quote(order([art(12344)], { discountCode: 'JT' })), regular = quote(order([art(12344)]));
+    const fee = Math.round((dn.total - regular.total) * 100) / 100;
+    ok(dj.paymentPlan !== 'quote' && !dj.quoteRange && dj.discount && dj.discount.applied && near(dj.discount.amount, regularJt.discount.amount) && near(dj.total, regularJt.total + fee), 'JT on a dedicated trip: 25% off the regular price only, not the dedicated fee', { total: dj.total, noCode: dn.total, off: dj.discount && dj.discount.amount, regularOff: regularJt.discount && regularJt.discount.amount, fee }); }
   // big order: deposit plan follows the discounted total
   const big = Array.from({ length: 40 }, (_, i) => art(40000, { description: 'p' + i }));
   const b0 = quote(order(big)), b1 = quote(order(big, { discountCode: 'JT' }));

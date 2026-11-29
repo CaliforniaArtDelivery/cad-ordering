@@ -130,6 +130,12 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   const COLS = require('../lib/schedule').COLUMNS, blankRow = () => COLS.map(() => '');
   const dup = await call({ action: 'order', orderId: o1.id, event: 'confirmed', columns: COLS, rows: [blankRow(), blankRow()], raw: '{}' });
   ok(dup.ok && dup.duplicate === true, 'same confirmed event re-posted directly: answered as duplicate, nothing written' + (dup.duplicate ? '' : ' ' + JSON.stringify(dup).slice(0, 300)));
+  // Intended (Chad, Nov 28 2026): a malformed re-post is rejected, not silently treated as a duplicate. Code.gs validates
+  // column count and "confirmed must have rows" before the duplicate short-circuit, so a bad retry cannot hide a real problem.
+  const badDup = await call({ action: 'order', orderId: o1.id, event: 'confirmed', columns: COLS, rows: [blankRow().slice(0, 3)], raw: '{}' });
+  ok(badDup.ok === false && /cells|expected/.test(String(badDup.error || badDup.message || '')), 'malformed re-post (wrong column count) is rejected even for an order already on the sheet', badDup);
+  const emptyDup = await call({ action: 'order', orderId: o1.id, event: 'confirmed', columns: COLS, rows: [], raw: '{}' });
+  ok(emptyDup.ok === false && /without rows/.test(String(emptyDup.error || emptyDup.message || '')), 'malformed re-post (confirmed event, no rows) is rejected', emptyDup);
   const q = await call({ action: 'order', orderId: 'CAD-QR1', event: 'quote_request', status: 'pending_approval', raw: JSON.stringify({ id: 'CAD-QR1' }), summary: { client: 'Q' } });
   ok(q.ok && q.logged, 'quote_request is logged in the raw log only (no schedule rows)');
   ok(orderRows(bridge, 'CAD-QR1').length === 0, 'quote request writes no schedule row');
