@@ -358,11 +358,9 @@ check(!line(sc(300001), /High-value/) && near(line(sc(300001), /Sculpture/).amou
 const fs = require('fs'), path = require('path');
 for (const r of [at50, over50, mixedDv, instP, s750, p72, shipP]) for (const t of [...r.lines.map((l) => l.label), ...(r.notes || []), r.paymentSummary || '', r.quoteNote || '']) check(!/\btax/i.test(t), 'no tax wording in quotes: ' + t);
 for (const f of ['public/app.js', 'public/index.html', 'public/admin.html', 'lib/email.js', 'lib/pricing.js', 'lib/shiptext.js', 'config.js', 'server.js']) check(!/\btax(es)?\b/i.test(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')), `${f} must not mention tax`);
-const TERMS = 'Declared value protection applies to pieces valued up to $50,000.';
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'public/app.js'), 'utf8');
-// Chad, Nov 23 2026 (1212877 + d280674): the checkout terms sentence became one short note under the price, not repeated elsewhere.
-check(!appJs.includes('data-protection-terms') && appJs.includes("'Covers each piece valued up to $50,000.'"), 'checkout carries one short note about the $50,000 limit (Covers each piece valued up to $50,000.)');
-void TERMS;
+// Chad, Nov 29 2026 (t2145u): do not mention a coverage limit or confirmation on checkout (or anywhere customer-facing).
+check(!appJs.includes('data-protection-terms') && !/valued up to \$50,000|Covers each piece valued up to|coverage confirmation|insurance limit/i.test(appJs), 'checkout does not mention a $50,000 coverage limit or confirmation');
 for (const f of ['public/app.js', 'public/index.html', 'lib/email.js']) {
   const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   check(!/protection not offered|isn’t eligible for declared value protection|isn't eligible for declared value protection/i.test(src), `${f} must not tell the customer protection is not offered`);

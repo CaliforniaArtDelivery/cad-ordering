@@ -378,10 +378,9 @@ exports.uiTests = async (H) => {
     ok((await page.locator('[data-review-piece] [data-goto]').count()) === 3, 'each piece row has an Edit link');
     // Protection is shown by name and dollar amount only, no rate (eefa87f), at the nearest $5 (Chad, Nov 25 2026).
     ok(/Declared value protection — Piece 1 \(Under\)\s*\$750/.test(txt) && /Declared value protection — Piece 2 \(Exactly\)\s*\$750/.test(txt) && !/Piece 3 \(Over\)[^$]*protection|protection — Piece 3/i.test(txt) && !/1\.5%/.test(txt), 'price lines: protection for Piece 1 and Piece 2, none for Piece 3');
-    // Chad, Nov 23 2026 (1212877 + d280674): the old terms sentence became one short note under the price, never repeated.
-    // Piece 2 is declared at exactly $50,000, so its own value shows in its row (" · $50,000 · "); apart from that, the limit is named once.
+    // Chad, Nov 29 2026 (t2145u): a piece's declared value may still read $50,000; never name a coverage limit or confirmation.
     const txtNoValues = txt.replace(/ · \$50,000 · /g, ' · ');
-    ok((txt.match(/Covers each piece valued up to \$50,000\./g) || []).length === 1 && (txtNoValues.match(/\$50,000/g) || []).length === 1, 'one neutral checkout-terms sentence about the $50,000 limit', [(txt.match(/Covers each piece valued up to \$50,000\./g) || []).length, (txt.match(/[^.]{0,80}\$50,000[^.]{0,40}/g) || [])]);
+    ok(!/valued up to \$50,000|Covers each piece valued up to|coverage confirmation|insurance limit/i.test(txt) && !/\$50,000/.test(txtNoValues), 'review does not mention a $50,000 coverage limit or confirmation', (txt.match(/[^.]{0,80}\$50,000[^.]{0,40}/g) || []));
     ok(!/over \$50,000|high-value|no protection|not protected|call us/i.test(txt), 'no over-$50,000 note, no "no protection" wording, no "call us"');
     await shot('11-review-top');
     await shot('12-review-full', true);

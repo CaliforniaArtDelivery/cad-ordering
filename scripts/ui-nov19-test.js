@@ -143,7 +143,7 @@ const hdr = (t) => console.log('\n[' + t + ']');
     ok(/Declared value protection\s*\$185\b/.test(pt) && /\$385\b/.test(pt) && !/1\.5%/.test(pt), 'quote shows protection included: $200 + $185 = $385, no rate shown', pt);
     ok(!/Remove protection|Add protection back|declin/i.test(pt) && !(await page.$('[data-protection-remove]')) && !(await page.$('[data-protection-add]')), 'no "Remove protection" link, no add-back, no decline wording');
     ok(!/Required/.test(pt), 'nothing calls protection "required"');
-    ok(((await page.textContent('[data-panel="review"]')).match(/Covers each piece valued up to \$50,000\./g) || []).length === 1, 'one short note: "Covers each piece valued up to $50,000."');
+    ok(!/valued up to \$50,000|Covers each piece valued up to|coverage confirmation|insurance limit/i.test(await page.textContent('[data-panel="review"]')), 'review does not mention a $50,000 coverage limit or confirmation');
     await shot('10-review-protection-included');
 
     hdr('U4. nothing can drop protection');

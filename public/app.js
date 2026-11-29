@@ -1287,15 +1287,11 @@ const hangPhotosOk = (it) => it.hangHeight !== 'higher' || it.hangWhere !== 'sta
 const VALUE_PROTECTION_LINE = "Declared value protection: 1.5% of this piece's declared value";
 const valueHint = (it) => (shipService() ? 'The value of this one piece. Our shipping partner uses it for coverage.'
   : num(it.value) > 50000 ? 'The value of this one piece.'
-  : num(it.value) > 0 ? VALUE_PROTECTION_LINE
-  : PROTECTION_HINT);
-// Declared value protection (Chad + Dot, Nov 16 2026; made optional Nov 19 2026): 1.5% of each ELIGIBLE piece's declared value
-// (pieces valued $50,000 or less), ALWAYS included, no opt-out (Chad, Nov 23 2026). Never called insurance or full coverage.
-// Over $50,000: no protection line, no note, no special hint (Chad, Nov 16 2026). The value is just for our records.
-const PROTECTION_HINT = 'The value of this one piece. Pieces valued up to $50,000 include declared value protection: 1.5% of their declared value.';
-const protectionNote = (q) => (q && q.protection && q.protection.amount > 0
-  ? 'Covers each piece valued up to $50,000.'
-  : '');
+  : VALUE_PROTECTION_LINE);
+// Declared value protection is always included when it applies, no opt-out (Chad, Nov 23 2026).
+// Never called insurance or full coverage, and never mention a coverage limit or confirmation (Chad, Nov 29 2026, t2145u).
+// Over the high-value threshold: no protection line, no note, no special hint. The 0.75% stays in the price.
+const protectionNote = (q) => '';
 const PROTECTION_DOCK = 'Includes declared value protection';
 const weightRequired = (it) => shipService() || it.type === 'sculpture' || it.type === 'other';
 // Weight (Chad, Nov 25–26 2026): for paintings, photographs and other wall art, only ask when the largest side is over 72 in,
