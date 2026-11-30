@@ -1,6 +1,8 @@
 /**
  * Go-live safeguards (Chad t2162u; round table CAD-GOLIVE-ROUNDTABLE-001, Nov 29 2026). Proves, on the real server code:
  *   1. A QA-marked order (@example.com, 555 phone, "not a real job" / TEST ORDER) can never create a LIVE Stripe Checkout Session.
+ *      With live payments on, such a test order gets the no-charge test checkout instead (main site, Paloma's, dedicated trips,
+ *      pay-later) and goes to the TEST copy with [TEST SITE] alerts; a client-sent qa flag alone is refused (Chad, Nov 30 2026).
  *   2. At final submission and again before checkout, the date / route day / time window is re-checked against the CURRENT schedule;
  *      a date closed after the customer picked it is refused with a prompt to pick again (main flow and Paloma's).
  *   3. Duplicate submissions, repeat taps on Pay and duplicate Stripe webhook events create one order, one Checkout Session,
@@ -42,6 +44,25 @@ ok(!!SC.sessionParams(realO, { baseUrl: 'https://x', currency: 'usd', companyNam
 ok(G.staleDateError(['contact', 'another date (we don’t run routes on that holiday)']) && G.staleDateError(['FULL: that date just filled up']) && !G.staleDateError(['contact', 'pickup contact']), 'date errors are recognized as "pick again"; other missing fields are not');
 ok(G.onlyDateErrors(['FULL: that date just filled up']) && !G.onlyDateErrors(['an available route day for that address', 'a wall piece over 400 lb']), '"pick again" only when the date is the whole problem (a weight limit keeps its own message)');
 delete process.env.TEST_ONLY_MOCK_AS_LIVE;
+// After go-live the team keeps testing (Chad, Nov 30 2026): test markers from the order's own details give the no-charge test checkout.
+for (const k of ['@example.com email', '555 phone', '555 site-contact phone', '"not a real job" note', 'TEST ORDER note', "Paloma's client @example.com"])
+  ok(G.liveTestCheckout({ ...realO, ...variants[k] }, true) && !G.liveTestCheckout({ ...realO, ...variants[k] }, false), `live + ${k} => no-charge test checkout (live only)`);
+ok(!G.liveTestCheckout(realO, true), 'live + real order => real Stripe checkout, never the test checkout');
+ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ...realO, qaMarked: true, payment: { method: 'mock_card', ref: 'mock_x' } }, true), 'a qa flag or an old mock payment alone (no 555 / test email / TEST ORDER) never gets the free test checkout');
+{
+  const S = require('../lib/schedule');
+  const keepLive = process.env.LIVE_PAYMENTS;
+  process.env.LIVE_PAYMENTS = '1';
+  ok(S.isTestOrder({ ...realO, ...variants['555 site-contact phone'] }) && S.isTestOrder({ ...realO, delivery: { phone: '831-555-0100' } }) && S.isTestOrder({ ...realO, payment: { method: 'mock_card', ref: 'mock_test_1' } }), 'live: every test marker (and any mock payment) sends the order to the TEST copy');
+  ok(!S.isTestOrder(realO), 'live: a real order goes to the real SCHEDULE');
+  if (keepLive === undefined) delete process.env.LIVE_PAYMENTS; else process.env.LIVE_PAYMENTS = keepLive;
+  ok(!S.isTestOrder({ ...realO, payment: { method: 'mock_card', ref: 'mock_1' } }), 'not live: a real client on the test checkout stays a real job (unchanged)');
+}
+{
+  const sp = SC.sessionParams(realO, { baseUrl: 'https://x', currency: 'usd', companyName: 'CAD', live: true });
+  ok(JSON.stringify(sp.payment_method_types) === JSON.stringify(['card', 'us_bank_account']), 'main-site live Checkout offers card (Apple Pay / Google Pay come with card) and US bank account (ACH)');
+  ok(sp.line_items.length === 1 && sp.line_items[0].price_data.unit_amount === 42500 && !sp.payment_intent_data?.application_fee_amount, 'one line item for the amount due, no surcharge or extra fee line');
+}
 
 (async () => {
   console.log('\n[2-fail-closed] No fresh schedule => no booking or charge');
@@ -80,7 +101,7 @@ delete process.env.TEST_ONLY_MOCK_AS_LIVE;
   const child = spawn('node', ['-r', './scripts/fixtures/fake-stripe-preload.js', 'server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env,
     PORT, STORAGE_DIR: tmp, BASE_URL: BASE, NODE_ENV: 'test', SKIP_GEOCODE: '1', TEST_MODE: '1',
     LIVE_PAYMENTS: '1', STRIPE_SECRET_KEY: 'sk_live_FAKEFORTESTSONLY0000', STRIPE_WEBHOOK_SECRET: 'whsec_fake', FAKE_STRIPE_LOG: stripeLog,
-    SHEETS_WEBHOOK_URL: bridge.url, SHEETS_WEBHOOK_SECRET: bridge.secret, SHEETS_PUMP_MS: '200', SHEETS_BACKOFF_SCALE: '0.01', HOLD_MS: '600000',
+    ADMIN_KEY: 'golive-admin-key-0123456789abcdef', SHEETS_WEBHOOK_URL: bridge.url, SHEETS_WEBHOOK_SECRET: bridge.secret, SHEETS_PUMP_MS: '200', SHEETS_BACKOFF_SCALE: '0.01', HOLD_MS: '600000',
     SHEET_DAYS_FIXTURE: daysFile, SUBMIT_SCHEDULE_MAX_AGE_MS: '300', TEST_ONLY_MOCK_AS_LIVE: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
   try {
@@ -99,7 +120,9 @@ delete process.env.TEST_ONLY_MOCK_AS_LIVE;
     ok(days.length >= 2, `dates offered from the schedule data (${days.slice(0, 4).join(', ')})`, av);
     const at = (i, extra = {}) => body({ schedule: { date: days[i], deliveryDate: days[i], timePref: 'none', deliveryTimePref: 'none' }, ...extra });
 
-    console.log('\n[1] QA-marked orders never create a LIVE Checkout Session');
+    console.log('\n[1] Test orders never create a LIVE Checkout Session: they get the no-charge test checkout and the TEST copy');
+    const rowsIn = (bk, id) => { let n = 0; for (const sh of bk._sheets) n += sh.cells.filter((r) => r.some((v) => String(v || '').includes(id))).length; return n; };
+    const testIds = [];
     const qaDay = { '@example.com + 555': 0, '"not a real job" note only': 0, 'TEST ORDER note only': 1 };
     const qaCases = {
       '@example.com + 555': { contact: { name: 'QA Tester', email: 'qa-golive@example.com', phone: '415-555-0199', clientType: 'Collector' } },
@@ -111,9 +134,20 @@ delete process.env.TEST_ONLY_MOCK_AS_LIVE;
       ok(c.status === 200 && c.j.order && c.j.order.qa === true, `${k}: order is accepted and flagged qa:true`, [c.status, c.j && (c.j.error || c.j.status)]);
       const before = stripeCalls().length;
       const p = await post(`/api/orders/${c.j.id}/pay`, { method: 'stripe' });
-      ok(p.status === 403 && p.j.qaBlocked && /Nothing was charged/.test(p.j.error), `${k}: Pay is refused (403, "${p.j && p.j.error}")`);
+      ok(p.status === 200 && !p.j.redirect && p.j.order && p.j.order.status === 'confirmed' && /^mock_card$/.test(p.j.order.payment.method) && p.j.order.payment.testOrder === true, `${k}: Pay uses the no-charge test checkout and books the test (${p.status} ${p.j && (p.j.error || (p.j.order && p.j.order.payment && p.j.order.payment.method))})`);
       ok(stripeCalls().length === before, `${k}: no Stripe call at all (no session, no customer)`);
+      testIds.push(c.j.id);
     }
+    {
+      const f = await post('/api/orders', at(1, { qa: true, notes: 'client-sent flag only ' + Date.now() }));
+      const before = stripeCalls().length;
+      const p = await post(`/api/orders/${f.j.id}/pay`, { method: 'stripe' });
+      ok(f.j.order && f.j.order.qa === true && p.status === 403 && p.j.qaBlocked && stripeCalls().length === before, `a client-sent qa flag with no test marker gets no free booking and no live charge (403, ${p.status})`);
+    }
+    ok(await waitFor(() => testIds.every((id) => rowsIn(bridge.book, id) > 0), 15000), 'test orders reach the TEST copy of the schedule');
+    ok(testIds.every((id) => rowsIn(liveBookObj, id) === 0), 'and never the real SCHEDULE');
+    ok(await waitFor(() => testIds.every((id) => bridge.mails.some((m) => m.subject.startsWith('[TEST SITE] TEST ORDER booked with the no-charge test checkout: ' + id))), 8000), 'team alert for each test order keeps the [TEST SITE] prefix');
+    ok(!bridge.mails.some((m) => testIds.some((id) => m.subject.includes(id)) && /NEW ONLINE ORDER/.test(m.subject)), 'no "NEW ONLINE ORDER" (real job) alert for a test order');
 
     console.log('\n[3a] Duplicate submission => one order');
     const dupBody = at(1);
@@ -191,8 +225,25 @@ delete process.env.TEST_ONLY_MOCK_AS_LIVE;
     const pqd = await pav(pq);
     const pqo = await post('/api/palomas/orders', { ...pq, schedule: { date: pqd.pu, deliveryDate: pqd.de } });
     const cb = stripeCalls().length;
-    const pqp = await post(`/api/orders/${pqo.j.id}/pay`, { method: 'card' });
-    ok(pqo.j.order && pqo.j.order.qa === true && pqp.status === 403 && pqp.j.qaBlocked && stripeCalls().length === cb, "Paloma's QA order is refused at Pay with no Stripe call");
+    const pqp = await post(`/api/orders/${pqo.j.id}/pay`, { method: 'card', card: '' });
+    ok(pqo.j.order && pqo.j.order.qa === true && pqp.status === 200 && pqp.j.order && pqp.j.order.status === 'confirmed' && pqp.j.order.payment.testOrder === true && stripeCalls().length === cb, "Paloma's test order gets the no-charge test checkout with no Stripe call", [pqp.status, pqp.j]);
+    ok(await waitFor(() => rowsIn(bridge.book, pqo.j.id) > 0, 15000) && rowsIn(liveBookObj, pqo.j.id) === 0, "Paloma's test order goes to the TEST copy, not the real SCHEDULE");
+    {
+      const pdb = palBase({ email: 'qa-pal-ded@example.com', phone: '(831) 555-0155' }, { dedicatedPickup: true, dedicatedDelivery: true }); const pdd = await pav(pdb);
+      const cd = stripeCalls().length;
+      const pdo = await post('/api/palomas/orders', { ...pdb, schedule: { date: pdd.pu, deliveryDate: pdd.de } });
+      const pdp = pdo.j && pdo.j.id && pdo.j.order && pdo.j.order.status === 'awaiting_payment' ? await post(`/api/orders/${pdo.j.id}/pay`, { method: 'card', card: '' }) : null;
+      ok(pdo.status === 200 && pdo.j.order && pdo.j.order.dedicated && (!pdp || (pdp.status === 200 && pdp.j.order.payment.testOrder === true)) && stripeCalls().length === cd, `Paloma's dedicated-trip test order: no Stripe call (${pdo.j && pdo.j.order && pdo.j.order.status}${pdp ? ', paid via test checkout' : ''})`, [pdo.status, pdo.j && pdo.j.error, pdp && pdp.j]);
+    }
+    {
+      const pl = palBase({ email: 'qa-pal-later@example.com', phone: '(831) 555-0144' }, { payMode: 'now', payLater: { method: 'cash' }, pin: 'Palomas' }); const pld = await pav(pl);
+      const cl = stripeCalls().length;
+      const plo = await post('/api/palomas/orders', { ...pl, schedule: { date: pld.pu, deliveryDate: pld.de } });
+      ok(plo.status === 200 && plo.j.order && plo.j.order.status === 'confirmed' && plo.j.order.payment.status === 'pay_later', "Paloma's pay-later test order is booked (live payments on)", [plo.status, plo.j && (plo.j.error || plo.j.order && plo.j.order.status)]);
+      ok(stripeCalls().length === cl && await waitFor(() => rowsIn(bridge.book, plo.j.id) > 0, 15000) && rowsIn(liveBookObj, plo.j.id) === 0, "Paloma's pay-later test order: no Stripe call, TEST copy only");
+      const plp = await post(`/api/orders/${plo.j.id}/pay`, { method: 'card' });
+      ok(plp.status === 409 && stripeCalls().length === cl, 'a later Pay call on that pay-later test order cannot charge (409)');
+    }
     const pr = await post(`/api/orders/${po1.j.id}/pay`, { method: 'card' });
     const pr2 = await post(`/api/orders/${po1.j.id}/pay`, { method: 'card' });
     ok(pr.status === 200 && /checkout\.stripe\.test/.test(pr.j.redirect || '') && pr2.j.redirect === pr.j.redirect && pr2.j.reused, "Paloma's real order gets one LIVE session, a repeat tap reuses it");
@@ -222,6 +273,32 @@ delete process.env.TEST_ONLY_MOCK_AS_LIVE;
     const n4 = countAll(r4.j.id);
     ok(n4 >= 1 && n4 <= 3, `order rows on the schedule after the retry: ${n4} (one set, not doubled)`);
     ok(!/STRIPE_SECRET_KEY refused/.test(out), 'server accepted the live-mode configuration');
+
+    console.log('\n[1D] Dedicated trips (priced online, or a quote the team approves): test order => test checkout; real order => live Stripe');
+    {
+      const A = { 'x-admin-key': 'golive-admin-key-0123456789abcdef' };
+      const ded = async (extra) => {
+        let c = null;
+        for (const d of ['2026-12-09', '2026-12-10', '2026-12-11', '2026-12-15', '2026-12-17', ...days]) {
+          c = await post('/api/orders', body({ dedicatedPickup: true, dedicatedDelivery: true, schedule: { date: d, deliveryDate: d, timePref: 'none', deliveryTimePref: 'none' }, ...extra }));
+          if (c.status === 200) break;
+        }
+        const ap = c.j && c.j.status === 'pending_approval' ? await post(`/api/admin/orders/${c.j.id}/approve`, { price: 650 }, A) : null;
+        return { c, ap };
+      };
+      const t = await ded({ notes: 'TEST ORDER dedicated ' + Date.now() });
+      ok(t.c.status === 200 && t.c.j.order && t.c.j.order.dedicated && (!t.ap || t.ap.status === 200), `dedicated test order accepted (${t.c.j.status}${t.ap ? ', approved by the team' : ''})`, [t.c.status, t.c.j && (t.c.j.error || t.c.j.status), t.ap && t.ap.status, t.ap && t.ap.j && t.ap.j.error]);
+      const b0 = stripeCalls().length;
+      const tp = await post(`/api/orders/${t.c.j.id}/pay`, { method: 'stripe' });
+      ok(tp.status === 200 && tp.j.order && tp.j.order.payment.testOrder === true && stripeCalls().length === b0, 'dedicated test order: paid through the no-charge test checkout, no Stripe call', [tp.status, tp.j && tp.j.error]);
+      ok(await waitFor(() => rowsIn(bridge.book, t.c.j.id) > 0, 15000) && rowsIn(liveBookObj, t.c.j.id) === 0, 'dedicated test order: TEST copy only');
+      const r = await ded({ notes: 'dedicated real ' + Date.now() });
+      const b1 = stripeCalls('sessions.create').length;
+      const rp = await post(`/api/orders/${r.c.j.id}/pay`, { method: 'stripe' });
+      const made = stripeCalls('sessions.create').slice(b1);
+      ok(rp.status === 200 && /checkout\.stripe\.test/.test(rp.j.redirect || '') && made.length === 1 && made[0].livemode === true && made[0].orderId === r.c.j.id && made[0].amount === Math.round(Number((r.ap ? 650 : r.c.j.quote.dueNow)) * 100), 'dedicated real order: one LIVE Checkout Session for the amount due', [rp.status, rp.j, made]);
+    }
+
   } catch (e) { fail++; console.log('  FAIL: exception', e.stack); }
   finally { child.kill(); await bridge.close(); }
   if (fail) { console.log(out.split('\n').filter((l) => /error|fail/i.test(l)).slice(-15).join('\n')); console.error(`\n${fail} failed, ${pass} passed.`); process.exit(1); }

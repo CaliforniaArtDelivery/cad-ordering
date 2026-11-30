@@ -28,8 +28,9 @@ const ADMIN_ON = ADMIN_KEY.length >= 16 && ADMIN_KEY !== 'cad-admin';
 if (!ADMIN_ON) console.warn('Admin is OFF: set ADMIN_KEY to a long random value (16+ characters) to turn it on.');
 // TEST_MODE=1 allows the mock card / ACH / Apple Pay / Google Pay path (no real money). Without it, and without
 // Stripe, payments are refused instead of silently confirming jobs.
-// LIVE_PAYMENTS=1 is the one-step go-live switch (Chad t2127u): real Stripe payments (live key required), no mock payments even
-// if TEST_MODE is still set, no TEST ORDER tag, and the schedule bridge writes to the real SCHEDULE (live:true on every call).
+// LIVE_PAYMENTS=1 is the one-step go-live switch (Chad t2127u): real Stripe payments (live key required) and no mock payments for
+// real orders even if TEST_MODE is still set. Test orders (GUARDS.liveTestCheckout: 555 phone, QA test emails, "TEST ORDER" /
+// "not a real job") still get the no-charge test checkout and go to the TEST copy of the sheet (Chad, Nov 30 2026).
 const LIVE = require('./lib/live-mode');
 const GUARDS = require('./lib/golive-guards');
 const TEST_MODE = !LIVE.on() && /^(1|true|yes)$/i.test(String(process.env.TEST_MODE || ''));
@@ -848,7 +849,10 @@ app.post('/api/orders/:id/pay', async (req, res) => {
   if (o.status === 'confirmed' && st === 'pay_later') return res.status(409).json({ error: 'This booking is already on our schedule. Our team will contact the client to arrange payment.', payLater: true });
   if (o.quote.paymentPlan === 'quote' || !o.quote.dueNow) return res.status(400).json({ error: 'No amount is due until CAD approves a price.' });
   // 1. QA guard (round table): a QA-marked order never reaches a LIVE Stripe checkout (no session, no Stripe customer).
-  { const block = GUARDS.liveCheckoutBlock(o, !!stripe && LIVE.on()); if (block) { qaBlockedAlert(o, block); return res.status(403).json({ error: GUARDS.QA_PAY_MSG, qaBlocked: true }); } }
+  //    After go-live a test order (555 phone, QA test email, TEST ORDER / not a real job) gets the no-charge test checkout instead
+  //    (decided here on the server from the order's own details; no client flag is trusted). Anything else QA-flagged is refused.
+  const liveTest = GUARDS.liveTestCheckout(o, LIVE.on());
+  if (!liveTest) { const block = GUARDS.liveCheckoutBlock(o, !!stripe && LIVE.on()); if (block) { qaBlockedAlert(o, block); return res.status(403).json({ error: GUARDS.QA_PAY_MSG, qaBlocked: true }); } }
   // 2. Revalidate against the CURRENT schedule right before any charge: fresh calendar, date, route day, time window.
   if (o.schedule && o.schedule.date) {
     const fresh = await GUARDS.freshSchedule();
@@ -881,7 +885,7 @@ If it is not verified by then, the order is flagged for the team to release the 
 
   const saveMethod = !!(req.body.save && config.payment.savePaymentMethod);
 
-  if (stripe) {
+  if (stripe && !liveTest) {
     // 3. Idempotent checkout: a repeat tap or a second tab reuses the order's open Checkout Session (same amount) instead of
     // opening a second one; two calls at the same moment share one creation.
     if (checkoutInFlight.has(o.id)) { const r = await checkoutInFlight.get(o.id).catch((e) => ({ status: 500, body: { error: e.message } })); return res.status(r.status || 200).json(r.body); }
@@ -906,8 +910,8 @@ If it is not verified by then, the order is flagged for the team to release the 
     finally { checkoutInFlight.delete(o.id); }
   }
 
-  // MOCK payment (no Stripe key): card or ACH test details. Only with TEST_MODE=1.
-  if (!TEST_MODE) return res.status(503).json({ error: 'Online payment isn’t available right now. Please reach us through our Contact Us page at californiaartdelivery.com/pages/contact.' });
+  // MOCK payment (no Stripe key): card or ACH test details. Only with TEST_MODE=1, or for a test order once live payments are on.
+  if (!TEST_MODE && !liveTest) return res.status(503).json({ error: 'Online payment isn’t available right now. Please reach us through our Contact Us page at californiaartdelivery.com/pages/contact.' });
   const payMethod = method === 'ach' || method === 'us_bank_account' || method === 'mock_ach' ? 'ach' : 'card';
   if (payMethod === 'ach') {
     const routing = String(req.body.routing || '').replace(/\D/g, '');
@@ -920,26 +924,43 @@ If it is not verified by then, the order is flagged for the team to release the 
       ref: 'mock_ach_' + crypto.randomBytes(4).toString('hex'),
       last4: account.slice(-4), bank: true, saved: saveMethod,
     };
-    if (saveMethod) rememberMockMethod(o, payment);
-    return res.json({ order: finalize(o.id, payment) });
+    if (liveTest) { payment.testOrder = true; payment.saved = false; } else if (saveMethod) rememberMockMethod(o, payment);
+    const done = finalize(o.id, payment);
+    return res.json({ order: liveTest ? liveTestDone(done) : done });
   }
   if (method === 'apple_pay' || method === 'google_pay') {
     const payment = {
       method: 'mock_' + method, status: 'paid', amount: o.quote.dueNow,
-      ref: 'mock_' + method + '_' + crypto.randomBytes(4).toString('hex'), wallet: true, saved: false,
+      ref: 'mock_' + method + '_' + crypto.randomBytes(4).toString('hex'), wallet: true, saved: false, ...(liveTest ? { testOrder: true } : {}),
     };
-    return res.json({ order: finalize(o.id, payment) });
+    const done = finalize(o.id, payment);
+    return res.json({ order: liveTest ? liveTestDone(done) : done });
   }
   const card = String(req.body.card || '').replace(/\s/g, '');
+  // Live site: the pay screen shows the secure-checkout button (no card box), so a test order needs no card number.
+  if (liveTest && !/^\d{15,16}$/.test(card)) {
+    const payment = { method: 'mock_card', status: 'paid', amount: o.quote.dueNow, ref: 'mock_test_' + crypto.randomBytes(4).toString('hex'), saved: false, testOrder: true };
+    return res.json({ order: liveTestDone(finalize(o.id, payment)) });
+  }
   if (!/^\d{15,16}$/.test(card)) return res.status(400).json({ error: 'Enter a test card number (e.g. 4242 4242 4242 4242).' });
   const payment = {
     method: 'mock_card', status: 'paid', amount: o.quote.dueNow,
     ref: 'mock_' + crypto.randomBytes(4).toString('hex'),
-    last4: card.slice(-4), saved: saveMethod,
+    last4: card.slice(-4), saved: saveMethod && !liveTest, ...(liveTest ? { testOrder: true } : {}),
   };
-  if (saveMethod) rememberMockMethod(o, payment);
-  res.json({ order: finalize(o.id, payment) });
+  if (saveMethod && !liveTest) rememberMockMethod(o, payment);
+  const done = finalize(o.id, payment);
+  res.json({ order: liveTest ? liveTestDone(done) : done });
 });
+// Live payments on + test order: the team hears once that it went through the no-charge test checkout ([TEST SITE] prefix), so a
+// real client who typed a test marker by accident (a 555 number) is not missed.
+function liveTestDone(ord) {
+  const cur = ord && findOrder(ord.id);
+  if (!cur || cur.liveTestAlertedAt) return ord;
+  update(cur.id, (x) => { x.liveTestAlertedAt = new Date().toISOString(); });
+  teamAlert(`TEST ORDER booked with the no-charge test checkout: ${cur.id}`, `Order ${cur.id} is marked as a test (${GUARDS.testMarkers(cur).join(', ')}), so it used the test checkout while live payments are on. Nothing was charged and its rows go to the TEST copy of the schedule, not the real SCHEDULE.\nIf this is a real client, the team can take payment another way and enter the job on the schedule by hand.\nClient: ${(cur.contact || {}).name || ''} ${(cur.contact || {}).phone || ''}`, { ...cur, id: undefined });
+  return findOrder(cur.id) || ord;
+}
 
 const checkoutInFlight = new Map();
 // A real client could carry a marker by accident (for example a 555 number): the team hears about every blocked order once.
@@ -1026,7 +1047,7 @@ app.get('/api/orders/:id/verify', async (req, res) => {
 
 // TEST_MODE only: mock a later ACH settlement or a failed-after-processing path, then the customer can retry without a second amount due.
 app.post('/api/orders/:id/mock-payment-update', (req, res) => {
-  if (!TEST_MODE) return res.status(404).json({ error: 'not found' });
+  if (!TEST_MODE && !GUARDS.liveTestCheckout(findOrder(req.params.id), LIVE.on())) return res.status(404).json({ error: 'not found' });
   const o = findOrder(req.params.id);
   if (!o) return res.status(404).json({ error: 'not found' });
   const result = String((req.body && req.body.result) || '');
