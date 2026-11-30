@@ -30,3 +30,14 @@ Steps: push this folder to a GitHub repo → Render → New → Blueprint → pi
   "Resolved: … now on the SCHEDULE" when it lands. The alert travels through the same Apps Script, so a fully dead bridge also
   silences the alert (see open items in the round-table report).
 - Tests: `npm run test:golive` (offline: fake live key, Stripe stand-in `scripts/fixtures/fake-stripe-preload.js`, mock bridge).
+
+## SCHEDULE 2027 (Nov 29 2026)
+- Dates: the v7 bridge `days` digest already reads SCHEDULE 2026 + SCHEDULE 2027 (year tabs from LIVE_TAB_NAME / DAYS tab). No property needed.
+- Site fixes: week region (NorCal/SoCal) now follows the sheet's route text for that week (anchor alternation only when the week has
+  no route text); rows that say "no stops unless confirmed" / "prep for" / "load van" are not route days (Mon Jan 4 2027);
+  Friday "SF/Silicon Valley (late & if quick)" quick stop is SF + Peninsula/Silicon Valley ZIPs only (never Marin / Healdsburg).
+- Writes: live (LIVE_PAYMENTS=1) 2027 orders go to "SCHEDULE 2027" automatically (LIVE_TAB_NAME=SCHEDULE 2026, year swapped).
+  Optional explicit form: LIVE_YEAR_TABS = {"2026":"SCHEDULE 2026","2027":"SCHEDULE 2027"}.
+  While LIVE_PAYMENTS is off, orders go to the TEST COPY; it needs a "TEST SCHEDULE 2027" tab (copy of SCHEDULE 2027) or 2027
+  orders are not written (the site retries and alerts).
+- Audit: `npm run audit:2027` (real-sheet snapshot, Dec 20 2026 - Mar 31 2027); `npm run test:2027`.

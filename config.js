@@ -404,7 +404,10 @@ module.exports = {
         { id: 'late-day', fromLateText: true, label: 'Late-day stop', windows: ['late_afternoon', 'early_evening', 'evening'] },
         //  fri-bay-late-quick (Chad t2122u): Friday "SF/Silicon Valley (late & if quick)": a quick San Jose / SF stop in the evening,
         //    offered only as a fallback, exactly like Wednesday evening East Bay (quick stops only, last resort).
+        //    Only the places the sheet names: San Francisco and Silicon Valley / the Peninsula (ZIPs 940, 941, 943, 944, 950, 951).
+        //    Marin and Sonoma (Healdsburg) share the BayWest area but are not on that Friday leg, so they are never offered then.
         { id: 'fri-bay-late-quick', fromLateQuickText: true, label: 'Evening, quick stop only',
+          zipPrefixes: { BayWest: ['940', '941', '943', '944', '950', '951'] },
           windows: ['evening', 'late_evening'], quickStopOnly: true, lastResort: true },
       ],
     },
