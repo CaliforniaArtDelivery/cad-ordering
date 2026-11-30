@@ -1256,11 +1256,25 @@ app.post('/api/palomas/orders', async (req, res) => {
   if (rvp.kinds.length) order.review = rvp;
   { const held = holdSlots(order, b.payMode === 'link'); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please pick another date.', full: held.full, timeConflict: true, pickAgain: true }); }
   const all = load(); all.unshift(order); save(all);
+  let linkEmail;
   if (b.payMode === 'link') {
     const sent = email.send('payment_link', order);
     update(order.id, (x) => x.emails.push(sent));
+    // Really send it (Chad t2257u), to the client only, through the CAD Google account. The staff screen says "emailed" only on success.
+    const to = String((order.contact && order.contact.email) || '').trim();
+    if (!/\S+@\S+\.\S+/.test(to) || isPartnerAddress(to)) linkEmail = { ok: false, error: 'no client email' };
+    else {
+      const cur = findOrder(order.id);
+      const { subject, body } = email.paymentLinkText(cur);
+      linkEmail = await Promise.race([
+        sheetSync.mail(to, subject, body, email.paymentLinkHtml(cur).html),
+        new Promise((r) => setTimeout(() => r({ ok: false, error: 'timed out' }), 25000)),
+      ]).catch((e) => ({ ok: false, error: e.message }));
+    }
+    update(order.id, (x) => { x.emailDelivery = [...(x.emailDelivery || []), { to, kind: 'payment_link', ok: !!linkEmail.ok, error: linkEmail.ok ? undefined : linkEmail.error, at: new Date().toISOString() }]; if (x.paymentLink) x.paymentLink.emailed = !!linkEmail.ok; });
+    if (!linkEmail.ok) teamAlert(`PAYMENT LINK EMAIL FAILED for ${order.id}`, `The Paloma's payment link to ${to || '(no email)'} did not send: ${linkEmail.error}. Please send the client this link: ${email.payUrl(order)}`);
   }
-  res.json({ id: order.id, status: order.status, quote: { total: q.total, dueNow: q.payment.dueNow }, order: findOrder(order.id) });
+  res.json({ id: order.id, status: order.status, quote: { total: q.total, dueNow: q.payment.dueNow }, order: findOrder(order.id), ...(linkEmail ? { linkEmail: { ok: !!linkEmail.ok, payUrl: linkEmail.ok ? undefined : email.payUrl(order) } } : {}) });
 });
 
 // One payment reminder per day until a payment-link order is paid (simple in-process timer; Render restarts clear test data anyway).

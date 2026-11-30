@@ -622,6 +622,7 @@ function showDone(j, how) {
   const paySt = (o.payment || {}).status;
   const reallyPaid = how === 'paid' && paySt === 'paid';
   const processing = how === 'paid' && paySt === 'ach_processing';
+  const linkOk = !!(j.linkEmail && j.linkEmail.ok);
   const hasInvoice = !!(o.invoice && (o.invoice.issuedAt || o.invoice.number || o.invoice.id));
   const palomasPending = (S.payer === 'palomas' || (o.partnerInfo && o.partnerInfo.payer === 'palomas')) && !reallyPaid && !processing && how !== 'link' && !shipping && !reviewHold;
   const day = (s) => (s ? new Date(s + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : '');
@@ -630,13 +631,14 @@ function showDone(j, how) {
     : reviewHold
     ? ` · ${esc((o.quote || {}).quoteNote || 'Our team confirms the date within 1 business day.')} We’ll email ${esc(d.email)} a payment link once confirmed. No charge until then.`
     : shipping ? (heavy ? ' · Our team reviews the heavy piece and will email your quote within 1 business day. Nothing is charged until you authorize payment.' : ' · Our team will email your shipping quote within 1 business day. Nothing is charged until you authorize payment.')
-    : how === 'link' ? ` · we emailed ${esc(d.email)} a payment link. <b>Awaiting payment — not scheduled until paid.</b> We'll send a reminder each day until it's paid.`
+    : how === 'link' && linkOk ? ` · we emailed ${esc(d.email)} a payment link. <b>Awaiting payment — not scheduled until paid.</b>`
+    : how === 'link' ? ` · <b>The payment link email did not go through.</b> Nothing was sent to ${esc(d.email)}. Our team has been alerted and will send it.${j.linkEmail && j.linkEmail.payUrl ? ` You can also share this link with the client: <a href="${esc(j.linkEmail.payUrl)}">${esc(j.linkEmail.payUrl)}</a>` : ''} <b>Not scheduled until paid.</b>`
     : reallyPaid ? ' · paid, and we have it from here.'
     : processing ? ' · payment processing. Your booking is confirmed.'
     : hasInvoice ? ' · invoiced. Payment is still pending.'
     : ' · booked, payment pending.';
   $('#main').innerHTML = `<div class="done"><div class="ck">✓</div>
-    <h2>${customReq ? 'Custom date requested' : reviewHold ? 'Date held, team confirming' : shipping ? (heavy ? 'Sent for team review' : 'Shipping quote requested') : how === 'link' ? 'Payment link sent' : reallyPaid ? 'Delivery locked in' : processing ? 'Payment processing' : hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</h2>
+    <h2>${customReq ? 'Custom date requested' : reviewHold ? 'Date held, team confirming' : shipping ? (heavy ? 'Sent for team review' : 'Shipping quote requested') : how === 'link' ? (linkOk ? 'Payment link sent' : 'Payment link not sent') : reallyPaid ? 'Delivery locked in' : processing ? 'Payment processing' : hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</h2>
     <p class="sub">Order <b>${esc(o.id || j.id)}</b>${sub}</p>
     <div class="box">
       <p><b>Placed by</b> ${esc(S.placedBy === 'Other' ? S.placedOther : S.placedBy)}</p>

@@ -255,7 +255,7 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   ok(pr.s === 200 && pr.j.order.status === 'confirmed', 'wallet payment confirms (same endpoint as the main site)');
   if (KEY) {
     const rc = await waitEmail(r.j.id, 'payer_receipt');
-    ok(rc && rc.to === 'palomas@palomascarmel.com', 'Paloma\'s gets the payer receipt email');
+    ok(!rc && !(o.emails || []).some((e) => /palomascarmel\.com/i.test(e.to || '')), 'Paloma\'s staff get no email at all, not even a payer receipt (Chad t2264u)');
   }
   r = await post('/api/palomas/orders', { ...body, payer: 'palomas', payMode: 'link', pin: 'Palomas' });
   ok(r.s === 400 && /payment link/.test(r.j.error), 'a payment link is for the client only (not combined with "Paloma\'s is paying")');
