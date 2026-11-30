@@ -31,6 +31,7 @@ if (!ADMIN_ON) console.warn('Admin is OFF: set ADMIN_KEY to a long random value 
 // LIVE_PAYMENTS=1 is the one-step go-live switch (Chad t2127u): real Stripe payments (live key required), no mock payments even
 // if TEST_MODE is still set, no TEST ORDER tag, and the schedule bridge writes to the real SCHEDULE (live:true on every call).
 const LIVE = require('./lib/live-mode');
+const GUARDS = require('./lib/golive-guards');
 const TEST_MODE = !LIVE.on() && /^(1|true|yes)$/i.test(String(process.env.TEST_MODE || ''));
 const storage = require('./lib/storage');
 const { TYPES, framingErrors, itemLine, isHungItem, routeDecorMirror, expandPieces, hasMultiQty, legacyQtyRecord, legacyNote, piecesOf, pieceLabel, MAX_PIECES } = require('./lib/itemtypes');
@@ -79,14 +80,27 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
   try { evt = stripe.webhooks.constructEvent(req.body, req.get('stripe-signature'), secret); } catch (e) { return res.status(400).json({ error: 'bad signature' }); }
   // Live and test never mix (Chad t2127u): a test-mode event is ignored on the live site and a live event on the test site.
   if (typeof evt.livemode === 'boolean' && evt.livemode !== LIVE.on()) return res.json({ received: true, ignored: 'mode mismatch' });
+  // Idempotency (round table): Stripe can deliver the same event more than once. Each event id is processed once; a repeat does
+  // nothing (no second schedule row, no second alert or email).
+  if (!GUARDS.claimEvent(evt)) return res.json({ received: true, duplicate: true });
+  let result;
+  try { result = stripeEventHandle(evt); } catch (e) { GUARDS.releaseEvent(evt); console.error('stripe webhook failed', evt.id, e.message); return res.status(500).json({ error: 'processing failed, Stripe will retry' }); }
+  res.json({ received: true, ...(result || {}) });
+});
+function stripeEventHandle(evt) {
   const hit = STRIPE_CO.orderFromEvent(evt);
   const cur = hit && findOrder(hit.orderId);
   // A session that paid less than the amount due now never confirms the job; the team is alerted.
   if (cur && hit && hit.payment && !hit.failed && cur.quote && Number(hit.payment.amount || 0) + 0.005 < Number(cur.quote.dueNow || 0)) {
+    if (cur.alerted && cur.alerted['mismatch:' + hit.payment.ref]) return { ignored: 'amount mismatch' };
+    update(cur.id, (x) => { x.alerted = { ...(x.alerted || {}), ['mismatch:' + hit.payment.ref]: new Date().toISOString() }; });
     teamAlert(`PAYMENT AMOUNT MISMATCH: ${cur.id}`, `Stripe reports $${Number(hit.payment.amount).toFixed(2)} for order ${cur.id}, but $${Number(cur.quote.dueNow).toFixed(2)} is due. The job was NOT confirmed. Please check the payment in Stripe.`);
-    return res.json({ received: true, ignored: 'amount mismatch' });
+    return { ignored: 'amount mismatch' };
   }
   if (cur && hit.failed) {
+    const fk = 'achfail:' + ((hit.session && hit.session.id) || '');
+    if (cur.alerted && cur.alerted[fk]) return;
+    update(cur.id, (x) => { x.alerted = { ...(x.alerted || {}), [fk]: new Date().toISOString() }; });
     // Bank payment failed after processing: never shown as paid; the team follows up.
     if (cur.payment && cur.payment.status === 'ach_processing') { update(cur.id, (x) => { x.payment = { ...x.payment, status: 'failed', failedAt: new Date().toISOString() }; x.statusNote = 'Bank payment failed after processing.'; }); sheetSync.enqueue(cur.id, 'payment'); }
     teamAlert(`BANK PAYMENT FAILED: ${cur.id}`, `Stripe reports the bank (ACH) payment for order ${cur.id} failed. The booking is not paid. Please contact the client.`);
@@ -94,9 +108,11 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
     // ACH cleared: only now does it become PAID (schedule row updated too).
     update(cur.id, (x) => { x.payment = { ...x.payment, status: 'paid', achPending: false, settledAt: new Date().toISOString() }; delete x.statusNote; });
     sheetSync.enqueue(cur.id, 'payment');
-  } else if (cur) finalize(hit.orderId, hit.payment);
-  res.json({ received: true });
-});
+  } else if (cur) {
+    if (evt.livemode === true && cur.status !== 'confirmed' && GUARDS.isQa(cur)) teamAlert(`CHECK: live payment on a QA-marked order ${cur.id}`, `Stripe reports a LIVE payment for order ${cur.id}, which looks like a QA order (${GUARDS.qaMarkers(cur).join(', ')}). The site never creates live checkouts for QA orders, so please check this payment in Stripe and refund it if it is not a real job.`);
+    finalize(hit.orderId, hit.payment);
+  }
+}
 app.use(express.json({ limit: '2mb' }));
 // Defensive input hygiene (audit Nov 18): clamp any one text value to 5,000 characters and refuse a body that is not a JSON object,
 // so a pasted novel or a stray null can never reach the pricing code or the stored order.
@@ -598,14 +614,24 @@ app.post('/api/orders', async (req, res) => {
   // Shipping is for destinations outside California (QA audit Nov 22): a CA-to-CA job booked as Shipping is refused with a clear way forward.
   if (b && SERVICES[b.service] && SERVICES[b.service].shipping && !b.partnerOrder && inCaliforniaUS(b.pickup) && inCaliforniaUS(b.dropoff))
     return res.status(400).json({ error: 'Shipping is for destinations outside California. For a delivery within California, choose Pickup + Delivery.', caToCa: true });
+  // Duplicate submission (double tap, retry, refresh): checked BEFORE the date checks, so the repeat gets the order that already
+  // exists instead of a second job, a second schedule row, or a "date just filled up" caused by its own hold.
+  const fp = fingerprint(b);
+  { const dup = load().find((x) => x.fingerprint === fp && Date.now() - Date.parse(x.createdAt) < DEDUPE_MS); if (dup) return res.json({ id: dup.id, quote: dup.quote, status: dup.status, order: dup, duplicate: true }); }
+  // Final-submission revalidation (round table): re-read the real schedule calendar if it is over a minute old, then check the date,
+  // the area's route day and the time window against it. A stale or closed choice is refused with a prompt to pick again.
+  const datedBooking = !!(b.schedule && b.schedule.date) && !(SERVICES[b.service] && SERVICES[b.service].shipping);
+  if (datedBooking) {
+    const fresh = await GUARDS.freshSchedule();
+    let willCharge = false; try { willCharge = !(quote(b).paymentPlan === 'quote' || b.quoteOnly || b.customDate || b.unverifiedAddress || b.sizeCheckQuote); } catch (_) { willCharge = true; }
+    if (!fresh.ok && willCharge) return res.status(503).json({ error: GUARDS.SCHEDULE_UNAVAILABLE_MSG, scheduleUnavailable: true });
+  }
   const errs = validate(b);
-  if (errs.some((e) => /^FULL:/.test(e))) return res.status(409).json({ error: 'That date just filled up. Please go back and pick another date.', full: [String((b.schedule || {}).date || '')] });
+  if (errs.some((e) => /^FULL:/.test(e))) return res.status(409).json({ error: 'That date just filled up. Please pick another date.', full: [String((b.schedule || {}).date || '')], timeConflict: true, pickAgain: true });
   { const t = errs.find((e) => /^TIME:/.test(e)); if (t) return res.status(409).json({ error: t.replace(/^TIME:\s*/, ''), timeConflict: true }); }
   { const f = errs.find((e) => /^INSTALL_FIT:/.test(e)); if (f) return res.status(409).json({ error: f.replace(/^INSTALL_FIT:\s*/, ''), installFit: true }); }
+  if (GUARDS.onlyDateErrors(errs)) return res.status(409).json({ error: GUARDS.PICK_AGAIN_MSG, timeConflict: true, pickAgain: true, detail: GUARDS.staleDateError(errs) });
   if (errs.length) return res.status(400).json({ error: 'Missing: ' + errs.join(', ') });
-  const fp = fingerprint(b);
-  const dup = load().find((x) => x.fingerprint === fp && Date.now() - Date.parse(x.createdAt) < DEDUPE_MS);
-  if (dup) return res.json({ id: dup.id, quote: dup.quote, status: dup.status, order: dup, duplicate: true });
   const sizeWarn = (b.items || []).map((it) => VALID.belowMinWarning(it)).filter(Boolean);
   const special = quote(b).paymentPlan === 'quote' || !!b.quoteOnly || !!b.customDate || !!b.unverifiedAddress || !!b.sizeCheckQuote || sizeWarn.length; // rush, dedicated, shipping, quote-only, or below-minimum size review
   const outOfState = !SERVICES[b.service].shipping && isOutOfState(b);
@@ -616,6 +642,7 @@ app.post('/api/orders', async (req, res) => {
     id: newOrderId(load()),
     createdAt: new Date().toISOString(),
     fingerprint: fp,
+    ...(GUARDS.isQa(b) ? { qa: true } : {}), // QA marker kept on the order: it can never be paid through a LIVE checkout
     status: special ? 'pending_approval' : 'awaiting_payment',
     service: svcKey, serviceLabel: SERVICES[svcKey].label,
     ...(outOfState ? { requestedService: b.service, outOfState: true } : {}),
@@ -654,7 +681,7 @@ app.post('/api/orders', async (req, res) => {
   // The opt-out is only recorded when there was protection to decline (an eligible piece up to $50,000, in-California white glove job).
   if (order.needsManualReview) teamAlert(`NEEDS MANUAL REVIEW: order ${order.id} was submitted with an old quantity entry`, `Order ${order.id}: ${order.manualReviewReason}\nPieces:\n${piecesOf(order).map((it, i) => '  ' + require('./lib/itemtypes').pieceDetail(it, i)).join('\n')}`);
   // Normal orders hold their date while the client pays. Review orders (pencil-in, helper, Monday OC) hold it while the team decides.
-  if (!special || (rv.needed && !order.rush)) { const held = holdSlots(order, special); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please go back and pick another date.', full: held.full }); }
+  if (!special || (rv.needed && !order.rush)) { const held = holdSlots(order, special); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please pick another date.', full: held.full, timeConflict: true, pickAgain: true }); }
   const all = load(); all.unshift(order); save(all);
   if (special) {
     await reviewAlert(order);
@@ -768,11 +795,19 @@ app.post('/api/orders/:id/pay', async (req, res) => {
   if (o.status === 'confirmed' && st === 'ach_processing') return res.json({ order: o, paymentStatus: 'Payment processing' });
   if (o.status === 'confirmed' && st === 'zelle_requested') return res.json({ order: o, paymentStatus: 'Zelle payment requested' });
   if (o.quote.paymentPlan === 'quote' || !o.quote.dueNow) return res.status(400).json({ error: 'No amount is due until CAD approves a price.' });
+  // 1. QA guard (round table): a QA-marked order never reaches a LIVE Stripe checkout (no session, no Stripe customer).
+  { const block = GUARDS.liveCheckoutBlock(o, !!stripe && LIVE.on()); if (block) { qaBlockedAlert(o, block); return res.status(403).json({ error: GUARDS.QA_PAY_MSG, qaBlocked: true }); } }
+  // 2. Revalidate against the CURRENT schedule right before any charge: fresh calendar, date, route day, time window.
+  if (o.schedule && o.schedule.date) {
+    const fresh = await GUARDS.freshSchedule();
+    if (!fresh.ok) return res.status(503).json({ error: GUARDS.SCHEDULE_UNAVAILABLE_MSG, scheduleUnavailable: true });
+  }
   const pairErrs = scheduleErrors(o);
   { const t = pairErrs.find((e) => /^TIME:/.test(e)); if (t) return res.status(409).json({ error: t.replace(/^TIME:\s*/, ''), timeConflict: true }); }
   { const f = pairErrs.find((e) => /^INSTALL_FIT:/.test(e)); if (f) return res.status(409).json({ error: f.replace(/^INSTALL_FIT:\s*/, ''), installFit: true }); }
+  if (GUARDS.onlyDateErrors(pairErrs)) return res.status(409).json({ error: GUARDS.PICK_AGAIN_MSG, timeConflict: true, pickAgain: true, detail: GUARDS.staleDateError(pairErrs) });
   if (pairErrs.length) return res.status(400).json({ error: 'Please go back and pick dates that work together on the route: ' + pairErrs[0] });
-  { const held = holdSlots(o, false); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please go back and pick another date.', full: held.full }); }
+  { const held = holdSlots(o, false); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please pick another date.', full: held.full, timeConflict: true, pickAgain: true }); }
 
   const method = req.body.method;
   // Pay by Zelle: books now (AF "Payment Requested"), slot held 24 h, CAD verifies by hand. Never marked paid here.
@@ -795,10 +830,28 @@ If it is not verified by then, the order is flagged for the team to release the 
   const saveMethod = !!(req.body.save && config.payment.savePaymentMethod);
 
   if (stripe) {
-    const { customerId } = await stripeCustomerFor(o, saveMethod);
-    const session = await stripe.checkout.sessions.create(STRIPE_CO.sessionParams(o, { baseUrl: BASE_URL, currency: config.pricing.currency, companyName: config.company.name, customerId, saveMethod }));
-    update(o.id, (x) => { x.savePaymentMethod = saveMethod; if (customerId) x.stripeCustomerId = customerId; });
-    return res.json({ redirect: session.url });
+    // 3. Idempotent checkout: a repeat tap or a second tab reuses the order's open Checkout Session (same amount) instead of
+    // opening a second one; two calls at the same moment share one creation.
+    if (checkoutInFlight.has(o.id)) { const r = await checkoutInFlight.get(o.id).catch((e) => ({ status: 500, body: { error: e.message } })); return res.status(r.status || 200).json(r.body); }
+    const job = (async () => {
+      const cents = Math.round(Number(o.quote.dueNow) * 100);
+      const prev = o.checkout;
+      if (prev && prev.id && prev.amount === cents && prev.live === LIVE.on()) {
+        try {
+          const s0 = await stripe.checkout.sessions.retrieve(prev.id);
+          if (s0 && s0.status === 'open' && s0.url) return { body: { redirect: s0.url, reused: true } };
+          if (s0 && s0.status === 'complete') { const pay = STRIPE_CO.paymentFromSession(s0, o.id); if (pay) return { body: { order: finalize(o.id, pay) } }; }
+        } catch (_) { /* expired or unknown: make a fresh one */ }
+      }
+      const { customerId } = await stripeCustomerFor(o, saveMethod);
+      const session = await stripe.checkout.sessions.create(STRIPE_CO.sessionParams(o, { baseUrl: BASE_URL, currency: config.pricing.currency, companyName: config.company.name, customerId, saveMethod, live: LIVE.on() }));
+      update(o.id, (x) => { x.savePaymentMethod = saveMethod; if (customerId) x.stripeCustomerId = customerId; x.checkout = { id: session.id, amount: cents, live: LIVE.on(), createdAt: new Date().toISOString() }; });
+      return { body: { redirect: session.url } };
+    })();
+    checkoutInFlight.set(o.id, job);
+    try { const r = await job; return res.status(r.status || 200).json(r.body); }
+    catch (e) { if (e.qaBlocked) { qaBlockedAlert(o, e.message); return res.status(403).json({ error: GUARDS.QA_PAY_MSG, qaBlocked: true }); } console.error('checkout failed', o.id, e.message); return res.status(502).json({ error: 'We couldn’t open the secure payment page. Nothing was charged. Please try again.' }); }
+    finally { checkoutInFlight.delete(o.id); }
   }
 
   // MOCK payment (no Stripe key): card or ACH test details. Only with TEST_MODE=1.
@@ -836,6 +889,14 @@ If it is not verified by then, the order is flagged for the team to release the 
   res.json({ order: finalize(o.id, payment) });
 });
 
+const checkoutInFlight = new Map();
+// A real client could carry a marker by accident (for example a 555 number): the team hears about every blocked order once.
+function qaBlockedAlert(o, why) {
+  const cur = findOrder(o.id); if (!cur || cur.qaBlockAlertedAt) return;
+  update(o.id, (x) => { x.qaBlockAlertedAt = new Date().toISOString(); });
+  if (!LIVE.on()) return;
+  teamAlert(`QA-marked order kept out of live payment: ${o.id}`, `Order ${o.id} could not open a live card payment because it is marked as a test (${why}). Nothing was charged.\nIf this is a real client, the team can take payment another way and enter the job on the schedule.`);
+}
 function rememberMockMethod(order, payment) {
   const emailKey = (order.contact.email || '').toLowerCase();
   const book = loadCustomers();
@@ -1025,6 +1086,14 @@ app.post('/api/palomas/orders', async (req, res) => {
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object');
   if ((b.courtesy || b.payer === 'palomas') && (codeBlocked(req) || !PAL.staffCodeOk(b.pin))) { codeMiss(req); return res.status(403).json({ error: 'That option isn’t available.' }); }
+  // Same safeguards as the main flow: a repeat submission returns the existing order (before any date check), and the calendar is
+  // re-read from the real schedule before the dates are checked.
+  const fp = fingerprint(b);
+  { const dup = load().find((x) => x.fingerprint === fp && Date.now() - Date.parse(x.createdAt) < DEDUPE_MS); if (dup) return res.json({ id: dup.id, status: dup.status, order: dup, duplicate: true }); }
+  if (b.schedule && (b.schedule.date || b.schedule.deliveryDate) && !b.customDate) {
+    const fresh = await GUARDS.freshSchedule();
+    if (!fresh.ok && !(b.unverifiedAddress || b.quoteOnly)) return res.status(503).json({ error: GUARDS.SCHEDULE_UNAVAILABLE_MSG, scheduleUnavailable: true });
+  }
   const errs = PAL.validate(b);
   const eo = PAL.engineOrder(b, { member: true });
   const q = errs.length ? null : PAL.partnerQuote(b);
@@ -1045,11 +1114,9 @@ app.post('/api/palomas/orders', async (req, res) => {
     if (f) return res.status(409).json({ error: f.replace(/^INSTALL_FIT:\s*/, ''), installFit: true });
     const t = errs.find((e) => /^TIME:/.test(e));
     if (t) return res.status(409).json({ error: t.replace(/^TIME:\s*/, ''), timeConflict: true });
+    if (GUARDS.onlyDateErrors(errs)) return res.status(409).json({ error: GUARDS.PICK_AGAIN_MSG, timeConflict: true, pickAgain: true, detail: GUARDS.staleDateError(errs) });
     return res.status(400).json({ error: 'Missing: ' + errs.join(', ') });
   }
-  const fp = fingerprint(b);
-  const dup = load().find((x) => x.fingerprint === fp && Date.now() - Date.parse(x.createdAt) < DEDUPE_MS);
-  if (dup) return res.json({ id: dup.id, status: dup.status, order: dup, duplicate: true });
   const placedName = b.placedBy.name === 'Other' ? String(b.placedBy.other).trim() : b.placedBy.name;
   const pickup = PAL.pickupAddress(b.pickupLocation);
   const dropoff = eo.dropoff;
@@ -1063,6 +1130,7 @@ app.post('/api/palomas/orders', async (req, res) => {
   };
   const base = {
     id: newOrderId(load()), createdAt: new Date().toISOString(), fingerprint: fp,
+    ...(GUARDS.isQa(b) ? { qa: true } : {}), // QA marker kept on the order: never paid through a LIVE checkout
     crating: false, rush: false,
     dedicated: !customDate && !!(b.dedicatedPickup || b.dedicatedDelivery),
     dedicatedPickup: !customDate && !!b.dedicatedPickup,
@@ -1171,7 +1239,7 @@ app.post('/api/palomas/orders', async (req, res) => {
   // the schedule row is flagged (REMOTE AREA / NEED HELPER ...) and finalize() sends the team a CHECK PAID BOOKING alert.
   const rvp = RULES.review(order);
   if (rvp.kinds.length) order.review = rvp;
-  { const held = holdSlots(order, b.payMode === 'link'); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please go back and pick another date.', full: held.full }); }
+  { const held = holdSlots(order, b.payMode === 'link'); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please pick another date.', full: held.full, timeConflict: true, pickAgain: true }); }
   const all = load(); all.unshift(order); save(all);
   if (b.payMode === 'link') {
     const sent = email.send('payment_link', order);

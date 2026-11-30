@@ -338,7 +338,7 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   const lOrder = await post('/api/palomas/orders', base([it('Sofa', 'medium', 3000)], { schedule: { date: lPick, deliveryDate: lDe.j.days[0].date }, delivery: { ...body.delivery, notes: 'later ' + RUN } }));
   ok(lOrder.s === 200, 'an order on a later date (beyond the first 14 days) is accepted by the same scheduling rules');
   const badDay = await post('/api/palomas/orders', base([it('Sofa', 'medium', 3000)], { schedule: { date: '2026-12-26', deliveryDate: '2026-12-27' }, delivery: { ...body.delivery, notes: 'blackout ' + RUN } }));
-  ok(badDay.s === 400, 'a non-route day / holiday is still refused');
+  ok(badDay.s === 409 && badDay.j && badDay.j.pickAgain, 'a non-route day / holiday is still refused (409, pick again)');
 
   await refreshDates();
   console.log('   4e. Access-fee copy and Manager\'s courtesy visibility (summary, receipt, emails)');

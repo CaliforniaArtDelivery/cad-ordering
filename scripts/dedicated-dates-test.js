@@ -105,9 +105,9 @@ const dow = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
     ok(totals['dedicated pickup only'] > totals['route dates only'] && totals['both dedicated'] > totals['dedicated pickup only'], 'prices step up: route < one side < both', totals);
     // A route-only order on a non-route date is still refused (toggle off restores the requirement).
     const bad = await post('/api/orders', { ...ORDER(), contact: { ...ORDER().contact, email: 'ded+bad@example.com' }, schedule: { ...ORDER().schedule, date: dPu, deliveryDate: dDe } });
-    ok(bad.status === 400 && /route day/i.test(bad.j && bad.j.error), 'without a dedicated side, a non-route date is refused', bad.j);
+    ok(bad.status === 409 && bad.j && bad.j.pickAgain && /route day/i.test(bad.j.detail || ''), 'without a dedicated side, a non-route date is refused (409, pick again)', bad.j);
     const tooSoon = await post('/api/orders', { ...ORDER(), dedicatedPickup: true, dedicated: true, contact: { ...ORDER().contact, email: 'ded+soon@example.com' }, schedule: { ...ORDER().schedule, date: iso(Date.now()), deliveryDate: dDe } });
-    ok(tooSoon.status === 400, 'a dedicated date inside the lead time is refused', tooSoon.j);
+    ok(tooSoon.status === 409 && tooSoon.j && tooSoon.j.pickAgain, 'a dedicated date inside the lead time is refused (409, pick again)', tooSoon.j);
     const custom = await post('/api/orders', { ...ORDER(), dedicatedPickup: true, dedicated: true, customDate: true, contact: { ...ORDER().contact, email: 'ded+custom@example.com' }, schedule: { ...ORDER().schedule, customDateNote: 'Any weekday the week of Jan 4' } });
     ok(custom.status === 200 && custom.j.status === 'pending_approval' && custom.j.order.customDate && /CUSTOM DATE REQUEST/.test(JSON.stringify(custom.j.order.review || {})), 'custom date request goes to the team as a request (pending, recorded)', custom.j);
     ok(/CUSTOM DATE REQUEST/.test(JSON.stringify(require('../lib/schedule').rowsForOrder(custom.j.order))), 'custom date request is labelled on the sheet rows');

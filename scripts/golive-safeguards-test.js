@@ -1,0 +1,229 @@
+/**
+ * Go-live safeguards (Chad t2162u; round table CAD-GOLIVE-ROUNDTABLE-001, Nov 29 2026). Proves, on the real server code:
+ *   1. A QA-marked order (@example.com, 555 phone, "not a real job" / TEST ORDER) can never create a LIVE Stripe Checkout Session.
+ *   2. At final submission and again before checkout, the date / route day / time window is re-checked against the CURRENT schedule;
+ *      a date closed after the customer picked it is refused with a prompt to pick again (main flow and Paloma's).
+ *   3. Duplicate submissions, repeat taps on Pay and duplicate Stripe webhook events create one order, one Checkout Session,
+ *      one set of SCHEDULE rows and one team alert.
+ *   4. A failed SCHEDULE write after a paid order is retried, the CAD inbox is alerted on the first failure with the full order,
+ *      and a "now on the SCHEDULE" note follows when the retry lands.
+ * Offline: LIVE_PAYMENTS=1 with a fake live key and an in-process Stripe stand-in (scripts/fixtures/fake-stripe-preload.js), the
+ * mock bridge running Code.gs unchanged on in-memory sheets. Never touches Stripe, Google or the real SCHEDULE.
+ *   node scripts/golive-safeguards-test.js
+ */
+const { spawn } = require('child_process');
+const fs = require('fs'); const os = require('os'); const path = require('path');
+const { startBridge } = require('./mock-bridge');
+let pass = 0, fail = 0;
+const ok = (c, m, extra) => { if (c) { pass++; console.log('  ok  :', m); } else { fail++; console.log('  FAIL:', m, extra !== undefined ? JSON.stringify(extra).slice(0, 500) : ''); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const waitFor = async (fn, ms = 10000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await sleep(150); } return false; };
+
+console.log('\n[A] Pure checks');
+process.env.TEST_ONLY_MOCK_AS_LIVE = '1'; // the sheet-routing bypass must NOT weaken the payment guard
+const G = require('../lib/golive-guards');
+const SC = require('../lib/stripe-checkout');
+const realO = { id: 'CAD-REAL1', service: 'pickup_delivery', contact: { name: 'Jane Rivera', email: 'jane.rivera@gmail.com', phone: '310-824-1190' }, pickup: { contactPhone: '310-824-1190' }, dropoff: { contactPhone: '424-208-7731' }, notes: 'Gate code at the side door.', quote: { dueNow: 425 }, serviceLabel: 'Pickup + Delivery' };
+const variants = {
+  '@example.com email': { contact: { ...realO.contact, email: 'qa-golive@example.com' } },
+  '555 phone': { contact: { ...realO.contact, phone: '(415) 555-0199' } },
+  '555 site-contact phone': { dropoff: { contactPhone: '310-555-0110' } },
+  '"not a real job" note': { notes: 'QA check, not a real job.' },
+  'TEST ORDER note': { notes: 'TEST ORDER please ignore' },
+  'qa flag stored at creation': { qa: true },
+  "Paloma's client @example.com": { partnerOrder: true, contact: { name: 'Pat Client', email: 'pat@example.com', phone: '831-624-1111' } },
+};
+ok(G.qaMarkers(realO).length === 0, 'a real order has no QA markers', G.qaMarkers(realO));
+for (const [k, v] of Object.entries(variants)) ok(G.qaMarkers({ ...realO, ...v }).length > 0, `QA marker found: ${k}`);
+ok(G.liveCheckoutBlock({ ...realO, ...variants['555 phone'] }, true) !== '' && G.liveCheckoutBlock({ ...realO, ...variants['555 phone'] }, false) === '', 'the block applies to LIVE checkouts only (test-key checkouts are not real money)');
+let threw = null; try { SC.sessionParams({ ...realO, ...variants['@example.com email'] }, { baseUrl: 'https://x', currency: 'usd', companyName: 'CAD', live: true }); } catch (e) { threw = e; }
+ok(threw && threw.qaBlocked, 'sessionParams itself refuses live params for a QA order (defence in depth), even with TEST_ONLY_MOCK_AS_LIVE set');
+ok(!!SC.sessionParams(realO, { baseUrl: 'https://x', currency: 'usd', companyName: 'CAD', live: true }).line_items, 'sessionParams builds live params for a real order');
+ok(G.staleDateError(['contact', 'another date (we don’t run routes on that holiday)']) && G.staleDateError(['FULL: that date just filled up']) && !G.staleDateError(['contact', 'pickup contact']), 'date errors are recognized as "pick again"; other missing fields are not');
+ok(G.onlyDateErrors(['FULL: that date just filled up']) && !G.onlyDateErrors(['an available route day for that address', 'a wall piece over 400 lb']), '"pick again" only when the date is the whole problem (a weight limit keeps its own message)');
+delete process.env.TEST_ONLY_MOCK_AS_LIVE;
+
+(async () => {
+  console.log('\n[2-fail-closed] No fresh schedule => no booking or charge');
+  {
+    const SD = require('../lib/sheet-days');
+    const keep = { u: process.env.SHEETS_WEBHOOK_URL, s: process.env.SHEETS_WEBHOOK_SECRET };
+    process.env.SHEETS_WEBHOOK_URL = 'http://127.0.0.1:9/exec'; process.env.SHEETS_WEBHOOK_SECRET = 'x'; process.env.SUBMIT_SCHEDULE_WAIT_MS = '3000';
+    SD._setForTests({ '2026-12-02': { routes: ['SF'], jobRows: 0 } }, { fetchedAt: Date.now() - 3 * 3600e3 });
+    const r = await G.freshSchedule();
+    ok(r.refreshed === true && r.ok === false, `calendar 3 h old and the sheet unreachable => freshSchedule ok:false (the server answers 503 "${G.SCHEDULE_UNAVAILABLE_MSG}")`);
+    SD._setForTests({ '2026-12-02': { routes: ['SF'], jobRows: 0 } }, { fetchedAt: Date.now() });
+    const r2 = await G.freshSchedule();
+    ok(r2.ok === true && r2.refreshed === false, 'calendar read seconds ago => no extra read, ok:true');
+    process.env.SHEETS_WEBHOOK_URL = keep.u || ''; process.env.SHEETS_WEBHOOK_SECRET = keep.s || ''; delete process.env.SUBMIT_SCHEDULE_WAIT_MS;
+    if (!keep.u) delete process.env.SHEETS_WEBHOOK_URL; if (!keep.s) delete process.env.SHEETS_WEBHOOK_SECRET;
+  }
+  const seed = JSON.parse(fs.readFileSync('/workspace/fixtures/schedule-2026.json', 'utf8'));
+  const bridge = await startBridge({ seed });
+  const liveBookObj = bridge.addBook('LIVE-SCHEDULE-MOCK', seed);
+  bridge.props.LIVE_SPREADSHEET_ID = 'LIVE-SCHEDULE-MOCK';
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-golive-'));
+  const daysFile = path.join(tmp, 'days.json');
+  // Schedule calendar stand-in: the weekly route catalog as sheet data (every route day open), written to a file the test can edit
+  // the way Samantha edits the SCHEDULE (marking a day off after a customer picked it).
+  process.env.SHEET_DAYS_FIXTURE = 'catalog'; process.env.NODE_ENV = 'test';
+  const SDx = require('../lib/sheet-days'); SDx.loadFixture();
+  const daysSrc = { days: JSON.parse(JSON.stringify(SDx.days())) };
+  for (const iso of Object.keys(daysSrc.days)) if (iso > '2026-12-31') delete daysSrc.days[iso]; // no 2027 tab yet: no 2027 days
+  delete process.env.SHEET_DAYS_FIXTURE;
+  const writeDays = (mut) => { const j = JSON.parse(JSON.stringify(daysSrc)); const d = j.days || j; if (mut) mut(d); fs.writeFileSync(daysFile, JSON.stringify(j)); };
+  writeDays();
+  const stripeLog = path.join(tmp, 'stripe.jsonl'); fs.writeFileSync(stripeLog, '');
+  const stripeCalls = (k) => fs.readFileSync(stripeLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => !k || x.k === k).map((x) => ({ k: x.k, ...x.a }));
+  const PORT = 4800 + Math.floor(Math.random() * 150), BASE = `http://127.0.0.1:${PORT}`;
+  const post = async (p, b, h = {}) => { const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...h }, body: typeof b === 'string' ? b : JSON.stringify(b || {}) }); let j = null; try { j = await r.json(); } catch {} return { status: r.status, j }; };
+  const child = spawn('node', ['-r', './scripts/fixtures/fake-stripe-preload.js', 'server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env,
+    PORT, STORAGE_DIR: tmp, BASE_URL: BASE, NODE_ENV: 'test', SKIP_GEOCODE: '1', TEST_MODE: '1',
+    LIVE_PAYMENTS: '1', STRIPE_SECRET_KEY: 'sk_live_FAKEFORTESTSONLY0000', STRIPE_WEBHOOK_SECRET: 'whsec_fake', FAKE_STRIPE_LOG: stripeLog,
+    SHEETS_WEBHOOK_URL: bridge.url, SHEETS_WEBHOOK_SECRET: bridge.secret, SHEETS_PUMP_MS: '200', SHEETS_BACKOFF_SCALE: '0.01', HOLD_MS: '600000',
+    SHEET_DAYS_FIXTURE: daysFile, SUBMIT_SCHEDULE_MAX_AGE_MS: '300', TEST_ONLY_MOCK_AS_LIVE: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
+  try {
+    for (let i = 0; i < 80; i++) { try { await fetch(BASE + '/api/config'); break; } catch { await sleep(250); } }
+    await sleep(800);
+    const cfg = (await (await fetch(BASE + '/api/config')).json());
+    ok(cfg.stripe === true && cfg.livemode === true && cfg.testMode === false, 'server is in LIVE payment mode for this test (fake live key, offline Stripe stand-in)', cfg);
+
+    const site = (street, city, zip, phone = '310-824-1190') => ({ street, city, zip, state: 'CA', contactName: 'Jane Rivera', contactPhone: phone, accessMode: 'ground', fits: 'yes', contactRole: 'Homeowner' });
+    const paint = (d, v) => ({ type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value: v, description: d });
+    let seq = 0;
+    const body = (extra = {}) => ({ service: 'pickup_delivery', contact: { name: 'Jane Rivera', email: 'jane.rivera@gmail.com', phone: '310-824-1190', clientType: 'Collector' }, payer: 'me', notes: 'golive ' + (++seq) + ' ' + Date.now(),
+      pickup: site('2001 Union St', 'San Francisco', '94123'), dropoff: site('3450 Sacramento St', 'San Francisco', '94118', '415-921-7731'), items: [paint('Oil on canvas', 5000)], ...extra });
+    const av = (await post('/api/availability', body())).j;
+    const days = (av && av.days || []).map((d) => d.date);
+    ok(days.length >= 2, `dates offered from the schedule data (${days.slice(0, 4).join(', ')})`, av);
+    const at = (i, extra = {}) => body({ schedule: { date: days[i], deliveryDate: days[i], timePref: 'none', deliveryTimePref: 'none' }, ...extra });
+
+    console.log('\n[1] QA-marked orders never create a LIVE Checkout Session');
+    const qaDay = { '@example.com + 555': 0, '"not a real job" note only': 0, 'TEST ORDER note only': 1 };
+    const qaCases = {
+      '@example.com + 555': { contact: { name: 'QA Tester', email: 'qa-golive@example.com', phone: '415-555-0199', clientType: 'Collector' } },
+      '"not a real job" note only': { notes: 'Round table check, not a real job ' + Date.now() },
+      'TEST ORDER note only': { notes: 'TEST ORDER ' + Date.now() },
+    };
+    for (const [k, v] of Object.entries(qaCases)) {
+      const c = await post('/api/orders', at(qaDay[k] || 0, v));
+      ok(c.status === 200 && c.j.order && c.j.order.qa === true, `${k}: order is accepted and flagged qa:true`, [c.status, c.j && (c.j.error || c.j.status)]);
+      const before = stripeCalls().length;
+      const p = await post(`/api/orders/${c.j.id}/pay`, { method: 'stripe' });
+      ok(p.status === 403 && p.j.qaBlocked && /Nothing was charged/.test(p.j.error), `${k}: Pay is refused (403, "${p.j && p.j.error}")`);
+      ok(stripeCalls().length === before, `${k}: no Stripe call at all (no session, no customer)`);
+    }
+
+    console.log('\n[3a] Duplicate submission => one order');
+    const dupBody = at(1);
+    const d1 = await post('/api/orders', dupBody), d2 = await post('/api/orders', dupBody);
+    ok(d1.status === 200 && d2.status === 200 && d1.j.id === d2.j.id && d2.j.duplicate === true, `same body twice returns the same order (${d1.j.id}, duplicate:${d2.j.duplicate})`);
+
+    console.log('\n[1b + 3b] Real order: one LIVE session; repeat or simultaneous taps reuse it');
+    const realId = d1.j.id;
+    const before = stripeCalls('sessions.create').length;
+    const [p1, p2] = await Promise.all([post(`/api/orders/${realId}/pay`, { method: 'stripe' }), post(`/api/orders/${realId}/pay`, { method: 'stripe' })]);
+    const p3 = await post(`/api/orders/${realId}/pay`, { method: 'stripe' });
+    const created = stripeCalls('sessions.create').slice(before);
+    ok(p1.status === 200 && /checkout\.stripe\.test/.test(p1.j.redirect || ''), 'real order gets a checkout redirect', p1);
+    ok(created.length === 1 && created[0].livemode === true && created[0].orderId === realId, realId + ' ' + JSON.stringify(created) + ' ' + `exactly one LIVE Checkout Session for two simultaneous taps + one repeat (${created.length})`);
+    ok(p1.j.redirect === p2.j.redirect && p2.j.redirect === p3.j.redirect && p3.j.reused === true, 'all three taps get the same payment page');
+
+    console.log('\n[3c] Duplicate Stripe webhook events => one SCHEDULE entry, one alert');
+    const sess = created[0];
+    const evt = (id, type = 'checkout.session.completed') => JSON.stringify({ id, type, livemode: true, data: { object: { id: sess.id, metadata: { orderId: realId, saveMethod: '0' }, payment_status: 'paid', amount_total: sess.amount } } });
+    bridge.mails.length = 0;
+    const w1 = await post('/api/stripe/webhook', evt('evt_golive_1'), { 'stripe-signature': 'fake-sig' });
+    const w2 = await post('/api/stripe/webhook', evt('evt_golive_1'), { 'stripe-signature': 'fake-sig' });
+    const w3 = await post('/api/stripe/webhook', evt('evt_golive_2'), { 'stripe-signature': 'fake-sig' }); // Stripe retry with a new id
+    ok(w1.status === 200 && w2.status === 200 && w2.j.duplicate === true, 'second delivery of the same event id is acknowledged and ignored');
+    ok(w3.status === 200, 'a different event for the same paid session is accepted (settlement is idempotent by order)');
+    const order = async (id) => (await (await fetch(`${BASE}/api/orders/${id}`)).json()).order;
+    ok(await waitFor(async () => (await order(realId)).scheduleStatus === 'saved', 15000), 'order is paid, confirmed and saved on the schedule from the webhook alone (no browser return)', await (async () => { const o = await order(realId); return { status: o.status, payment: o.payment, scheduleStatus: o.scheduleStatus, sync: (await (await fetch(BASE + '/api/sync-status')).json()) }; })());
+    await sleep(2500);
+    const countAll = (id) => { let n = 0; for (const bk of [bridge.book, liveBookObj]) for (const sh of bk._sheets) n += sh.cells.filter((r) => r.some((v) => String(v || '').includes(id))).length; return n; };
+    const n1 = countAll(realId);
+    await post('/api/stripe/webhook', evt('evt_golive_1'), { 'stripe-signature': 'fake-sig' });
+    await post('/api/stripe/webhook', evt('evt_golive_3', 'checkout.session.async_payment_succeeded'), { 'stripe-signature': 'fake-sig' });
+    await sleep(2500);
+    const n2 = countAll(realId);
+    ok(n1 >= 1 && n2 === n1, `SCHEDULE rows for the order: ${n1} after settlement, still ${n2} after more duplicate events`);
+    const newAlerts = bridge.mails.filter((m) => new RegExp('NEW ONLINE ORDER.*' + realId).test(m.subject));
+    ok(newAlerts.length === 1, `exactly one "NEW ONLINE ORDER" team alert (${newAlerts.length})`);
+    const confs = bridge.mails.filter((m) => /jane\.rivera@gmail\.com/.test(m.to));
+    ok(confs.length === 1, `exactly one customer confirmation email (${confs.length})`);
+
+    console.log('\n[2] Revalidation against the CURRENT schedule at submission and before checkout');
+    const r2 = await post('/api/orders', at(0));
+    ok(r2.status === 200 && r2.j.status === 'awaiting_payment', `order on ${days[0]} accepted while the date is open`, [r2.status, r2.j && r2.j.error]);
+    // Samantha marks that day off on the schedule after the customer picked it.
+    writeDays((d) => { d[days[0]] = { ...(d[days[0]] || {}), off: true, offWhy: 'team off' }; });
+    await sleep(500);
+    const cBefore = stripeCalls('sessions.create').length;
+    const pay2 = await post(`/api/orders/${r2.j.id}/pay`, { method: 'stripe' });
+    ok(pay2.status === 409 && pay2.j.pickAgain && pay2.j.timeConflict && /no longer open on our schedule/.test(pay2.j.error) && /Nothing was charged/.test(pay2.j.error), `Pay on a date closed after booking is refused before any charge: "${pay2.j && pay2.j.error}"`);
+    ok(stripeCalls('sessions.create').length === cBefore, 'no Checkout Session was created for the stale date');
+    const fresh = await post('/api/orders', at(0, { notes: 'fresh submit ' + Date.now() }));
+    ok(fresh.status === 409 && fresh.j.pickAgain && /pick another date/.test(fresh.j.error), `a new submission on the closed date is refused with a prompt to pick again (${fresh.status})`);
+    const av2 = (await post('/api/availability', body())).j;
+    ok(!(av2.days || []).some((d) => d.date === days[0]), 'and the closed date is no longer offered');
+    writeDays(); await sleep(400);
+    // Time window: Morning (9-10:30) is not offered on a day with fewer than 5 stops (Chad, Nov 25 2026); a stale Morning choice is refused.
+    const tw = await post('/api/time-windows', at(0));
+    const offered = ((tw.j && tw.j.pickup && tw.j.pickup.windows) || []).filter((w) => w.ok).map((w) => w.v);
+    ok(offered.length > 0 && !offered.includes('morning'), `windows offered for ${days[0]}: ${offered.join(', ')} (no Morning)`);
+    const t = await post('/api/orders', at(0, { notes: 'tw ' + Date.now(), schedule: { date: days[0], deliveryDate: days[0], timePref: 'morning', deliveryTimePref: 'none' } }));
+    ok(t.status === 409 && t.j.timeConflict && /no longer fits our route/.test(t.j.error) && /Nothing has been charged/.test(t.j.error), `a time window the schedule does not offer is refused at submission (${t.status} "${t.j && t.j.error}")`);
+    const tOk = await post('/api/orders', at(0, { notes: 'tw ok ' + Date.now(), schedule: { date: days[0], deliveryDate: days[0], timePref: offered[0], deliveryTimePref: 'none' } }));
+    ok(tOk.status === 200, `an offered window (${offered[0]}) is accepted (${tOk.status} ${tOk.j && (tOk.j.error || tOk.j.status)})`);
+
+    console.log("\n[2P + 1P + 3P] Paloma's partner flow");
+    const palItem = (name) => ({ name, kind: 'Table Lamp', size: 'medium', value: 2500, qty: 1 });
+    const palBase = (delivery = {}, extra = {}) => ({ placedBy: { name: 'Arnie' }, pickupLocation: 'salinas', courtesy: false, items: [palItem('Lamp')], payer: 'client', payMode: 'now',
+      delivery: { name: 'Pat Client', phone: '(831) 624-1111', email: 'pat.client@gmail.com', street: '100 Ocean Ave', city: 'Carmel-by-the-Sea', state: 'CA', zip: '93921', notes: 'pal ' + Date.now() + Math.random(), ...delivery }, access: { mode: 'ground' }, ...extra });
+    const pav = async (b) => { const a = await post('/api/palomas/availability', { ...b, leg: 'pickup' }); const pu = a.j.days[0].date; const d2 = await post('/api/palomas/availability', { ...b, leg: 'dropoff', pickupDate: pu }); return { pu, de: d2.j.days[0].date }; };
+    const pb = palBase(); const pd = await pav(pb);
+    const pbody = { ...pb, schedule: { date: pd.pu, deliveryDate: pd.de } };
+    const po1 = await post('/api/palomas/orders', pbody), po2 = await post('/api/palomas/orders', pbody);
+    ok(po1.status === 200 && po2.j.id === po1.j.id && po2.j.duplicate, `Paloma's duplicate submission returns the same order (${po1.j && (po1.j.id || po1.j.error)})`);
+    const pq = palBase({ email: 'qa-pal@example.com', phone: '(831) 555-0123' });
+    const pqd = await pav(pq);
+    const pqo = await post('/api/palomas/orders', { ...pq, schedule: { date: pqd.pu, deliveryDate: pqd.de } });
+    const cb = stripeCalls().length;
+    const pqp = await post(`/api/orders/${pqo.j.id}/pay`, { method: 'card' });
+    ok(pqo.j.order && pqo.j.order.qa === true && pqp.status === 403 && pqp.j.qaBlocked && stripeCalls().length === cb, "Paloma's QA order is refused at Pay with no Stripe call");
+    const pr = await post(`/api/orders/${po1.j.id}/pay`, { method: 'card' });
+    const pr2 = await post(`/api/orders/${po1.j.id}/pay`, { method: 'card' });
+    ok(pr.status === 200 && /checkout\.stripe\.test/.test(pr.j.redirect || '') && pr2.j.redirect === pr.j.redirect && pr2.j.reused, "Paloma's real order gets one LIVE session, a repeat tap reuses it");
+    const ps2 = palBase({ street: '300 Ocean Ave' }); const psd = await pav(ps2);
+    writeDays((d) => { d[psd.pu] = { ...(d[psd.pu] || {}), off: true, offWhy: 'team off' }; }); await sleep(500);
+    const pstale = await post('/api/palomas/orders', { ...ps2, schedule: { date: psd.pu, deliveryDate: psd.de } });
+    ok(pstale.status === 409 && pstale.j.pickAgain && /pick another date/.test(pstale.j.error), `Paloma's submission on a date closed after it was offered is refused with a prompt to pick again (${pstale.status})`);
+    writeDays(); await sleep(400);
+
+    console.log('\n[4] SCHEDULE write failure after a paid order: retry + CAD inbox alert + recovery note');
+    const r4 = await post('/api/orders', at(1, { contact: { name: 'Morgan Lee', email: 'morgan.lee@gmail.com', phone: '310-824-2200', clientType: 'Collector' } }));
+    ok(r4.status === 200, 'order created', [r4.status, r4.j && r4.j.error]);
+    const pay4 = await post(`/api/orders/${r4.j.id}/pay`, { method: 'stripe' });
+    const s4 = stripeCalls('sessions.create').find((x) => x.orderId === r4.j.id);
+    ok(pay4.status === 200 && !!s4, 'live session created');
+    bridge.mails.length = 0;
+    bridge.setFault({ mode: 'fail500', count: 1 }); // the first schedule write fails (500 from the script)
+    await post('/api/stripe/webhook', JSON.stringify({ id: 'evt_golive_fail', type: 'checkout.session.completed', livemode: true, data: { object: { id: s4.id, metadata: { orderId: r4.j.id }, payment_status: 'paid', amount_total: s4.amount } } }), { 'stripe-signature': 'fake-sig' });
+    const gotAlert = await waitFor(() => bridge.mails.some((m) => /NOT on the SCHEDULE yet/.test(m.subject) && m.subject.includes(r4.j.id)), 12000);
+    const al = bridge.mails.find((m) => /NOT on the SCHEDULE yet/.test(m.subject));
+    ok(gotAlert, `alert on the FIRST failed write: "${al && al.subject}"`);
+    ok(al && /contact@californiaartdelivery\.com/.test(al.to), `alert goes to the CAD inbox (${al && al.to})`);
+    ok(al && /Morgan Lee/.test(al.body) && /morgan\.lee@gmail\.com/.test(al.body) && al.body.includes(days[1]) && /Oil on canvas/.test(al.body) && /stripe_card paid/.test(al.body), 'alert carries everything needed to enter the job by hand (client, dates, pieces, payment)');
+    ok(await waitFor(async () => (await order(r4.j.id)).scheduleStatus === 'saved', 15000), 'the retry lands: order saved on the schedule');
+    ok(await waitFor(() => bridge.mails.some((m) => /^Resolved: online order/.test(m.subject) && m.subject.includes(r4.j.id)), 8000), 'a "now on the SCHEDULE" note follows, so the team does not enter it twice');
+    await sleep(1500);
+    const n4 = countAll(r4.j.id);
+    ok(n4 >= 1 && n4 <= 3, `order rows on the schedule after the retry: ${n4} (one set, not doubled)`);
+    ok(!/STRIPE_SECRET_KEY refused/.test(out), 'server accepted the live-mode configuration');
+  } catch (e) { fail++; console.log('  FAIL: exception', e.stack); }
+  finally { child.kill(); await bridge.close(); }
+  if (fail) { console.log(out.split('\n').filter((l) => /error|fail/i.test(l)).slice(-15).join('\n')); console.error(`\n${fail} failed, ${pass} passed.`); process.exit(1); }
+  console.log(`\n${pass} passed, 0 failed`);
+})();

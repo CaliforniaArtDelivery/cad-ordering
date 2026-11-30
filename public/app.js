@@ -3030,7 +3030,7 @@ async function placeOrder() {
   const sig = JSON.stringify(payload());
   if (orderId && orderSig === sig) return { ok: true };
   const { ok, j } = await api('/api/orders', payload());
-  if (!ok) return { ok: false, error: j.error || 'Something went wrong. Please try again.', timeConflict: !!j.timeConflict, installFit: !!j.installFit };
+  if (!ok) return { ok: false, error: j.error || 'Something went wrong. Please try again.', timeConflict: !!j.timeConflict, pickAgain: !!j.pickAgain, installFit: !!j.installFit };
   orderId = j.id; orderSig = sig; quoteData = j.quote;
   if (j.status === 'pending_approval') return { ok: true, pending: j.order };
   return { ok: true };
@@ -3043,6 +3043,18 @@ function backToTimes(msg) {
   if (needsTwoDates()) loadDelivery();
   setTimeout(() => showErr(msg || 'The time you picked no longer fits our route that day. Please pick another time.'), 0);
 }
+// The server re-checked the date against the live schedule at submission and it is no longer open (nothing was charged): fresh
+// dates from the server, the stale choice cleared, then the dates screen with the message. Everything else typed is kept.
+async function pickDatesAgain(msg) {
+  try {
+    const r = await fetchAvailability(payload());
+    if (r.ok && r.j && r.j.days) {
+      avail = r.j; pairs = null; delAvail = null;
+      if (S.schedule.date && ![...avail.days, ...(avail.rush || [])].some((d) => d.date === S.schedule.date)) { S.schedule.date = ''; S.rush = false; S.schedule.deliveryDate = ''; persist(); }
+    }
+  } catch (_) { /* the dates screen shows its own message */ }
+  backToTimes(msg || 'That date or time is no longer open on our schedule. Nothing was charged. Please pick another date.');
+}
 async function pay(method) {
   if (busy) return;
   if (!existing && !canContinue()) return;
@@ -3051,7 +3063,7 @@ async function pay(method) {
     showErr('');
     if (!existing) {
       const r = await placeOrder();
-      if (!r.ok && r.timeConflict) return backToTimes(r.error);
+      if (!r.ok && r.timeConflict) return r.pickAgain ? pickDatesAgain(r.error) : backToTimes(r.error);
       if (!r.ok && r.installFit) {
         if (hasInstall()) { S.service = 'pickup_delivery'; persist(); UI.installUpsell = ''; saveUi(); }
         installFitMsg = r.error || 'Installation doesn’t fit this delivery day. Your pickup and delivery stay as they are.';
@@ -3063,7 +3075,7 @@ async function pay(method) {
     const id = existing ? existing.id : orderId;
     const body = { method, card: $('#card')?.value, routing: $('#routing')?.value, account: $('#account')?.value, save: !!($('#saveMethod') && $('#saveMethod').checked) };
     const { ok, j } = await api(`/api/orders/${id}/pay`, body);
-    if (!ok && j && j.timeConflict && !existing) { orderId = null; orderSig = null; return backToTimes(j.error); }
+    if (!ok && j && j.timeConflict && !existing) { orderId = null; orderSig = null; return j.pickAgain ? pickDatesAgain(j.error) : backToTimes(j.error); }
     if (!ok) return showErr(j.error || 'Payment failed. Please try again.');
     if (j.redirect) { location.href = j.redirect; return; }
     confirmed = j.order; existing = null; sessionStorage.setItem('cad-done', confirmed.id); step = STEPS.indexOf('Done'); render();

@@ -583,6 +583,7 @@ async function place(mode = 'now', wallet = '') {
     scheduleQuote(); renderReview(); renderSummary();
     return;
   }
+  if (!created.ok && created.j && (created.j.pickAgain || created.j.timeConflict)) return pickDatesAgain(created.j.error);
   if (!created.ok) return fail(created.j.error, "We couldn't place that order.");
   const j = created.j;
   if (special) { S.submitting = false; return showDone(j, S.customDate ? 'custom' : undefined); }
@@ -590,9 +591,25 @@ async function place(mode = 'now', wallet = '') {
   if (mode === 'link') { S.submitting = false; return showDone(j, 'link'); }
   if (j.order && j.order.status === 'confirmed') { S.submitting = false; return showDone(j, 'paid'); }
   const paid = await api(`/api/orders/${encodeURIComponent(j.id)}/pay`, wallet ? { method: wallet } : { method: 'card', card });
+  if (!paid.ok && paid.j && (paid.j.pickAgain || paid.j.timeConflict)) return pickDatesAgain(paid.j.error);
   if (!paid.ok) { S.submitting = false; S.payError = paid.j.error || 'Please check the card and try again.'; renderSummary(); return; }
   if (paid.j.redirect) { location.href = paid.j.redirect; return; }
   S.submitting = false; showDone({ id: j.id, quote: j.quote, order: paid.j.order }, 'paid');
+}
+// The server re-checked the dates against the live schedule and they are no longer open (nothing was charged): back to the dates
+// step with fresh dates and a short note; everything else typed is kept.
+async function pickDatesAgain(msg) {
+  S.submitting = false;
+  if (!dedOn('pickup')) S.pickupDate = '';
+  if (!dedOn('delivery')) S.deliveryDate = '';
+  const i = visibleSteps().indexOf('dates');
+  if (i >= 0) showStep(i);
+  try { await refreshDates(); } catch (_) { /* the dates list shows its own message */ }
+  const box = document.querySelector('[data-step="dates"]');
+  if (box) {
+    const old = box.querySelector('.pick-again'); if (old) old.remove();
+    box.insertAdjacentHTML('afterbegin', `<div class="errs pick-again" role="alert">${esc(msg || 'That date or time is no longer open on our schedule. Nothing was charged. Please pick another date.')}</div>`);
+  }
 }
 function markBad(errs) { document.querySelectorAll('.bad').forEach((e) => e.classList.remove('bad')); errs.forEach((e) => { const el = $(e.sel); if (el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) el.classList.add('bad'); }); }
 function showDone(j, how) {

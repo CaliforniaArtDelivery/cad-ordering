@@ -92,8 +92,8 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   ok(!a2.days.some((d) => d.date === D1), `date closed in the calendar disappears at once (${D1})`);
   ok(!a2.days.some((d) => d.date === D2), `date marked "Day Off" on SCHEDULE 2026 disappears (${D2})`);
   ok(a2.days.some((d) => d.date === D3), 'the next real date stays');
-  const bad = await post('/api/orders', baseOrder(D1)); ok(bad.status === 400, 'server rejects an order for the closed date even if the browser is stale');
-  const bad2 = await post('/api/orders', baseOrder(D2)); ok(bad2.status === 400, 'server rejects an order for the off-marked date');
+  const bad = await post('/api/orders', baseOrder(D1)); ok(bad.status === 409 && bad.j && bad.j.pickAgain, 'server rejects an order for the closed date even if the browser is stale (409, pick again; go-live round table)');
+  const bad2 = await post('/api/orders', baseOrder(D2)); ok(bad2.status === 409 && bad2.j && bad2.j.pickAgain, 'server rejects an order for the off-marked date (409, pick again)');
   // conflicting route text on D3: classify says Sacramento while the calendar says LA/SB
   main.cells.push(['FALSE', new Date(D4 + 'T12:00:00-08:00'), '', '', 'San Diego County']);
   await post('/api/admin/date-guard/refresh?key=' + ADMIN);
@@ -181,7 +181,9 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   const done6 = await waitFor(async () => (await get('/api/orders/' + o6.id)).order.scheduleStatus === 'saved', 12000);
   ok(done6 && orderRows(bridge, o6.id).length === 2, 'two failed attempts then success: exactly two rows');
   const attempts = fs.readFileSync(path.join(storage, 'data', 'sheet-sync-attempts.jsonl'), 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter((x) => x.orderId === o6.id);
-  ok(attempts.filter((a) => a.phase === 'fail').length === 2 && attempts.some((a) => a.phase === 'ok'), 'every attempt is logged (2 fail, 1 ok)');
+  // The first failed write now alerts the CAD inbox at once (go-live round table); that alert call goes through the same faulty bridge
+  // and uses up one injected fault, so the write itself may fail once or twice before it lands.
+  ok(attempts.filter((a) => a.phase === 'fail').length >= 1 && attempts.filter((a) => a.phase === 'fail').length <= 2 && attempts.some((a) => a.phase === 'ok'), `every attempt is logged (${attempts.filter((a) => a.phase === 'fail').length} fail, 1 ok)`);
   // crash after write: rows written, answer lost
   bridge.setFault({ mode: 'crashAfterWrite', count: 1 });
   const o7 = await placeAndPay(baseOrder(D4, { notes: 'crash after write', contact: { name: 'Crash C', email: 'cc@example.com', phone: '310-555-0177' } }));

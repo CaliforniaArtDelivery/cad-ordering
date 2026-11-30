@@ -12,3 +12,21 @@
 - Admin: `/admin?key=<ADMIN_KEY>` (the value lives only in the Render dashboard and the owner's secrets file).
 
 Steps: push this folder to a GitHub repo → Render → New → Blueprint → pick the repo → Apply.
+
+## Go-live safeguards (Nov 29, 2026; round table CAD-GOLIVE-ROUNDTABLE-001)
+- **QA orders never reach live Stripe** (`lib/golive-guards.js`, `lib/stripe-checkout.js`): with `LIVE_PAYMENTS=1`, an order with
+  an `@example.com` / QA email, a 555 phone, or a "not a real job" / "TEST ORDER" note (or `qa:true`, stored at creation) is refused
+  at Pay (403, nothing charged, no Stripe call). `sessionParams` refuses live params for such an order as a second check. The team
+  gets one alert per blocked order in case a real client was caught by a marker. `TEST_ONLY_MOCK_AS_LIVE` does not weaken this.
+- **Revalidation at submission and before checkout**: `/api/orders`, `/api/palomas/orders` and `/api/orders/:id/pay` re-read the
+  schedule calendar when it is over 60 s old (`SUBMIT_SCHEDULE_MAX_AGE_MS`), then check date, route day and time window. A choice
+  the schedule no longer supports gets 409 `{ pickAgain, timeConflict }` and the page returns to the dates step. If no calendar
+  younger than 30 min can be read, bookable/payable submissions get 503 (fail closed; quote requests still go through).
+- **Idempotency**: duplicate submissions return the existing order (checked before date checks); repeat or simultaneous Pay taps
+  reuse the order's open Checkout Session; Stripe webhook event ids are recorded (`data/stripe-events.json`, 45 days) and a repeat
+  event does nothing; mismatch / ACH-failure alerts fire once per session.
+- **Sheet-write failure**: a paid booking or quote request that fails to reach the SCHEDULE alerts the CAD inbox on the first
+  failure with the full order (client, dates, windows, addresses, pieces, payment), keeps retrying, reminds every 6 h, and sends
+  "Resolved: … now on the SCHEDULE" when it lands. The alert travels through the same Apps Script, so a fully dead bridge also
+  silences the alert (see open items in the round-table report).
+- Tests: `npm run test:golive` (offline: fake live key, Stripe stand-in `scripts/fixtures/fake-stripe-preload.js`, mock bridge).
