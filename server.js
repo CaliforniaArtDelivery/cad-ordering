@@ -605,7 +605,8 @@ const newOrderId = (all) => {
   do { id = 'CAD-' + Date.now().toString(36).toUpperCase().slice(-6) + (id ? crypto.randomBytes(1).toString('hex').toUpperCase() : ''); } while (all.some((o) => o.id === id));
   return id;
 };
-const payerCopy = (o) => (o.payer === 'other' && o.payerOther && /\S+@\S+\.\S+/.test(o.payerOther.email || '')
+// Partner orders (Paloma's): the partner's staff get NO emails at all, not even a payer copy (Chad, t2264u). Client only.
+const payerCopy = (o) => (!o.partnerOrder && o.payer === 'other' && o.payerOther && /\S+@\S+\.\S+/.test(o.payerOther.email || '')
   && String(o.payerOther.email).trim().toLowerCase() !== String((o.contact && o.contact.email) || '').trim().toLowerCase()
   ? { to: String(o.payerOther.email).trim(), name: o.payerOther.name || '' } : null);
 
@@ -692,12 +693,13 @@ app.post('/api/orders', async (req, res) => {
     if (pc) { const s2 = email.send('payer_quote', order, pc); update(order.id, (x) => x.emails.push(s2)); }
     // Every order gets an itemized email (Chad, Nov 25 2026): requests our team prices get the plain-text "request received" one.
     const deliverReq = async (to, forPayer) => {
-      const { subject, body } = email.requestText(findOrder(order.id), forPayer);
-      const r = await sheetSync.mail(to, subject, body);
+      const cur = findOrder(order.id), pn = forPayer && pc ? pc.name : '';
+      const { subject, body } = email.requestText(cur, forPayer, pn);
+      const r = await sheetSync.mail(to, subject, body, email.requestHtml(cur, forPayer, pn).html);
       update(order.id, (x) => { x.emailDelivery = [...(x.emailDelivery || []), { to, kind: 'request_received', ok: !!r.ok, error: r.ok ? undefined : r.error, at: new Date().toISOString() }]; });
       if (!r.ok && sheetSync.configured()) teamAlert(`REQUEST EMAIL FAILED for ${order.id}`, `The request-received email to ${to} did not send: ${r.error}. Please send it by hand.`);
     };
-    if (/\S+@\S+\.\S+/.test((order.contact && order.contact.email) || '')) deliverReq(String(order.contact.email).trim(), false).catch(() => {});
+    if (/\S+@\S+\.\S+/.test((order.contact && order.contact.email) || '') && !(order.partnerOrder && isPartnerAddress(order.contact.email))) deliverReq(String(order.contact.email).trim(), false).catch(() => {});
     if (pc) deliverReq(pc.to, true).catch(() => {});
   }
   res.json({ id: order.id, quote: order.quote, status: order.status, order: findOrder(order.id) });
@@ -728,13 +730,25 @@ function sendConfirmationEmails(id) {
   if (pc) { const s2 = email.send('payer_receipt', findOrder(id), pc); update(id, (x) => x.emails.push(s2)); }
   // Real delivery (Nov 23 2026): plain-text confirmation sent by the CAD Google account through the schedule bridge.
   const deliver = async (to, forPayer) => {
-    const { subject, body } = email.confirmationText(findOrder(id), forPayer);
-    const r = await sheetSync.mail(to, subject, body);
+    const cur = findOrder(id), pn = forPayer && pc ? pc.name : '';
+    const { subject, body } = email.confirmationText(cur, forPayer, pn);
+    const r = await sheetSync.mail(to, subject, body, email.confirmationHtml(cur, forPayer, pn).html);
     update(id, (x) => { x.emailDelivery = [...(x.emailDelivery || []), { to, ok: !!r.ok, error: r.ok ? undefined : r.error, at: new Date().toISOString() }]; });
     if (!r.ok) teamAlert(`CONFIRMATION EMAIL FAILED for ${id}`, `The booking confirmation to ${to} did not send: ${r.error}. Please send it by hand.`);
   };
-  if (/\S+@\S+\.\S+/.test((o.contact && o.contact.email) || '')) deliver(String(o.contact.email).trim(), false).catch(() => {});
+  // The client confirmation goes to the client only. Paloma's (partner) addresses never get the client version (Chad, t2259u).
+  if (/\S+@\S+\.\S+/.test((o.contact && o.contact.email) || '') && !(o.partnerOrder && isPartnerAddress(o.contact.email))) deliver(String(o.contact.email).trim(), false).catch(() => {});
   if (pc) deliver(pc.to, true).catch(() => {});
+}
+// A partner's own inbox (Paloma's): any address on the partner's email domain or the partner contact email.
+function isPartnerAddress(addr) {
+  const e = String(addr || '').trim().toLowerCase();
+  if (!e) return false;
+  let pal = '';
+  try { pal = String(require('./lib/palomas').PARTNER_EMAIL || '').trim().toLowerCase(); } catch (_) {}
+  if (pal && e === pal) return true;
+  const dom = pal.split('@')[1] || '';
+  return !!dom && !/^(gmail|yahoo|icloud|outlook|hotmail|aol|me|mac|comcast|sbcglobal)\./.test(dom) && e.endsWith('@' + dom);
 }
 // Payment is confirmed server-side (webhook or pay call). The booking is only CONFIRMED to the customer once the schedule row is
 // durably saved: until then the order shows scheduleStatus "pending" (exception queue + alert to Samantha if it keeps failing).

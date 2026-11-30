@@ -124,12 +124,14 @@ function authOk_(s) {
   var d = 0; for (var i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ got.charCodeAt(i);
   return d === 0;
 }
-function alertMail_(subject, body, to) {
+function alertMail_(subject, body, to, html, name) {
   try {
     var key = 'AL:' + String(subject || '').slice(0, 80);
     var last = Number(props_().getProperty(key) || 0);
     if (last && Date.now() - last < 60 * 60 * 1000) { console.error('alert mail rate-limited: ' + subject); return { sent: false, rateLimited: true }; }
-    MailApp.sendEmail(to || props_().getProperty('ALERT_EMAIL') || 'contact@californiaartdelivery.com', subject, body);
+    var dest = to || props_().getProperty('ALERT_EMAIL') || 'contact@californiaartdelivery.com';
+    if (html) MailApp.sendEmail({ to: dest, subject: subject, body: body, htmlBody: String(html), name: String(name || 'California Art Delivery') });
+    else MailApp.sendEmail(dest, subject, body);
     props_().setProperty(key, String(Date.now()));
     return { sent: true };
   } catch (e) { console.error('alert mail failed: ' + e); return { sent: false, error: String(e) }; }
@@ -156,7 +158,7 @@ function doPost(e) {
     if (b.action === 'seedCalendar') return json_(handleSeed_(b));
     if (b.action === 'reconcile') return json_(handleReconcile_(b));
     if (b.action === 'migrate') return json_(migrateToOneTab());
-    if (b.action === 'alert') { var ar = alertMail_(String(b.subject || 'CAD sheet alert'), String(b.body || ''), b.to); return json_({ ok: true, sent: !!(ar && ar.sent), rateLimited: !!(ar && ar.rateLimited), error: (ar && ar.error) || '' }); }
+    if (b.action === 'alert') { var ar = alertMail_(String(b.subject || 'CAD sheet alert'), String(b.body || ''), b.to, b.html || '', b.name || ''); return json_({ ok: true, sent: !!(ar && ar.sent), rateLimited: !!(ar && ar.rateLimited), error: (ar && ar.error) || '' }); }
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) {
     alertMail_('ALERT: schedule bridge error' + (b.orderId ? ' for ' + b.orderId : ''), String(err) + '\n' + (err && err.stack || ''));

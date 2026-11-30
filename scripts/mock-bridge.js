@@ -82,7 +82,7 @@ function startBridge({ seed, secret = 'test-secret-0123456789abcdef', port = 0 }
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; }, getProperties: () => ({ ...props }) }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ _t: t, setMimeType() { return this; }, getContent() { return this._t; } }) },
     Logger: { log() {} },
-    MailApp: { sendEmail: (to, subject, body) => { mails.push({ to, subject, body }); } },
+    MailApp: { sendEmail: (to, subject, body) => { if (to && typeof to === 'object') mails.push({ to: to.to, subject: to.subject, body: to.body, html: to.htmlBody, name: to.name }); else mails.push({ to, subject, body }); } },
     Utilities: { base64Decode: (s) => Array.from(Buffer.from(String(s), 'base64')), newBlob: (bytes, mime, name) => ({ bytes, mime, name }), formatDate: (d, tz, f) => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); return p; } },
     ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create() {} }) }) }), deleteTrigger() {} },
   };
