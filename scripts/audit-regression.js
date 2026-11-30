@@ -48,7 +48,7 @@ async function run(BASE, errors, { dataRoot = process.env.STORAGE_DIR || ROOT, a
   if (!sfDays.length || sfDays.some((d) => ![3, 5].includes(new Date(d.date + 'T12:00:00Z').getUTCDay()))) errors.push('routing: 1800 Laguna St 94109 should only get Wed/Fri Bay Area days');
 
   // ---- 2. Holidays (P1-28) and customer route labels (P0-10) ----
-  ['2027-01-18', '2027-02-15', '2027-05-31', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24', '2027-12-25'].forEach((d) => {
+  ['2027-05-31', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24', '2027-12-25'].forEach((d) => {
     if (!config.scheduling.blackoutDates.includes(d)) errors.push(`holidays: ${d} should be blacked out`);
   });
   const allDays = ['90069', '94109', '92618', '93921', '96145', '92262', '92037', '93711']

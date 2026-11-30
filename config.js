@@ -430,8 +430,8 @@ module.exports = {
 
       // 2027
       '2027-01-01', // New Year's Day
-      '2027-01-18', // Martin Luther King Jr. Day
-      '2027-02-15', // Presidents' Day
+      // 2027-01-18 (MLK) and 2027-02-15 (Presidents' Day): Chad confirmed the routes run (t2180u).
+      // SCHEDULE 2027 already lists the usual Monday "LA (all day)/SB (late afternoon/evening)" route those days.
       '2027-03-28', // Easter Sunday
       '2027-05-31', // Memorial Day
       '2027-06-18', '2027-06-19', // Juneteenth (Sat) and observed Fri

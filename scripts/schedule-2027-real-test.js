@@ -24,7 +24,13 @@ const A = (street, city, zip, x = {}) => ({ street, city, zip, state: 'CA', cont
   ok(at('2027-01-11').region === 'SoCal' && at('2027-01-11').site.join() === 'Los Angeles', 'Mon Jan 11: Los Angeles, South week', at('2027-01-11'));
   ok(!at('2027-01-08').site.some((s) => /Marin|Healdsburg/.test(s)), 'Fri Jan 8: no Marin / Healdsburg (not on "SF/Silicon Valley (late & if quick)")', at('2027-01-08').site);
   ok(at('2027-01-08').site.includes('San Francisco (quick stop)') && at('2027-01-08').site.includes('San Jose (quick stop)'), 'Fri Jan 8: SF + San Jose late quick stops kept', at('2027-01-08').site);
-  ok(!at('2027-01-01').site.length && !at('2027-01-18').site.length && !at('2027-02-15').site.length, 'New Year, MLK, Presidents Day not offered');
+  ok(!at('2027-01-01').site.length, 'New Year\'s Day not offered');
+  // Chad t2180u: MLK (Mon Jan 18) and Presidents' Day (Mon Feb 15) run. Same route and week as a normal
+  // LA/SB Monday on a North week (e.g. Mon Feb 1): "LA (all day)/SB (late afternoon/evening)".
+  const laSbMon = (iso) => at(iso).region === 'NorCal' && at(iso).site.join(', ') === 'Los Angeles, Santa Barbara (en route)';
+  ok(laSbMon('2027-02-01'), 'Mon Feb 1 (normal LA/SB Monday on a North week): Los Angeles + Santa Barbara', at('2027-02-01'));
+  ok(laSbMon('2027-01-18'), 'Mon Jan 18 (MLK, confirmed): same LA/SB route and NorCal week as Feb 1', at('2027-01-18'));
+  ok(laSbMon('2027-02-15'), 'Mon Feb 15 (Presidents\' Day, confirmed): same LA/SB route and NorCal week as Feb 1', at('2027-02-15'));
   ok(at('2027-03-31').site.includes('San Francisco'), 'Wed Mar 31: Bay Area route offered');
 
   console.log('\n[B] 2027 writes go to SCHEDULE 2027 (v7 bridge props)');

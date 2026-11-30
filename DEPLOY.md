@@ -36,6 +36,8 @@ Steps: push this folder to a GitHub repo → Render → New → Blueprint → pi
 - Site fixes: week region (NorCal/SoCal) now follows the sheet's route text for that week (anchor alternation only when the week has
   no route text); rows that say "no stops unless confirmed" / "prep for" / "load van" are not route days (Mon Jan 4 2027);
   Friday "SF/Silicon Valley (late & if quick)" quick stop is SF + Peninsula/Silicon Valley ZIPs only (never Marin / Healdsburg).
+  Mon Jan 18 2027 (MLK) and Mon Feb 15 2027 (Presidents' Day) are offered: Chad confirmed the routes run (t2180u). Each is the
+  usual Monday "LA (all day)/SB (late afternoon/evening)" route on that North week, same windows and labels as Mon Feb 1.
 - Writes: live (LIVE_PAYMENTS=1) 2027 orders go to "SCHEDULE 2027" automatically (LIVE_TAB_NAME=SCHEDULE 2026, year swapped).
   Optional explicit form: LIVE_YEAR_TABS = {"2026":"SCHEDULE 2026","2027":"SCHEDULE 2027"}.
   Real (non-QA) orders go to the REAL SCHEDULE whether or not LIVE_PAYMENTS is on (8015ff9; Nov 29: also when the client used
