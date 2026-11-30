@@ -59,18 +59,27 @@ function verifyOrder(o, rows) {
     if (o.contact && o.contact.email && !has(J, o.contact.email)) bad('CRITICAL', `${tag}: client email missing from notes`);
     if (o.contact && o.contact.phone && !hasPhone(J, o.contact.phone)) bad('CRITICAL', `${tag}: client phone missing from notes`);
     if (o.notes && String(o.notes).trim() && !has(J, String(o.notes).trim())) bad('CRITICAL', `${tag}: client notes lost`);
+    if (o.payment && o.payment.status === 'pay_later' && !/PAY LATER: PAYMENT DUE, collect before or at delivery/.test(J)) bad('WARNING', `${tag}: PAY LATER mark missing from Update Notes`);
     if (o.rush && !/RUSH/.test(J)) bad('WARNING', `${tag}: rush flag missing`);
     if ((o.items || []).some((it) => num(it.weight) > 150) && !/NEED HELPER/.test(r[L('G')])) bad('CRITICAL', `${tag}: heavy piece but Job Assignments is not NEED HELPER`);
-    if (i === 0) { // price and payment on the first row only
+    // Price and payment sit on ONE row: the first, except a Paloma's order the client pays (delivery leg, lib/schedule.js paymentLeg).
+    const payIdx = o.partnerOrder && (o.partnerInfo || {}).payer === 'client' && legs.length === 2 ? 1 : 0;
+    if (i === payIdx) {
       // Amount Due is what is still owed (Dot CHANGES REQUIRED, Nov 25 2026, 086f70d): 0 once paid in full, the balance after a
       // deposit, and the whole amount while a bank (ACH) payment is still processing (Chad, Nov 26 2026, c69f38b).
       const q = o.quote || {}, st = String((o.payment && o.payment.status) || ''), r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
       const due = st === 'paid' ? (q.paymentPlan === 'deposit' ? r2(q.balanceDue) : 0)
         : st === 'ach_processing' ? r2((q.paymentPlan === 'deposit' ? Number(q.balanceDue || 0) : 0) + Number((o.payment && o.payment.amount) || 0))
+        : st === 'pay_later' ? r2(q.total) // Paloma's pay-later: booked, nothing paid, the whole total is owed
         : r2(q.dueNow != null ? q.dueNow : q.total);
       if (num(r[L('AE')]) !== due) bad('CRITICAL', `${tag}: Amount Due ${r[L('AE')]} should be ${due}`);
       if (o.payment && ['paid'].includes(o.payment.status) && num(r[L('AG')]) !== Number(o.payment.amount)) bad('CRITICAL', `${tag}: Amount Paid ${r[L('AG')]} should be ${o.payment.amount}`);
       if (o.payment && o.payment.ref && !has(r[L('AI')], o.payment.ref)) bad('WARNING', `${tag}: payment reference missing`);
+      // Pay later: AMT DUE with Amount Paid 0 (or blank) is the expected state, never CRITICAL. Missing PAY LATER marks are warnings.
+      if (st === 'pay_later') {
+        if (String(r[L('AF')]) !== 'AMT DUE') bad('WARNING', `${tag}: pay-later Payment Status "${r[L('AF')]}" (expected AMT DUE until the team collects)`);
+        if (!/^PAY LATER: client prefers /.test(String(r[L('AI')]))) bad('WARNING', `${tag}: Payment Notes should start with "PAY LATER: client prefers"`);
+      }
     } else if (String(r[L('AE')]) !== 'X') bad('WARNING', `${tag}: second row should show X for Amount Due`);
   });
   return out;

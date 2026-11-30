@@ -355,6 +355,40 @@ const teamAlert = async (subject, body, o) => {
     return { ok: false, error: e.message };
   }
 };
+const PAY_LATER_METHODS = ['card', 'cash', 'check'];
+const PAY_LATER_WORD = { card: 'card', cash: 'cash', check: 'check' };
+const longDayPT = (iso) => (iso ? new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : 'date to be set');
+function payLaterAlertText(o) {
+  const c = o.contact || {}, sc = o.schedule || {}, info = o.partnerInfo || {}, q = o.quote || {};
+  const m = PAY_LATER_WORD[(o.payment || {}).preferred] || 'card';
+  const Z = (config.payment && config.payment.zelle) || {};
+  const amt = Number(q.total || 0);
+  const subject = `PAYMENT STILL NEEDS TO BE COLLECTED: ${o.id} (client prefers ${m})`;
+  const body = [
+    `${o.id} was booked through the Paloma's link without payment. The client was told they are booked, and they are.`,
+    '',
+    `Client: ${c.name || ''}`,
+    `Phone: ${schedule.tidyPhone(c.phone || '') || c.phone || ''}`,
+    `Email: ${c.email || ''}`,
+    `Pickup: ${longDayPT(sc.date)} (${info.pickupLocation || 'Paloma\'s'})`,
+    `Delivery: ${longDayPT(sc.deliveryDate || sc.date)} (${[(o.dropoff || {}).city, (o.dropoff || {}).zip].filter(Boolean).join(' ')})`,
+    `Amount due: $${amt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+    `Client prefers: ${m}`,
+    `Placed by: ${info.placedBy || ''} (Paloma's)`,
+    '',
+    'What to do:',
+    `1. Call the client to finalize the booking and collect payment: Zelle preferred (${Z.email || 'contact@californiaartdelivery.com'}, memo ${o.id}), or card.`,
+    '2. Only if the client insists: cash or check at delivery. Note it in Payment Notes so the driver collects it.',
+    '3. Then update Payment Status, Pymnt method and Payment Notes on the schedule.',
+  ].join('\n');
+  return { subject, body };
+}
+function payLaterAlert(o) {
+  if (!o) return;
+  const { subject, body } = payLaterAlertText(o);
+  update(o.id, (x) => { x.payLaterAlert = { subject, at: new Date().toISOString() }; });
+  return teamAlert(subject, body, o);
+}
 function quoteAlertWhy(o) {
   const why = [];
   if (o.unverifiedAddress) why.push('unverified address');
@@ -759,8 +793,9 @@ function finalize(id, payment) {
   if (!o) return null;
   const cur = findOrder(id);
   // Paid bookings that trip a Date Guard rule (remote area, Monday OC, NEED HELPER, oversized, no street number): the team checks them.
-  if (firstConfirm && cur.review && (cur.review.reasons || []).length && !cur.rush) teamAlert(`CHECK PAID BOOKING ${cur.id} (${(cur.review.kinds || []).join(', ')})`,
-    `Order ${cur.id} is PAID and booked online. Call the client to confirm the date and arrival window.\n`
+  const later = !!(cur.payment && cur.payment.status === 'pay_later');
+  if (firstConfirm && cur.review && (cur.review.reasons || []).length && !cur.rush) teamAlert(`CHECK ${later ? 'BOOKING' : 'PAID BOOKING'} ${cur.id} (${(cur.review.kinds || []).join(', ')})`,
+    `Order ${cur.id} is ${later ? 'booked online WITHOUT payment (PAY LATER, see the PAYMENT STILL NEEDS TO BE COLLECTED alert)' : 'PAID and booked online'}. Call the client to confirm the date and arrival window.\n`
     + `Client: ${(cur.contact || {}).name || ''} ${(cur.contact || {}).phone || ''} ${(cur.contact || {}).email || ''}\n`
     + `Date(s): ${(cur.schedule || {}).date || 'none'}${(cur.schedule || {}).deliveryDate ? ' / delivery ' + cur.schedule.deliveryDate : ''}\n`
     + `Check: ${(cur.review.reasons || []).map((r) => r.text).join(' | ')}`
@@ -809,6 +844,8 @@ app.post('/api/orders/:id/pay', async (req, res) => {
   if (o.status === 'confirmed' && st === 'paid' && PS.unpaidBalance(o) <= 0) return res.json({ order: o });
   if (o.status === 'confirmed' && st === 'ach_processing') return res.json({ order: o, paymentStatus: 'Payment processing' });
   if (o.status === 'confirmed' && st === 'zelle_requested') return res.json({ order: o, paymentStatus: 'Zelle payment requested' });
+  // Pay later: already booked; the team collects by phone and updates the schedule by hand (finalize() would not record a payment).
+  if (o.status === 'confirmed' && st === 'pay_later') return res.status(409).json({ error: 'This booking is already on our schedule. Our team will contact the client to arrange payment.', payLater: true });
   if (o.quote.paymentPlan === 'quote' || !o.quote.dueNow) return res.status(400).json({ error: 'No amount is due until CAD approves a price.' });
   // 1. QA guard (round table): a QA-marked order never reaches a LIVE Stripe checkout (no session, no Stripe customer).
   { const block = GUARDS.liveCheckoutBlock(o, !!stripe && LIVE.on()); if (block) { qaBlockedAlert(o, block); return res.status(403).json({ error: GUARDS.QA_PAY_MSG, qaBlocked: true }); } }
@@ -1100,7 +1137,12 @@ app.post('/api/palomas/orders', async (req, res) => {
   const b = req.body || {};
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object');
-  if ((b.courtesy || b.payer === 'palomas') && (codeBlocked(req) || !PAL.staffCodeOk(b.pin))) { codeMiss(req); return res.status(403).json({ error: 'That option isn’t available.' }); }
+  if ((b.courtesy || b.payer === 'palomas' || b.payLater) && (codeBlocked(req) || !PAL.staffCodeOk(b.pin))) { codeMiss(req); return res.status(403).json({ error: 'That option isn’t available.' }); }
+  // Pay-later backup (Chad t2265u/t2266u, PALOMAS-PAYLATER-001): staff code only, client pays (never Paloma's Pay, never the payment
+  // link), and the client's preferred method must be one of card / cash / check. Paying now stays the normal path.
+  const payLater = b.payLater ? String((b.payLater && b.payLater.method) || '').trim().toLowerCase() : '';
+  if (b.payLater && !PAY_LATER_METHODS.includes(payLater)) return res.status(400).json({ error: 'Select how the client prefers to pay: Card, Cash or Check.', payLaterMethod: true });
+  if (payLater && (b.payer === 'palomas' || b.payMode === 'link')) return res.status(400).json({ error: 'Book now, client pays later can’t be combined with Paloma’s Pay or a payment link.' });
   // Same safeguards as the main flow: a repeat submission returns the existing order (before any date check), and the calendar is
   // re-read from the real schedule before the dates are checked.
   const fp = fingerprint(b);
@@ -1139,7 +1181,7 @@ app.post('/api/palomas/orders', async (req, res) => {
   const outOfState = isOutOfState({ service: 'pickup_delivery', pickup, dropoff });
   const palomasPays = b.payer === 'palomas';
   const partnerInfo = {
-    payer: palomasPays ? 'palomas' : 'client', payMode: b.payMode === 'link' ? 'link' : 'now',
+    payer: palomasPays ? 'palomas' : 'client', payMode: b.payMode === 'link' ? 'link' : payLater ? 'later' : 'now',
     placedBy: placedName, pickupLocation: PAL.PICKUPS[b.pickupLocation].label, courtesy: !!b.courtesy,
     standard: q.standard, partnerPrice: q.partner, volumeOff: q.volumeOff, courtesyOff: q.courtesyOff,
   };
@@ -1255,7 +1297,16 @@ app.post('/api/palomas/orders', async (req, res) => {
   const rvp = RULES.review(order);
   if (rvp.kinds.length) order.review = rvp;
   { const held = holdSlots(order, b.payMode === 'link'); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please pick another date.', full: held.full, timeConflict: true, pickAgain: true }); }
+  if (payLater) order.partnerInfo = { ...order.partnerInfo, payLater };
   const all = load(); all.unshift(order); save(all);
+  if (payLater) {
+    // Booked now without payment: same checks, holds and schedule write as a paid booking; the sheet says AMT DUE / PAY LATER and
+    // the team gets one "PAYMENT STILL NEEDS TO BE COLLECTED" alert. The client gets the normal warm confirmation (client only).
+    const payment = { method: 'pay_later', status: 'pay_later', preferred: payLater, amount: 0, requestedAt: new Date().toISOString() };
+    const done = finalize(order.id, payment) || findOrder(order.id);
+    payLaterAlert(done);
+    return res.json({ id: order.id, status: done.status, quote: { total: q.total, dueNow: q.payment.dueNow }, order: done, payLater: true });
+  }
   let linkEmail;
   if (b.payMode === 'link') {
     const sent = email.send('payment_link', order);
@@ -1361,7 +1412,7 @@ app.get('/api/sync-status', (_, res) => res.json({ ...sheetSync.status(), dayChe
 sheetSync.start({
   orders: () => load(), find: (id) => findOrder(id),
   saved: (id, result) => { try { require('./lib/sheet-days').bump(findOrder(id)); } catch {} update(id, (x) => { x.scheduleStatus = 'saved'; x.scheduleSavedAt = new Date().toISOString(); x.scheduleRef = result; }); if (sheetSync.configured()) sendConfirmationEmails(id);
-    try { const o = findOrder(id); if (o && !schedule.isTestOrder(o) && !(result && result.test)) teamAlert(`NEW ONLINE ORDER on the schedule: ${id}`, `Order ${id} ${schedule.isMockPayment(o) ? 'went through the test checkout (online payments are off): PAYMENT NOT COLLECTED, nothing was charged. Its' : 'was paid and its'} rows are saved on the ${(result && result.tab) || 'SCHEDULE 2026'} tab (first row ${(result && result.firstRow) || '?'}).\nClient: ${(o.contact || {}).name || ''} ${(o.contact || {}).phone || ''}\nDate(s): ${(o.schedule || {}).date || ''}${(o.schedule || {}).deliveryDate ? ' / delivery ' + o.schedule.deliveryDate : ''}\nService: ${o.serviceLabel || o.service}\nThe independent checker re-reads the rows every 30 minutes and alerts on any mismatch.`, { ...o, id: undefined }); } catch {}
+    try { const o = findOrder(id); if (o && !schedule.isTestOrder(o) && !(result && result.test)) teamAlert(`NEW ONLINE ORDER on the schedule: ${id}`, `Order ${id} ${schedule.isMockPayment(o) ? 'went through the test checkout (online payments are off): PAYMENT NOT COLLECTED, nothing was charged. Its' : (o.payment && o.payment.status === 'pay_later') ? 'was booked WITHOUT payment (PAY LATER: payment still needs to be collected) and its' : 'was paid and its'} rows are saved on the ${(result && result.tab) || 'SCHEDULE 2026'} tab (first row ${(result && result.firstRow) || '?'}).\nClient: ${(o.contact || {}).name || ''} ${(o.contact || {}).phone || ''}\nDate(s): ${(o.schedule || {}).date || ''}${(o.schedule || {}).deliveryDate ? ' / delivery ' + o.schedule.deliveryDate : ''}\nService: ${o.serviceLabel || o.service}\nThe independent checker re-reads the rows every 30 minutes and alerts on any mismatch.`, { ...o, id: undefined }); } catch {}
   },
   exception: (id) => update(id, (x) => { x.scheduleStatus = 'exception'; }),
 });

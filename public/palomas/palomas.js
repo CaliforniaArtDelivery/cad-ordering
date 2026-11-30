@@ -10,7 +10,7 @@ const num = (v) => { const n = Number(String(v ?? '').replace(/[,$\s]/g, '')); r
 let CFG = null;
 const S = {
   placedBy: '', placedOther: '', pickup: 'salinas', items: [], courtesy: false, staffOpen: false, payOpen: false, unlocked: false, pin: '', pinFor: '', pinVal: '', puMore: false, deMore: false, undo: null, staffMsg: '', staffVal: '', puFrom: '', deFrom: '',
-  payer: 'client', card: '', exp: '', cvc: '', payError: '', quoteBusy: false,
+  payer: 'client', card: '', exp: '', cvc: '', payError: '', quoteBusy: false, payLaterOpen: false, payLaterMethod: '', payLaterTried: false,
   pickupDate: '', deliveryDate: '', puDays: [], deDays: [], quote: null, submitting: false, errors: [], showErrors: false,
   avail: null, quoteOnly: false,
   dedicatedPickup: false, dedicatedDelivery: false, customDate: false, customDateNote: '', dedicatedBlocked: null, dedicatedWhy: null, dedicatedNear: null,
@@ -36,7 +36,7 @@ const isHungPal = (it) => !!(it && (HUNG_PAL.includes(it.kind) || /^(painting|ph
 const hungPalItems = () => S.items.filter(isHungPal);
 const track = (name, extra) => { try { fetch('/api/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, ...(extra || {}) }) }); } catch (_) { /* ignore */ } };
 const payload = (payMode = 'now') => ({
-  payer: S.payer, payMode, service: (S.service === 'delivery_install' || S.installUpsell === 'ask') ? 'delivery_install' : 'pickup_delivery',
+  payer: S.payer, payMode: payMode === 'later' ? 'now' : payMode, ...(payMode === 'later' ? { payLater: { method: S.payLaterMethod } } : {}), service: (S.service === 'delivery_install' || S.installUpsell === 'ask') ? 'delivery_install' : 'pickup_delivery',
   placedBy: { name: S.placedBy, other: S.placedOther }, pickupLocation: S.pickup, courtesy: S.courtesy, ...(S.unlocked ? { pin: S.pin } : {}),
   items: S.items.map((i) => ({ name: i.name, kind: i.kind, qty: i.qty, catalogId: i.catalogId, custom: !!i.custom, w: i.w, h: i.h, value: i.value, ...(i.custom ? { d: i.d, weight: i.weight, weightUnsure: !!i.weightUnsure, photos: i.photos || [], photoLater: !!i.photoLater } : {}), ...(isHungPal(i) ? { hardware: i.hardware || '', hangHeight: i.hangHeight || '', hangWhere: i.hangWhere || '', hangWhereOther: i.hangWhereOther || '', centerHeight: i.centerHeight || '' } : {}) })),
   delivery: { ...delivery(), wallType: S.wallType || '' }, access: needsDeliveryAccess() ? access() : { mode: 'ground', hours: ($('#aHours') && $('#aHours').value.trim()) || '' },
@@ -210,6 +210,7 @@ async function submitStaff(e) {
 }
 function clearStaff() {
   S.unlocked = false; S.pin = ''; S.courtesy = false; S.staffOpen = false; S.payOpen = false; S.pinFor = ''; S.staffMsg = ''; S.staffVal = '';
+  S.payLaterOpen = false; S.payLaterMethod = ''; S.payLaterTried = false;
   if (S.payer === 'palomas') S.payer = 'client';
   renderSummary(); runQuote();
 }
@@ -248,7 +249,25 @@ function payBlock(q) {
   h += `<button type="button" class="btn primary wide" id="place" ${S.submitting || offline || S.quoteBusy ? 'disabled' : ''}>${S.submitting ? 'Processing…' : S.quoteBusy ? 'Updating estimate…' : 'Pay &amp; lock in delivery'}</button>`;
   if (S.payer === 'client') h += `<p class="linkrow"><button type="button" class="linkbtn" id="sendLink" ${S.submitting ? 'disabled' : ''}>Client can't pay now? Email them a payment link.</button></p>
     <p class="mini linknote">We email the client a link. The delivery isn't scheduled until it's paid.</p>`;
+  h += payLaterBlock();
   return h;
+}
+/* Pay-later backup (Chad t2265u/t2266u): only after a valid staff code, client payer only. A quiet text link, collapsed by default;
+   paying now stays the big primary button above. The server re-checks the code, the payer and the method. */
+const PAY_LATER_OPTS = [['card', 'Card'], ['cash', 'Cash'], ['check', 'Check']];
+function payLaterBlock() {
+  if (!S.unlocked || S.payer !== 'client') return '';
+  const st = S.payLaterMethod ? 'need-ok' : S.payLaterTried ? 'bad' : 'req-glow';
+  return `<div class="paylater"><p class="linkrow"><button type="button" class="linkbtn" id="payLaterToggle" aria-expanded="${S.payLaterOpen ? 'true' : 'false'}" aria-controls="payLaterPanel" ${S.submitting ? 'disabled' : ''}>Client can't pay today?</button></p>
+    ${S.payLaterOpen ? `<div class="pl-panel" id="payLaterPanel">
+      <p class="mini pl-why">Paying now secures your client's delivery. If they truly can't, we'll book it now and our team will contact the client to finalize the booking.</p>
+      <fieldset class="pl-methods ${st}" ${S.payLaterTried && !S.payLaterMethod ? 'aria-invalid="true"' : ''}><legend>Select how the client prefers to pay:</legend>
+        <div class="pl-opts">${PAY_LATER_OPTS.map(([v, l]) => `<label class="pl-opt ${S.payLaterMethod === v ? 'on' : ''}"><input type="radio" name="payLaterMethod" value="${v}" ${S.payLaterMethod === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+        ${S.payLaterTried && !S.payLaterMethod ? '<p class="mini pl-err" role="alert">Select how the client prefers to pay.</p>' : ''}
+      </fieldset>
+      <button type="button" class="btn ghost pl-book" id="payLaterBtn" ${S.submitting || S.quoteBusy ? 'disabled' : ''}>Book now, client pays later</button>
+      <p class="mini pl-help">Our team will call the client to arrange payment.</p>
+    </div>` : ''}</div>`;
 }
 function renderSummary() {
   const box = $('#sumBody'); const q = S.quote;
@@ -571,6 +590,8 @@ async function place(mode = 'now', wallet = '') {
     markBad(errs); return;
   }
   const special = isQuoteRequest();
+  if (mode === 'later' && (special || !S.unlocked || S.payer !== 'client')) return;
+  if (mode === 'later' && !S.payLaterMethod) { S.payLaterTried = true; renderSummary(); const f = $('#payLaterPanel input'); if (f) f.focus({ preventScroll: false }); return; }
   const card = S.card.replace(/\s/g, '');
   if (!special && mode === 'now' && !wallet && !CFG.pay.stripe && CFG.pay.testMode && !/^\d{15,16}$/.test(card)) { S.payError = 'Enter a card number (test: 4242 4242 4242 4242), or use Apple Pay / Google Pay.'; renderSummary(); return; }
   S.submitting = true; renderSummary();
@@ -589,6 +610,7 @@ async function place(mode = 'now', wallet = '') {
   if (special) { S.submitting = false; return showDone(j, S.customDate ? 'custom' : undefined); }
   if (j.order && j.order.status === 'pending_approval') { S.submitting = false; return showDone(j, 'review'); }
   if (mode === 'link') { S.submitting = false; return showDone(j, 'link'); }
+  if (mode === 'later') { S.submitting = false; if (j.order && j.order.status === 'confirmed') return showDone(j, 'later'); return fail('Please try again.', "We couldn't place that order."); }
   if (j.order && j.order.status === 'confirmed') { S.submitting = false; return showDone(j, 'paid'); }
   const paid = await api(`/api/orders/${encodeURIComponent(j.id)}/pay`, wallet ? { method: wallet } : { method: 'card', card });
   if (!paid.ok && paid.j && (paid.j.pickAgain || paid.j.timeConflict)) return pickDatesAgain(paid.j.error);
@@ -626,7 +648,10 @@ function showDone(j, how) {
   const hasInvoice = !!(o.invoice && (o.invoice.issuedAt || o.invoice.number || o.invoice.id));
   const palomasPending = (S.payer === 'palomas' || (o.partnerInfo && o.partnerInfo.payer === 'palomas')) && !reallyPaid && !processing && how !== 'link' && !shipping && !reviewHold;
   const day = (s) => (s ? new Date(s + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : '');
-  const sub = customReq
+  const later = how === 'later' || paySt === 'pay_later';
+  const sub = later
+    ? ''
+    : customReq
     ? ` · We’ll schedule it and confirm the date with you before anything is charged. We’ll email ${esc(d.email)}.`
     : reviewHold
     ? ` · ${esc((o.quote || {}).quoteNote || 'Our team confirms the date within 1 business day.')} We’ll email ${esc(d.email)} a payment link once confirmed. No charge until then.`
@@ -638,8 +663,8 @@ function showDone(j, how) {
     : hasInvoice ? ' · invoiced. Payment is still pending.'
     : ' · booked, payment pending.';
   $('#main').innerHTML = `<div class="done"><div class="ck">✓</div>
-    <h2>${customReq ? 'Custom date requested' : reviewHold ? 'Date held, team confirming' : shipping ? (heavy ? 'Sent for team review' : 'Shipping quote requested') : how === 'link' ? (linkOk ? 'Payment link sent' : 'Payment link not sent') : reallyPaid ? 'Delivery locked in' : processing ? 'Payment processing' : hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</h2>
-    <p class="sub">Order <b>${esc(o.id || j.id)}</b>${sub}</p>
+    <h2>${later ? 'Booked.' : customReq ? 'Custom date requested' : reviewHold ? 'Date held, team confirming' : shipping ? (heavy ? 'Sent for team review' : 'Shipping quote requested') : how === 'link' ? (linkOk ? 'Payment link sent' : 'Payment link not sent') : reallyPaid ? 'Delivery locked in' : processing ? 'Payment processing' : hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</h2>
+    ${later ? `<p class="sub">${esc(d.name)} is scheduled for ${esc(day(S.deliveryDate || S.pickupDate))}. Our team will contact them to finalize the booking.</p><p class="sub">Order <b>${esc(o.id || j.id)}</b></p>` : `<p class="sub">Order <b>${esc(o.id || j.id)}</b>${sub}</p>`}
     <div class="box">
       <p><b>Placed by</b> ${esc(S.placedBy === 'Other' ? S.placedOther : S.placedBy)}</p>
       <p><b>Pickup</b> ${esc(S.pickup === 'salinas' ? 'Salinas warehouse, 329 Rianda St' : 'Carmel-by-the-Sea showroom, Ocean Ave at Mission St')}${S.pickupDate && !shipping ? ' · ' + esc(day(S.pickupDate)) : ''}</p>
@@ -648,7 +673,7 @@ function showDone(j, how) {
       ${shipping ? '' : (((j.order || {}).quote || {}).lines || []).filter((l) => l.label === "Manager's courtesy").map((l) => `<p><b>Manager's courtesy</b> −${usd(Math.abs(l.amount))}</p>`).join('')}
       ${shipping ? '' : `<p><b>${reviewHold || customReq ? 'Estimated total' : 'Total'}</b> ${usd(q.total)}${S.courtesy ? " (Manager's courtesy)" : ''}</p>`}
       ${shipping ? '' : `<p class="mini">${esc(q.accessFeeNote || (j.order && j.order.quote && j.order.quote.accessFeeNote) || '')}</p>`}
-      ${shipping || reviewHold || how === 'link' ? '' : (reallyPaid ? `<p><b>Paid</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}${o.quote && o.quote.balanceDue ? ' · balance ' + usd(o.quote.balanceDue) + ' due ' + esc(o.quote.balanceWhen || '') : ''} · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : processing ? `<p><b>Payment processing</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}</p>` : `<p><b>${hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</b> ${usd(q.dueNow || q.total)}</p>`)}
+      ${later ? `<p><b>Amount due</b> ${usd(q.total)} · our team will call the client to arrange payment</p>` : shipping || reviewHold || how === 'link' ? '' : (reallyPaid ? `<p><b>Paid</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}${o.quote && o.quote.balanceDue ? ' · balance ' + usd(o.quote.balanceDue) + ' due ' + esc(o.quote.balanceWhen || '') : ''} · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : processing ? `<p><b>Payment processing</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}</p>` : `<p><b>${hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</b> ${usd(q.dueNow || q.total)}</p>`)}
     </div>
     <button class="btn primary" id="again" type="button">Place another order</button></div>`;
   $('#bar').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1172,10 +1197,13 @@ function bind() {
     if (e.target.closest('#payMore')) { openChevron('payOpen'); return; }
     if (e.target.id === 'place') place();
     else if (e.target.id === 'sendLink') place('link');
+    else if (e.target.closest('#payLaterToggle')) { S.payLaterOpen = !S.payLaterOpen; if (!S.payLaterOpen) { S.payLaterMethod = ''; S.payLaterTried = false; } renderSummary(); const t = $('#payLaterToggle'); if (t) t.focus({ preventScroll: true }); }
+    else if (e.target.id === 'payLaterBtn') place('later');
     else if (e.target.closest('[data-wallet]')) place('now', e.target.closest('[data-wallet]').dataset.wallet);
   });
   $('#sumBody').addEventListener('change', (e) => {
-    if (e.target.name === 'payer') { S.payer = e.target.value; S.payError = ''; renderSummary(); }
+    if (e.target.name === 'payer') { S.payer = e.target.value; S.payError = ''; if (S.payer !== 'client') { S.payLaterOpen = false; S.payLaterMethod = ''; S.payLaterTried = false; } renderSummary(); }
+    if (e.target.name === 'payLaterMethod') { S.payLaterMethod = e.target.value; renderSummary(); const r = $(`#payLaterPanel input[value="${S.payLaterMethod}"]`); if (r) r.focus({ preventScroll: true }); }
   });
   $('#sumBody').addEventListener('submit', (e) => { if (e.target.id === 'pinForm') submitPin(e); else if (e.target.id === 'staffForm') submitStaff(e); });
   $('#sumBody').addEventListener('input', (e) => {

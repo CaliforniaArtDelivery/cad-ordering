@@ -405,3 +405,19 @@ body.upsell-open{scroll-padding-bottom:160px}
   .hang-seg button{flex-basis:100%}
 }
 .ded-near{margin:2px 0 8px;line-height:1.7}.ded-near .linkbtn{padding:0 2px;color:var(--ink,inherit);font-weight:600}
+/* Pay-later backup (PALOMAS-PAYLATER-001): quiet, below the primary Pay button, staff code only. */
+.paylater{margin-top:2px}
+.pl-panel{margin:4px 0 6px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fbfaf7}
+.pl-why{margin:0 0 10px}
+.pl-methods{border:1.5px solid transparent;border-radius:12px;margin:0 0 8px;padding:8px 10px}
+.pl-methods legend{font-size:13px;color:var(--ink);font-weight:600;padding:0 4px}
+.pl-methods.req-glow{border-color:rgba(50,100,174,.55);box-shadow:0 0 0 1.5px rgba(50,100,174,.42),0 0 0 5px rgba(50,100,174,.14)}
+.pl-methods.need-ok{border-color:var(--ok);box-shadow:0 0 0 1.5px rgba(31,122,77,.45),0 0 0 4px rgba(31,122,77,.12)}
+.pl-methods.bad{border-color:var(--err)}
+.pl-opts{display:flex;gap:8px;flex-wrap:wrap}
+.pl-opt{display:flex;align-items:center;gap:6px;border:1px solid #d9d5cb;border-radius:10px;padding:6px 10px;font-size:14px;cursor:pointer;background:#fff}
+.pl-opt input{width:16px;height:16px;margin:0;accent-color:var(--navy)}
+.pl-opt.on{border-color:var(--navy)}
+.pl-err{color:var(--err);margin:6px 0 0}
+.btn.ghost.pl-book{font-size:14px;font-weight:500;min-height:38px;padding:8px 14px;margin-top:4px}
+.pl-help{margin:6px 0 0}
