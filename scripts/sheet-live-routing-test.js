@@ -38,8 +38,18 @@ ok(isTestOrder(order({ contact: contact('Lisa Yulish', 'lisajones5@me.com', '818
 ok(isTestOrder(order({ payment: { method: 'zelle', status: 'zelle_requested' } })) === false, 'a real Zelle request is not a test order');
 
 console.log('\n[isTestOrder: mock and QA stay on the test sheet]');
-ok(isTestOrder(order({ payment: { method: 'mock_card', ref: 'mock_card_ab' } })) === true, 'mock_card payment is a test order');
-ok(isTestOrder(order({ payment: { method: 'card', ref: 'mock_ach_ff' } })) === true, 'mock_ payment ref is a test order');
+// Chad, Nov 29 2026: a real client who used the test checkout (LIVE_PAYMENTS off) is a real job: real SCHEDULE, NOT COLLECTED.
+ok(isTestOrder(order({ payment: { method: 'mock_card', ref: 'mock_card_ab' } })) === false, 'real client + test checkout (mock_card) goes to the real SCHEDULE');
+ok(isTestOrder(order({ payment: { method: 'card', ref: 'mock_ach_ff' } })) === false, 'real client + mock_ payment ref goes to the real SCHEDULE');
+ok(isTestOrder(order({ contact: contact('QA', 'qa-x@example.com', '415-555-0199'), payment: { method: 'mock_card', ref: 'mock_card_ab' } })) === true, 'QA-marked + test checkout stays on the test copy');
+{
+  const SCH = require('../lib/schedule');
+  const mo = order({ id: 'CAD-MOCKREAL', status: 'confirmed', schedule: { date: '2027-01-07', deliveryDate: '2027-01-07' }, quote: { total: 300, dueNow: 300, paymentPlan: 'full' }, payment: { method: 'mock_card', status: 'paid', amount: 300, ref: 'mock_ab12', last4: '4242' } });
+  const legs = SCH.legsForOrder(mo).map((l) => l.row), payLeg = legs.find((r) => r['Payment Status'] && r['Payment Status'] !== '...');
+  ok(payLeg && payLeg['Payment Status'] === 'AMT DUE' && payLeg['Amount Paid'] === '' && Number(payLeg['Amount Due']) === 300 && /NOT COLLECTED/.test(payLeg['Payment Notes']), 'test-checkout row: AMT DUE $300, no Amount Paid, NOT COLLECTED', payLeg);
+  ok(legs.every((r) => /PAYMENT NOT COLLECTED/.test(r['Update Notes'])), 'every leg says PAYMENT NOT COLLECTED');
+  ok(sync.payloadFor(mo, 'confirmed').test === false, 'payload test:false -> the bridge gets live:true');
+}
 ok(isTestOrder(order({ contact: contact('QA', 'qa-sheet-routing@example.com', '415-555-0199') })) === true, 'example.com + 555 phone is a test order');
 ok(isTestOrder(order({ contact: contact('Dot QA', 'dot-qa@example.com', '4155550199') })) === true, 'dot-qa@example.com is a test order');
 ok(isTestOrder(order({ contact: contact('John Smith', 'logistics@californiaartdelivery.co', '3333333333') })) === true, 'QA typo-domain email is a test order');

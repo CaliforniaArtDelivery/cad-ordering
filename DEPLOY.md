@@ -38,6 +38,8 @@ Steps: push this folder to a GitHub repo → Render → New → Blueprint → pi
   Friday "SF/Silicon Valley (late & if quick)" quick stop is SF + Peninsula/Silicon Valley ZIPs only (never Marin / Healdsburg).
 - Writes: live (LIVE_PAYMENTS=1) 2027 orders go to "SCHEDULE 2027" automatically (LIVE_TAB_NAME=SCHEDULE 2026, year swapped).
   Optional explicit form: LIVE_YEAR_TABS = {"2026":"SCHEDULE 2026","2027":"SCHEDULE 2027"}.
-  While LIVE_PAYMENTS is off, orders go to the TEST COPY; it needs a "TEST SCHEDULE 2027" tab (copy of SCHEDULE 2027) or 2027
-  orders are not written (the site retries and alerts).
+  Real (non-QA) orders go to the REAL SCHEDULE whether or not LIVE_PAYMENTS is on (8015ff9; Nov 29: also when the client used
+  the test checkout: written as AMT DUE + "PAYMENT NOT COLLECTED", never PAID). Only QA-marked orders (example.com / QA emails,
+  555 phones, "not a real job") go to the TEST COPY, which has "TEST SCHEDULE 2026" and "TEST SCHEDULE 2027" (sheetId 132634765,
+  copied from SCHEDULE 2027 on Nov 29 2026). Tests: `npm run test:routing`.
 - Audit: `npm run audit:2027` (real-sheet snapshot, Dec 20 2026 - Mar 31 2027); `npm run test:2027`.

@@ -23,6 +23,7 @@ function expectedLegs(o) {
 }
 
 function verifyOrder(o, rows) {
+  o = require('../lib/schedule').sheetView(o); // real client + test checkout: the sheet shows it unpaid (NOT COLLECTED)
   const out = []; const bad = (severity, msg) => out.push({ severity, msg });
   const legs = expectedLegs(o);
   if (rows.length !== legs.length) { bad('CRITICAL', `expected ${legs.length} row(s), found ${rows.length}`); return out; }

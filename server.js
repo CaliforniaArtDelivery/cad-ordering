@@ -749,7 +749,8 @@ function finalize(id, payment) {
     `Order ${cur.id} is PAID and booked online. Call the client to confirm the date and arrival window.\n`
     + `Client: ${(cur.contact || {}).name || ''} ${(cur.contact || {}).phone || ''} ${(cur.contact || {}).email || ''}\n`
     + `Date(s): ${(cur.schedule || {}).date || 'none'}${(cur.schedule || {}).deliveryDate ? ' / delivery ' + cur.schedule.deliveryDate : ''}\n`
-    + `Check: ${(cur.review.reasons || []).map((r) => r.text).join(' | ')}`);
+    + `Check: ${(cur.review.reasons || []).map((r) => r.text).join(' | ')}`
+    + (schedule.isMockPayment(cur) ? '\nPAYMENT NOT COLLECTED: the client used the test checkout (online payments are off); nothing was charged.' : ''), { ...cur, id: undefined });
   if (!cur.emails.find((e) => e.kind === 'confirmation' || e.kind === 'payment_received')) {
     if (sheetSync.configured()) {
       const sent = email.send('payment_received', cur);
@@ -1332,7 +1333,7 @@ app.get('/api/sync-status', (_, res) => res.json({ ...sheetSync.status(), dayChe
 sheetSync.start({
   orders: () => load(), find: (id) => findOrder(id),
   saved: (id, result) => { try { require('./lib/sheet-days').bump(findOrder(id)); } catch {} update(id, (x) => { x.scheduleStatus = 'saved'; x.scheduleSavedAt = new Date().toISOString(); x.scheduleRef = result; }); if (sheetSync.configured()) sendConfirmationEmails(id);
-    try { const o = findOrder(id); if (o && !schedule.isTestOrder(o) && !(result && result.test)) teamAlert(`NEW ONLINE ORDER on the schedule: ${id}`, `Order ${id} was paid and its rows are saved on the ${(result && result.tab) || 'SCHEDULE 2026'} tab (first row ${(result && result.firstRow) || '?'}).\nClient: ${(o.contact || {}).name || ''} ${(o.contact || {}).phone || ''}\nDate(s): ${(o.schedule || {}).date || ''}${(o.schedule || {}).deliveryDate ? ' / delivery ' + o.schedule.deliveryDate : ''}\nService: ${o.serviceLabel || o.service}\nThe independent checker re-reads the rows every 30 minutes and alerts on any mismatch.`); } catch {}
+    try { const o = findOrder(id); if (o && !schedule.isTestOrder(o) && !(result && result.test)) teamAlert(`NEW ONLINE ORDER on the schedule: ${id}`, `Order ${id} ${schedule.isMockPayment(o) ? 'went through the test checkout (online payments are off): PAYMENT NOT COLLECTED, nothing was charged. Its' : 'was paid and its'} rows are saved on the ${(result && result.tab) || 'SCHEDULE 2026'} tab (first row ${(result && result.firstRow) || '?'}).\nClient: ${(o.contact || {}).name || ''} ${(o.contact || {}).phone || ''}\nDate(s): ${(o.schedule || {}).date || ''}${(o.schedule || {}).deliveryDate ? ' / delivery ' + o.schedule.deliveryDate : ''}\nService: ${o.serviceLabel || o.service}\nThe independent checker re-reads the rows every 30 minutes and alerts on any mismatch.`, { ...o, id: undefined }); } catch {}
   },
   exception: (id) => update(id, (x) => { x.scheduleStatus = 'exception'; }),
 });
