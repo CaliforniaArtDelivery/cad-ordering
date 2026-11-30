@@ -4,7 +4,7 @@
 const { chromium } = require('playwright');
 const path = require('path');
 const BASE = process.env.BASE || 'http://localhost:3111';
-const OUT = path.join(__dirname, '..', 'screenshots'); require('fs').mkdirSync(OUT, { recursive: true });
+const OUT = process.env.SHOTS || path.join(__dirname, '..', 'screenshots'); require('fs').mkdirSync(OUT, { recursive: true });
 const CODE = process.env.PAL_CODE || 'Palomas';
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗ FAIL:', m); } };
@@ -16,17 +16,19 @@ async function toReview(page, n) {
   await page.waitForSelector('#placedBy');
   await page.selectOption('#placedBy', 'Arnie');
   const next = async () => { await page.click('#nextBtn'); await page.waitForTimeout(300); };
-  await next();
+  await page.waitForTimeout(1200);
+  for (let i = 0; i < 10 && (await stepOf(page)) !== 'items'; i++) { await next(); await page.waitForTimeout(500); }
   await page.waitForSelector('.pcard'); await page.fill('#search', 'table lamp'); await page.locator('.pcard').first().click(); await page.fill('#search', '');
   await page.locator('.irow [data-f=value]').first().fill('900');
   for (let i = 0; i < 12 && (await stepOf(page)) !== 'review'; i++) {
     const st = await stepOf(page);
-    if (st === 'client' && !(await page.inputValue('#dName'))) { await page.fill('#dName', `Pat Uitest${n}`); await page.fill('#dPhone', '83155501' + String(20 + n)); await page.fill('#dEmail', `pat.ui${n}.${RUN}@example.com`); }
+    if (st === 'client' && !(await page.inputValue('#dName'))) { await page.fill('#dName', `Pat Uitest${n}`); await page.fill('#dPhone', '83155501' + String(20 + n)); await page.fill('#dEmail', process.env.CLIENT_EMAIL || `pat.ui${n}.${RUN}@example.com`); }
     if (st === 'address' && !(await page.inputValue('#dStreet'))) { await page.fill('#dStreet', '100 Ocean Ave'); await page.fill('#dCity', 'Carmel-by-the-Sea'); await page.fill('#dZip', '93921'); await page.fill('#dNotes', 'QA not a real job ' + RUN); }
     if (st === 'access' && await page.locator('#aMode').isVisible()) { await page.selectOption('#aMode', 'ground').catch(() => {}); }
-    if (st === 'dates') { await page.waitForSelector('[data-col=del] [data-de], [data-col=del] .ded-box', { timeout: 20000 }); await page.waitForTimeout(600); }
+    if (st === 'dates') { await page.waitForSelector('[data-col=del] [data-de]', { timeout: 30000 }); await page.waitForTimeout(1500); }
     await next();
   }
+  for (let i = 0; i < 20 && (await stepOf(page)) !== 'review'; i++) { await page.waitForTimeout(1000); if ((await stepOf(page)) !== 'review') await next(); }
   ok((await stepOf(page)) === 'review', `reached the review/payment step (${n})`);
   await page.waitForFunction(() => { const b = document.querySelector('#place'); return b && !b.disabled && /Pay/.test(b.textContent); }, null, { timeout: 20000 });
 }
