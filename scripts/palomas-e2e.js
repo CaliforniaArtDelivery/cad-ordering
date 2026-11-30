@@ -285,7 +285,8 @@ const nextTo = async (page, id) => {
     ok(await page.locator('input[name=payer][value=client]').isChecked(), 'client pays is the default');
     ok(/Payer: Pat Client · pat@example.com/.test(await txt(page, '#payerLine')), 'payer name and email are prefilled from the delivery info');
     ok(/Due today/.test(sumTxt) && (await page.locator('#cardNum').count()) === 1, 'checkout shows the amount due today and the card fields');
-    ok(/Client can't pay now\? Email them a payment link\./.test(await txt(page, '#sendLink')) && !/Bill|Nothing to pay online/.test(sumTxt), 'small text link for the payment link; no more "billed to partner"');
+    if (!(await page.locator('#sendLink').count())) await page.click('#payLaterToggle');
+    ok(/Email the client a secure payment link instead/.test(await txt(page, '#sendLink')) && !/Bill|Nothing to pay online/.test(sumTxt), 'small text link for the payment link; no more "billed to partner"');
     const linkBox = await page.locator('#sendLink').boundingBox(), btnBox = await page.locator('#place').boundingBox();
     ok(linkBox.height < btnBox.height * 0.75 && (await page.locator('#sendLink').evaluate((e) => getComputedStyle(e).textDecorationLine)) === 'underline', 'the payment link is a small underlined text link, not a big button');
     // already unlocked on this page: the payment chevron opens without asking again
@@ -374,6 +375,7 @@ const nextTo = async (page, id) => {
     await page.fill('#staffCode', 'Palomas'); await pressStaff(page);
     await page.waitForSelector('#mc:checked');
     await page.waitForFunction(() => [...document.querySelectorAll('.sl.disc span:first-child')].some((e) => e.innerText === "Manager's courtesy"));
+    if (!(await page.locator('#sendLink').count())) await page.click('#payLaterToggle');
     await page.click('#sendLink');
     await page.waitForSelector('.done');
     const d3 = await txt(page, '.done');
@@ -385,6 +387,7 @@ const nextTo = async (page, id) => {
     ok(!/price sensitive/i.test(pp), 'payment-link page: no "price sensitive" wording');
     // path 3b: link with the courtesy left unchecked
     await quick();
+    if (!(await page.locator('#sendLink').count())) await page.click('#payLaterToggle');
     await page.click('#sendLink');
     await page.waitForSelector('.done');
     const id3b = ((await txt(page, '.done')).match(/CAD-[A-Z0-9]+/) || [])[0];

@@ -44,7 +44,11 @@ async function unlock(page) {
     const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 2, isMobile: mobile, hasTouch: mobile });
     const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
     await toReview(page, ++n);
-    ok((await page.locator('#payLaterToggle').count()) === 0 && !/can't pay today|pays later/i.test(await page.locator('#sumBody').innerText()), 'without the staff code the pay-later option is not on the page at all');
+    ok(!/Email them a payment link/.test(await page.locator('#sumBody').innerText()) && (await page.locator('#sendLink').count()) === 0, 'the old standalone "Client can\'t pay now? Email them a payment link." line is gone');
+    ok(await page.locator('#payLaterToggle').isVisible() && (await page.locator('#payLaterPanel').count()) === 0, 'without the code: one quiet "Client can\'t pay today?" link, collapsed');
+    await page.click('#payLaterToggle'); await page.waitForSelector('#payLaterPanel');
+    ok((await page.locator('#sendLink').innerText()).trim() === 'Email the client a secure payment link instead' && (await page.locator('#payLaterBtn, input[name=payLaterMethod]').count()) === 0 && !/pays later|Paying now secures/i.test(await page.locator('#payLaterPanel').innerText()), 'without the code the panel holds only the payment-link option (no pay-later radios or button)');
+    await page.click('#payLaterToggle');
     const payNowBefore = await page.locator('#place').innerText();
     await unlock(page);
     ok(await page.locator('#payLaterToggle').isVisible() && (await page.locator('#payLaterToggle').innerText()).trim() === "Client can't pay today?", 'after the code: a quiet link "Client can\'t pay today?"');
@@ -61,6 +65,10 @@ async function unlock(page) {
     ok(!/\bCAD\b|!/.test(panel), 'no "CAD" acronym and no exclamation marks in the staff panel');
     ok((await page.locator('input[name=payLaterMethod]:checked').count()) === 0 && await page.locator('.pl-methods').evaluate((e) => e.classList.contains('req-glow')), 'no method preselected; the choice glows blue');
     const gb = await page.evaluate(() => { const a = document.querySelector('#place').getBoundingClientRect(), b = document.querySelector('#payLaterBtn').getBoundingClientRect(); return { a: a.height * a.width, b: b.height * b.width, abg: getComputedStyle(document.querySelector('#place')).backgroundColor, bbg: getComputedStyle(document.querySelector('#payLaterBtn')).backgroundColor }; });
+    const order = await page.evaluate(() => ['.pl-why', '#sendLink', '.pl-methods', '#payLaterBtn'].map((q) => document.querySelector(q).getBoundingClientRect().top));
+    ok(order.every((y, i) => i === 0 || y > order[i - 1]), 'with the code, panel order: explanation, payment-link option, method choice, Book now button');
+    const sl = await page.evaluate(() => { const e = document.querySelector('#sendLink'), c = getComputedStyle(e); return { bg: c.backgroundColor, td: c.textDecorationLine, fs: parseFloat(c.fontSize) }; });
+    ok(sl.bg === 'rgba(0, 0, 0, 0)' && sl.td === 'underline' && sl.fs < 16, 'the payment-link option is a low-emphasis underlined text link');
     ok(gb.a > gb.b * 1.8 && gb.abg !== gb.bbg, `the pay-later button is clearly secondary (area ${Math.round(gb.b)} vs Pay now ${Math.round(gb.a)}, different color)`);
     await page.locator('#payLaterPanel').scrollIntoViewIfNeeded();
     await page.click('#payLaterBtn');
@@ -96,6 +104,13 @@ async function unlock(page) {
     ok(errs.length === 0, 'no page errors ' + errs.join(' | '));
     await ctx.close();
   }
+  { console.log('\n== payment link from the panel (no staff code) =='); const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage(); await toReview(page, ++n);
+    await page.click('#payLaterToggle'); await page.waitForSelector('#sendLink'); await page.click('#sendLink');
+    await page.waitForSelector('.done', { timeout: 40000 });
+    const done = (await page.locator('.done').innerText()).replace(/\s+/g, ' ');
+    ok(/Payment link sent/.test(done) && /Awaiting payment — not scheduled until paid/.test(done), `payment link from the panel works as before: "${done.slice(0, 140)}"`);
+    await ctx.close(); }
   await browser.close();
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

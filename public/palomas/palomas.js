@@ -247,8 +247,6 @@ function payBlock(q) {
   else h += `<p class="mini" style="margin:8px 0">Online payment isn't available right now. Please reach us through our <a href="https://californiaartdelivery.com/pages/contact">Contact Us page</a> at californiaartdelivery.com/pages/contact.</p>`;
   if (S.payError) h += `<div class="errs" role="alert"><b>Payment didn't go through.</b>${esc(S.payError)}</div>`;
   h += `<button type="button" class="btn primary wide" id="place" ${S.submitting || offline || S.quoteBusy ? 'disabled' : ''}>${S.submitting ? 'Processing…' : S.quoteBusy ? 'Updating estimate…' : 'Pay &amp; lock in delivery'}</button>`;
-  if (S.payer === 'client') h += `<p class="linkrow"><button type="button" class="linkbtn" id="sendLink" ${S.submitting ? 'disabled' : ''}>Client can't pay now? Email them a payment link.</button></p>
-    <p class="mini linknote">We email the client a link. The delivery isn't scheduled until it's paid.</p>`;
   h += payLaterBlock();
   return h;
 }
@@ -256,17 +254,22 @@ function payBlock(q) {
    paying now stays the big primary button above. The server re-checks the code, the payer and the method. */
 const PAY_LATER_OPTS = [['card', 'Card'], ['cash', 'Cash'], ['check', 'Check']];
 function payLaterBlock() {
-  if (!S.unlocked || S.payer !== 'client') return '';
+  // One quiet exception link (Chad, Nov 30): it holds the payment-link option (client payer, same rule as before) and, with a valid staff
+  // code, the pay-later choice. Without the code only the payment link is inside.
+  if (S.payer !== 'client') return '';
+  const later = S.unlocked;
   const st = S.payLaterMethod ? 'need-ok' : S.payLaterTried ? 'bad' : 'req-glow';
   return `<div class="paylater"><p class="linkrow"><button type="button" class="linkbtn" id="payLaterToggle" aria-expanded="${S.payLaterOpen ? 'true' : 'false'}" aria-controls="payLaterPanel" ${S.submitting ? 'disabled' : ''}>Client can't pay today?</button></p>
     ${S.payLaterOpen ? `<div class="pl-panel" id="payLaterPanel">
-      <p class="mini pl-why">Paying now secures your client's delivery. If they truly can't, we'll book it now and our team will contact the client to finalize the booking.</p>
-      <fieldset class="pl-methods ${st}" ${S.payLaterTried && !S.payLaterMethod ? 'aria-invalid="true"' : ''}><legend>Select how the client prefers to pay:</legend>
+      ${later ? `<p class="mini pl-why">Paying now secures your client's delivery. If they truly can't, we'll book it now and our team will contact the client to finalize the booking.</p>` : ''}
+      <p class="pl-linkrow"><button type="button" class="linkbtn pl-sendlink" id="sendLink" ${S.submitting ? 'disabled' : ''}>Email the client a secure payment link instead</button></p>
+      <p class="mini linknote pl-linknote">We email the client a link. The delivery isn't scheduled until it's paid.</p>
+      ${later ? `<fieldset class="pl-methods ${st}" ${S.payLaterTried && !S.payLaterMethod ? 'aria-invalid="true"' : ''}><legend>Select how the client prefers to pay:</legend>
         <div class="pl-opts">${PAY_LATER_OPTS.map(([v, l]) => `<label class="pl-opt ${S.payLaterMethod === v ? 'on' : ''}"><input type="radio" name="payLaterMethod" value="${v}" ${S.payLaterMethod === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
         ${S.payLaterTried && !S.payLaterMethod ? '<p class="mini pl-err" role="alert">Select how the client prefers to pay.</p>' : ''}
       </fieldset>
       <button type="button" class="btn ghost pl-book" id="payLaterBtn" ${S.submitting || S.quoteBusy ? 'disabled' : ''}>Book now, client pays later</button>
-      <p class="mini pl-help">Our team will call the client to arrange payment.</p>
+      <p class="mini pl-help">Our team will call the client to arrange payment.</p>` : ''}
     </div>` : ''}</div>`;
 }
 function renderSummary() {

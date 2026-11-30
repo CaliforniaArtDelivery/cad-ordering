@@ -421,3 +421,4 @@ body.upsell-open{scroll-padding-bottom:160px}
 .pl-err{color:var(--err);margin:6px 0 0}
 .btn.ghost.pl-book{font-size:14px;font-weight:500;min-height:38px;padding:8px 14px;margin-top:4px}
 .pl-help{margin:6px 0 0}
+.pl-linkrow{margin:0}.pl-sendlink{padding:4px 0;text-align:left}.pl-linknote{text-align:left;margin:0 0 10px}
