@@ -57,6 +57,16 @@ ok(isTestOrder(order({ notes: 'QA verification — not a real job.' })) === true
 ok(isTestOrder(order({ partnerInfo: { email: 'qa-e2e-palomas@example.com', payer: 'client' }, partnerOrder: true })) === true, "Paloma's QA partner email is a test order");
 ok(isTestOrder(order({ partnerOrder: true, contact: contact('Pat Client', 'pat@carmel.example.com', '831-555-0123') })) === true, "Paloma's flow with a QA client email is a test order");
 
+console.log('\n[isTestOrder: name "test" / QA phone and email]');
+ok(isTestOrder(order({ contact: contact('Kaila Test', 'kaila.realclient@gmail.com', '415-333-2211') })) === true, '"Kaila Test" is a test order');
+ok(isTestOrder(order({ contact: contact('Test', 'someone@gmail.com', '415-333-2211') })) === true, '"Test" is a test order');
+ok(isTestOrder(order({ contact: contact('Testa', 'testa@gmail.com', '415-333-2211') })) === false, '"Testa" is not a test order');
+ok(isTestOrder(order({ pickup: { street: 'Ocean and Mission', city: 'Carmel', state: 'CA', zip: '93921', contactName: 'Kaila Test', contactPhone: '415-333-2211' } })) === true, 'pickup name "Kaila Test" is a test order');
+ok(isTestOrder(order({ dropoff: { street: '2449 Winding Brook Road', city: 'Paso Robles', state: 'CA', zip: '93446', contactName: 'Test', contactPhone: '415-333-2211' } })) === true, 'delivery name "Test" is a test order');
+ok(isTestOrder(order({ pickup: { street: 'Ocean and Mission', city: 'Carmel', state: 'CA', zip: '93921', contactName: 'Testa', contactPhone: '415-333-2211' } })) === false, 'pickup name "Testa" is not a test order');
+ok(isTestOrder(order({ contact: contact('Jane Doe', 'jane.doe@gmail.com', '+639289035891') })) === true, 'QA phone +639289035891 is a test order');
+ok(isTestOrder(order({ contact: contact('Jane Doe', 'lhianngonzales@gmail.com', '415-333-2211') })) === true, 'QA email lhianngonzales@gmail.com is a test order');
+
 console.log('\n[payload live flag]');
 const realP = sync.payloadFor(order({ id: 'CAD-26X5E4' }), 'quote_request');
 ok(realP.test === false, 'real quote_request payload has test:false', realP.test);

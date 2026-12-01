@@ -34,6 +34,11 @@ const variants = {
   'TEST ORDER note': { notes: 'TEST ORDER please ignore' },
   'qa flag stored at creation': { qa: true },
   "Paloma's client @example.com": { partnerOrder: true, contact: { name: 'Pat Client', email: 'pat@example.com', phone: '831-624-1111' } },
+  '"Kaila Test" name': { contact: { ...realO.contact, name: 'Kaila Test' } },
+  '"Test" name': { contact: { ...realO.contact, name: 'Test' } },
+  'pickup name "Kaila Test"': { pickup: { contactName: 'Kaila Test', contactPhone: '310-824-1190' } },
+  'QA phone': { contact: { ...realO.contact, phone: '+639289035891' } },
+  'QA email': { contact: { ...realO.contact, email: 'lhianngonzales@gmail.com' } },
 };
 ok(G.qaMarkers(realO).length === 0, 'a real order has no QA markers', G.qaMarkers(realO));
 for (const [k, v] of Object.entries(variants)) ok(G.qaMarkers({ ...realO, ...v }).length > 0, `QA marker found: ${k}`);
@@ -45,9 +50,12 @@ ok(G.staleDateError(['contact', 'another date (we don’t run routes on that hol
 ok(G.onlyDateErrors(['FULL: that date just filled up']) && !G.onlyDateErrors(['an available route day for that address', 'a wall piece over 400 lb']), '"pick again" only when the date is the whole problem (a weight limit keeps its own message)');
 delete process.env.TEST_ONLY_MOCK_AS_LIVE;
 // After go-live the team keeps testing (Chad, Nov 30 2026): test markers from the order's own details give the no-charge test checkout.
-for (const k of ['@example.com email', '555 phone', '555 site-contact phone', '"not a real job" note', 'TEST ORDER note', "Paloma's client @example.com"])
+for (const k of ['@example.com email', '555 phone', '555 site-contact phone', '"not a real job" note', 'TEST ORDER note', "Paloma's client @example.com", '"Kaila Test" name', '"Test" name', 'pickup name "Kaila Test"', 'QA phone', 'QA email'])
   ok(G.liveTestCheckout({ ...realO, ...variants[k] }, true) && !G.liveTestCheckout({ ...realO, ...variants[k] }, false), `live + ${k} => no-charge test checkout (live only)`);
 ok(!G.liveTestCheckout(realO, true), 'live + real order => real Stripe checkout, never the test checkout');
+ok(!G.liveTestCheckout({ ...realO, contact: { ...realO.contact, name: 'Testa' } }, true) && G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Testa' } }).length === 0, '"Testa" is not a test order and does not get the test checkout');
+ok(G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Kaila Test' } }).includes('test name'), '"Kaila Test" is reported as a test name marker');
+ok(G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Test' } }).includes('test name'), '"Test" is reported as a test name marker');
 ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ...realO, qaMarked: true, payment: { method: 'mock_card', ref: 'mock_x' } }, true), 'a qa flag or an old mock payment alone (no 555 / test email / TEST ORDER) never gets the free test checkout');
 {
   const S = require('../lib/schedule');
