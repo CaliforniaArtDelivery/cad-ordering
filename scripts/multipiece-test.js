@@ -141,16 +141,16 @@ async function apiTests() {
     // Customer prices are rounded to the nearest $5 (Chad, Nov 25 2026, t2042u), protection included; raw cents are checked in pricing-test.
     ok(a.total === 900 && lines(a, DVP).length === 1 && lines(a, DVP)[0].amount === 500, '$49,999: $400 + $499.99 protection, shown as $500 (nearest $5), total $900', a.lines);
     ok(near(b.total, base + 500) && lines(b, DVP).length === 1 && lines(b, DVP)[0].amount === 500, '$50,000 exactly counts as standard: protection $500', b.lines);
-    ok(c.total === 900 && !lines(c, DVP).length && !c.protection && !c.notes.some((n) => /50,000|protection|0\.75/i.test(n)) && c.lines.length === 1 && c.highValueItems[0].perPiece === 500.01, '$50,001: $400 + 1% of $50,001 ($500.01) = $900.01 → $900 (nearest $5) in ONE line; no protection line, wording or note', c);
+    ok(c.total === 775 && !lines(c, DVP).length && !c.protection && !c.notes.some((n) => /50,000|protection|0\.75/i.test(n)) && c.lines.length === 1 && c.highValueItems[0].perPiece === 375.01, '$50,001: $400 + 0.75% of $50,001 ($375.01) = $775.01 → $775 (nearest $5) in ONE line; no protection line, wording or note', c);
     const r5 = (n) => require('../lib/pricing').roundToNearest5(n);
-    for (const [v, built] of [[75000, 750], [500000, 6250]]) { const r = await quoteOf([sculpt({ value: v })]); ok(r.total === r5(400 + built) && r.lines.length === 1 && !r.protection && !r.notes.some((n) => /protection|0\.75|50,000/i.test(n)), `$${v.toLocaleString()}: $${built} built in → $${(400 + built).toFixed(2)}, one line, no wording`, r); }
+    for (const [v, built] of [[75000, 562.5], [500000, 3750]]) { const r = await quoteOf([sculpt({ value: v })]); ok(r.total === r5(400 + built) && r.lines.length === 1 && !r.protection && !r.notes.some((n) => /protection|0\.75|50,000/i.test(n)), `$${v.toLocaleString()}: $${built} built in → $${(400 + built).toFixed(2)}, one line, no wording`, r); }
     const two = await quoteOf([sculpt({ value: 30000, description: 'A' }), sculpt({ value: 30000, description: 'B' })]);
     ok(lines(two, DVP).length === 2 && sum(lines(two, DVP)) === 600 && two.total === 800 + 600, 'two pieces at $30,000 (order total $60,000): both still get protection, since the limit is per piece', two.lines);
     const mix = await quoteOf([sculpt({ value: 49999, description: 'A' }), sculpt({ value: 50000, description: 'B' }), sculpt({ value: 50001, description: 'C' }), sculpt({ value: 1000, description: 'D' })]);
-    // A $499.99 → $500, B $500, D $10 protection; C has $500.01 built into its own price line
-    ok(mix.total === 3110 && lines(mix, DVP).length === 3 && !lines(mix, /Piece 3.*protection/i).length, 'mixed under / exactly / over $50,000 priced per piece', mix.lines);
+    // A $499.99 → $500, B $500, D $10 protection; C has $375.01 built into its own price line
+    ok(mix.total === 2985 && lines(mix, DVP).length === 3 && !lines(mix, /Piece 3.*protection/i).length, 'mixed under / exactly / over $50,000 priced per piece', mix.lines);
     ok(mix.protection.pieces.map((x) => x.piece).join() === '1,2,4', 'protection covers pieces 1, 2 and 4 only');
-    ok(mix.highValueItems.length === 1 && mix.highValueItems[0].index === 2 && mix.highValueItems[0].perPiece === 500.01, 'admin record of the built-in amount is for piece 3 only ($500.01)');
+    ok(mix.highValueItems.length === 1 && mix.highValueItems[0].index === 2 && mix.highValueItems[0].perPiece === 375.01, 'admin record of the built-in amount is for piece 3 only ($375.01)');
   }
 
   hdr('API 5: $0 / blank declared value');

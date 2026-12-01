@@ -43,17 +43,17 @@ hdr('1. Rush: only the moving price is multiplied');
   // Over $50,000: high-value % of value is folded into the piece price; only the moving part is multiplied.
   const bigReg = quote(order([art(60000)]));
   const bigRush = quote(order([art(60000)], { rush: true }));
-  const fold = 600; // 1% of $60,000
+  const fold = 450; // 0.75% of $60,000
   const moving = bigReg.total - fold;
   console.log(`  over $50k: regular $${bigReg.total} (moving $${moving} + $${fold} value charge); rush $${bigRush.quoteRange.low} to $${bigRush.quoteRange.high}`);
-  ok(!bigReg.protection && near(moving, 200), 'over $50,000: no protection line, price = $200 moving + $600 (1%)', { total: bigReg.total, lines: bigReg.lines });
-  ok(near(bigRush.quoteRange.low, 200 * 1.5 + fold) && near(bigRush.quoteRange.high, 200 * 2 + fold), 'over $50,000 rush: $900 to $1,000 (moving x1.5/x2.0, plus $600 once)', bigRush.quoteRange);
+  ok(!bigReg.protection && near(moving, 200), 'over $50,000: no protection line, price = $200 moving + $450 (0.75%)', { total: bigReg.total, lines: bigReg.lines });
+  ok(near(bigRush.quoteRange.low, 200 * 1.5 + fold) && near(bigRush.quoteRange.high, 200 * 2 + fold), 'over $50,000 rush: $750 to $850 (moving x1.5/x2.0, plus $450 once)', bigRush.quoteRange);
 
   const mixReg = quote(order([art(12344), art(60000)]));
   const mix = quote(order([art(12344), art(60000)], { rush: true }));
-  const mixMoving = mixReg.total - 123.44 - 600; // second piece is priced lower as a second painting, so this is not simply 2 x $200
-  console.log(`  mixed: regular $${mixReg.total} = moving $${mixMoving} + $123.44 protection + $600 value charge; rush $${mix.quoteRange.low} to $${mix.quoteRange.high}`);
-  ok(near(mix.quoteRange.low, mixMoving * 1.5 + 723.44) && near(mix.quoteRange.high, mixMoving * 2 + 723.44), 'mixed order: under-$50k protection and over-$50k high-value charge both stay out of the multiplier', mix.quoteRange);
+  const mixMoving = mixReg.total - 123.44 - 450; // second piece is priced lower as a second painting, so this is not simply 2 x $200
+  console.log(`  mixed: regular $${mixReg.total} = moving $${mixMoving} + $123.44 protection + $450 value charge; rush $${mix.quoteRange.low} to $${mix.quoteRange.high}`);
+  ok(near(mix.quoteRange.low, mixMoving * 1.5 + 573.44) && near(mix.quoteRange.high, mixMoving * 2 + 573.44), 'mixed order: under-$50k protection and over-$50k high-value charge both stay out of the multiplier', mix.quoteRange);
 
   const plain = quote(order([art(12344)]));
   ok(plain.paymentPlan !== 'quote' && !plain.quoteRange, 'non-rush order is unchanged (payable now, no range)');
@@ -141,17 +141,17 @@ hdr('3d. I2: the high-value charge is never silently dropped; the rush base neve
   ok(movingPortion('x', 1, 1) === 0, 'movingPortion with garbage input is 0, not NaN');
   // no priced line at all: the charge is flagged and the order is forced to a CAD quote
   const lone = quote({ service: 'install_only', pickup: {}, dropoff: { street: '1 Main St', city: 'San Francisco', zip: '94110' }, schedule: { date: '2026-12-08' }, items: [{ type: 'sculpture', weight: 100, w: 20, h: 30, d: 20, value: 100000, description: 's' }] });
-  ok(lone.paymentPlan === 'quote' && lone.valueChargeUnattached === 1000, 'install-only sculpture over $50k (no line to carry the 1%): charge recorded ($1,000) and the order is a CAD quote', { plan: lone.paymentPlan, un: lone.valueChargeUnattached });
+  ok(lone.paymentPlan === 'quote' && lone.valueChargeUnattached === 750, 'install-only sculpture over $50k (no line to carry the 0.75%): charge recorded ($750) and the order is a CAD quote', { plan: lone.paymentPlan, un: lone.valueChargeUnattached });
   // lands on another priced line when its own has none
   const sofa = { type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', description: 'Sofa', value: 3000, weight: 100 };
   const mixed = quote(order([sofa, { type: 'sculpture', weightUnsure: true, w: 20, h: 30, d: 20, value: 80000, description: 'S' }]));
   const carried = mixed.lines.find((l) => l.valueCharge);
-  ok(carried && near(carried.valueCharge, 800) && mixed.valueChargeUnattached === 0, 'a piece with no price line of its own: its 1% ($800) rides on another priced line, counted, not lost', mixed.lines);
+  ok(carried && near(carried.valueCharge, 600) && mixed.valueChargeUnattached === 0, 'a piece with no price line of its own: its 0.75% ($600) rides on another priced line, counted, not lost', mixed.lines);
   const sumLines = mixed.lines.reduce((t, l) => t + l.amount, 0);
   ok(near(sumLines, mixed.total), 'every dollar of the carried charge is in the total');
   // rush: a value charge is outside the multiplier even when it lands on a transport line
   const r = quote(order([art(60000)], { rush: true }));
-  ok(near(r.quoteRange.low, 900) && near(r.quoteRange.high, 1000) && near(r.quoteRange.valueCharges, 600), 'rush with an over-$50k piece: only the $200 moves, $600 stays', r.quoteRange);
+  ok(near(r.quoteRange.low, 750) && near(r.quoteRange.high, 850) && near(r.quoteRange.valueCharges, 450), 'rush with an over-$50k piece: only the $200 moves, $450 stays', r.quoteRange);
 }
 
 hdr('3v3. Atlas v3: the folded high-value charge only ever attaches to an eligible service line (allowlist)');
@@ -168,10 +168,10 @@ hdr('3v3. Atlas v3: the folded high-value charge only ever attaches to an eligib
   // (a) a positive protection line and no eligible service line -> no target, so the charge goes to review, once
   ok(pickFoldTarget([prot], true, null) === null && pickFoldTarget([prot, disc, posDisc, vcOnly, unknown, noKind], true, null) === null, 'regression (a): a positive protection line with no eligible service line yields no fold target');
   const lone = quote({ service: 'install_only', pickup: {}, dropoff: { street: '1 Main St', city: 'San Francisco', zip: '94110' }, schedule: { date: '2026-12-08' }, items: [{ type: 'sculpture', weight: 100, w: 20, h: 30, d: 20, value: 100000, description: 's' }] });
-  ok(lone.paymentPlan === 'quote' && lone.valueChargeUnattached === 1000 && !lone.lines.some((l) => l.valueCharge), 'regression (a): over-$50k piece with no eligible service line is charged exactly once to review ($1,000 unattached) and nothing is attached to any line', { un: lone.valueChargeUnattached, lines: lone.lines });
+  ok(lone.paymentPlan === 'quote' && lone.valueChargeUnattached === 750 && !lone.lines.some((l) => l.valueCharge), 'regression (a): over-$50k piece with no eligible service line is charged exactly once to review ($750 unattached) and nothing is attached to any line', { un: lone.valueChargeUnattached, lines: lone.lines });
   const mixedProt = quote({ service: 'install_only', pickup: {}, dropoff: { street: '1 Main St', city: 'San Francisco', zip: '94110' }, schedule: { date: '2026-12-08' }, items: [{ type: 'sculpture', weight: 100, w: 20, h: 30, d: 20, value: 100000, description: 's' }, { type: 'sculpture', weight: 100, w: 20, h: 30, d: 20, value: 40000, description: 'p' }] });
   const protLines = mixedProt.lines.filter((l) => l.kind === 'protection');
-  ok(protLines.length > 0 && protLines.every((l) => !l.valueCharge && l.amount > 0) && mixedProt.valueChargeUnattached === 1000 && mixedProt.paymentPlan === 'quote', 'regression (a): a real positive protection line is present, the high-value charge still goes to review once and is not put on the protection line', { un: mixedProt.valueChargeUnattached, lines: mixedProt.lines });
+  ok(protLines.length > 0 && protLines.every((l) => !l.valueCharge && l.amount > 0) && mixedProt.valueChargeUnattached === 750 && mixedProt.paymentPlan === 'quote', 'regression (a): a real positive protection line is present, the high-value charge still goes to review once and is not put on the protection line', { un: mixedProt.valueChargeUnattached, lines: mixedProt.lines });
   // (b) a discount line is never a target
   ok(pickFoldTarget([disc], true, null) === null && pickFoldTarget([disc, posDisc], false, null) === null && !isFoldEligible(disc) && !isFoldEligible(posDisc), 'regression (b): a discount line (even a positive one) is never a fold target');
   ok(pickFoldTarget([disc, prot, piece], true, null) === piece, 'regression (b): with discount and protection lines present, the eligible service line is chosen');
@@ -180,7 +180,7 @@ hdr('3v3. Atlas v3: the folded high-value charge only ever attaches to an eligib
   // (c) normal case: attaches exactly once to the piece line
   const n = quote(order([art(60000)]));
   const carriers = n.lines.filter((l) => l.valueCharge);
-  ok(carriers.length === 1 && near(carriers[0].valueCharge, 600) && n.valueChargeUnattached === 0 && !n.lines.some((l) => l.kind === 'protection' && l.valueCharge), 'regression (c): normal case attaches the $600 once, to the piece line, never to protection', n.lines);
+  ok(carriers.length === 1 && near(carriers[0].valueCharge, 450) && n.valueChargeUnattached === 0 && !n.lines.some((l) => l.kind === 'protection' && l.valueCharge), 'regression (c): normal case attaches the $450 once, to the piece line, never to protection', n.lines);
   ok(pickFoldTarget([prot, piece], true, piece) === piece && pickFoldTarget([prot, vcOnly, piece], true, null) === piece, 'regression (c): own piece line wins; a value-charge-only line is skipped');
   // JT 25% = whole order total (incl. protection, install and folded high-value charge), same in normal and rush
   const jn = quote(order([art(60000)], { discountCode: 'JT' }));
@@ -260,7 +260,7 @@ hdr('3g. Discount codes: percent and delivery credit');
   const c3 = credit([art(12344)], { service: 'install_only' });
   ok(c3.discount.applied && c3.discount.amount === 0 && c3.total === noCode([art(12344)], { service: 'install_only' }).total && /no standard pickup and delivery/.test(c3.discount.note), 'install-only: code accepted, $0 off, with an honest note');
   const c4 = credit([art(60000)]);
-  ok(near(c4.discount.eligibleTransport, 200) && near(c4.discount.amount, 200) && near(c4.total, 600), 'over-$50k piece: credit takes the $200 transport only; the $600 value charge stays', c4.discount);
+  ok(near(c4.discount.eligibleTransport, 200) && near(c4.discount.amount, 200) && near(c4.total, 450), 'over-$50k piece: credit takes the $200 transport only; the $450 value charge stays', c4.discount);
   const dz = { street: '1 Main St', city: 'San Francisco', zip: '94110', accessMode: 'stairs', stairFlights: 3, stairDir: 'up', stairTurns: 'no', stairPhotos: [], fits: 'yes' };
   require('../public/access').normalize(dz);
   const stairs = { dropoff: dz };

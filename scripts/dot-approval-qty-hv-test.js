@@ -1,8 +1,8 @@
 /**
- * Dot's approval of the 1% / 1.25% declared-value formula (Nov 30 2026) asked for
- * two implementation checks. The whole-value 1.25% above $100,000 is kept (Chad
- * wants high-value pieces to cost more); these tests do not adopt the optional
- * marginal formula.
+ * Implementation checks from Dot's review of the declared-value formula, kept after
+ * Chad t2314u restored a flat 0.75% high-value charge on the full declared value of
+ * pieces over $50,000 (no 1.25% tier). Protection on pieces $50,000 and under stays 1%.
+ * Chad accepts that a $51,000 piece can cost less than a $50,000 piece.
  *
  *  (3) A cart line with quantity > 1 is priced as N individual pieces for
  *      per-piece value-charge rounding.
@@ -75,7 +75,7 @@ check(near(qtyTwo250.total, two250.total) && near(dueNowOf(qtyTwo250), dueNowOf(
 const qtyTwo60 = cad([sculpture(60000, { qty: 2, description: 'HV' })]);
 const two60 = cad([sculpture(60000, { description: 'HV A' }), sculpture(60000, { description: 'HV B' })]);
 const hvSum = (q) => money((q.highValueItems || []).reduce((s, h) => s + Number(h.perPiece || 0) * Number(h.qty || 1), 0));
-check((qtyTwo60.highValueItems || []).length === 2 && (qtyTwo60.highValueItems || []).every((h) => h.qty === 1 && h.perPiece === 600), 'CAD qty=2 of $60,000 is expanded to two high-value pieces at $600 each', qtyTwo60.highValueItems);
+check((qtyTwo60.highValueItems || []).length === 2 && (qtyTwo60.highValueItems || []).every((h) => h.qty === 1 && h.perPiece === 450), 'CAD qty=2 of $60,000 is expanded to two high-value pieces at $450 each (0.75%)', qtyTwo60.highValueItems);
 check(near(hvSum(qtyTwo60), hvSum(two60)) && near(qtyTwo60.total, two60.total), 'CAD qty=2 of $60,000 high-value total equals two separate pieces', { qty: qtyTwo60.total, two: two60.total });
 
 // Paloma's catalog lines may carry quantity. A qty=N line must equal N separate catalog lines.
@@ -121,7 +121,7 @@ check(wrongService(50000.01) === 1000 && wrongService(50001) === 1000, 'precondi
 check(palA.partner !== 1000 && palB.partner !== 1000, 'Paloma\'s does not use rounded-CAD-line minus rounded high-value (that would be $1,000)', { a: palA.partner, b: palB.partner });
 
 // Protection-to-high-value classification at $50,000 must not add value charges to the partnership base.
-check(palAt50.protectionAmount > 0 && palAt50.highValueCharge === 0 && palA.protectionAmount === 30 && palA.highValueCharge === 1000, 'at $50,000 the tables are protection; just over $50,000 they become a high-value charge, and vases stay protected', { at50: palAt50.protectionAmount, over: { prot: palA.protectionAmount, hv: palA.highValueCharge } });
+check(palAt50.protectionAmount > 0 && palAt50.highValueCharge === 0 && palA.protectionAmount === 30 && palA.highValueCharge === 750, 'at $50,000 the tables are protection; just over $50,000 they become a high-value charge (0.75%), and vases stay protected', { at50: palAt50.protectionAmount, over: { prot: palA.protectionAmount, hv: palA.highValueCharge } });
 
 // High-value amounts enter the total exactly once.
 for (const q of [palA, palB, PAL.partnerQuote(palBase([palItem('Dining Table', 'medium', 75000, 1)]))]) {
@@ -135,7 +135,7 @@ for (const q of [palA, palB, PAL.partnerQuote(palBase([palItem('Dining Table', '
 const cadHv = cad([sculpture(75000)]);
 check(!(cadHv.lines || []).some((l) => l.highValue || /High-value charge/i.test(l.label)), 'CAD has no separate high-value line (the charge is folded once)', cadHv.lines);
 const cadFolded = money((cadHv.lines || []).reduce((s, l) => s + (Number(l.valueCharge) || 0), 0));
-check(near(cadFolded, 750) && (cadHv.highValueItems || []).length === 1, 'CAD records the $750 high-value amount once on the folded service line', { folded: cadFolded, items: cadHv.highValueItems });
+check(near(cadFolded, 562.5) && (cadHv.highValueItems || []).length === 1, 'CAD records the $562.50 high-value amount (0.75% of $75,000) once on the folded service line', { folded: cadFolded, items: cadHv.highValueItems });
 check(near(cadHv.total, lineSum(cadHv)), 'CAD total equals the sum of displayed lines (HV not added again)', { total: cadHv.total, lines: lineSum(cadHv) });
 
 // Rush / dedicated adjustments exclude the value charge.
@@ -143,7 +143,7 @@ const rushProt = cad([sculpture(40000)], { rush: true });
 const rushHv = cad([sculpture(75000)], { rush: true });
 check(rushProt.paymentPlan === 'quote' && rushHv.paymentPlan === 'quote', 'CAD rush orders go to the quote range path');
 check(near(rushProt.quoteRange.movingTotal, rushHv.quoteRange.movingTotal) && rushProt.quoteRange.movingTotal === 300, 'CAD rush moving portion is the same whether the piece is protected or high-value', { prot: rushProt.quoteRange, hv: rushHv.quoteRange });
-check(near(rushHv.quoteRange.valueCharges, 750) && near(rushHv.quoteRange.low, 300 * 1.5 + 750) && near(rushHv.quoteRange.high, 300 * 2 + 750), 'CAD rush multiplies only the moving price; $750 high-value is added unmultiplied', rushHv.quoteRange);
+check(near(rushHv.quoteRange.valueCharges, 562.5) && near(rushHv.quoteRange.low, roundToNearest5(300 * 1.5 + 562.5)) && near(rushHv.quoteRange.high, roundToNearest5(300 * 2 + 562.5)), 'CAD rush multiplies only the moving price; $562.50 high-value is added unmultiplied', rushHv.quoteRange);
 check(near(rushProt.quoteRange.valueCharges, 400) && near(rushProt.quoteRange.low, 300 * 1.5 + 400), 'CAD rush also leaves declared value protection unmultiplied', rushProt.quoteRange);
 
 const palDed = (v) => PAL.partnerQuote(palBase([palItem('Dining Table', 'medium', v, 1)], { dedicatedPickup: true, dedicatedDelivery: true, schedule: { date: '2026-12-10', deliveryDate: '2026-12-11' } }));
@@ -175,7 +175,7 @@ const linesAndStripe = (q, partner, label) => {
 }
 
 const cadLow = cad([sculpture(250)]);
-const cadDep = cad([sculpture(250000)]); // large total triggers the $3,000 deposit plan
+const cadDep = cad([sculpture(500000)]); // large total triggers the $3,000 deposit plan
 linesAndStripe(cadLow, false, 'CAD full-pay $250 piece');
 linesAndStripe(cadHv, false, 'CAD high-value $75,000 piece');
 linesAndStripe(cadDep, false, 'CAD deposit-plan high-value piece');

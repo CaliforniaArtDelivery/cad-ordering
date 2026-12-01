@@ -120,19 +120,15 @@ module.exports = {
     },
     // Declared value protection (Chad, Nov 16 2026; rate 1% as of Nov 30 2026, t2311u): REQUIRED on every
     // in-California piece valued $50,000 or less, 1% of the declared value. Not optional.
-    // Pieces over $50,000 get a high-value charge instead (not called protection), applied to the piece's
-    // full declared value (Chad t2312u): 1% through $100,000, 1.25% over $100,000. The charge is never
-    // lower than the $50,000 protection amount and keeps rising at least as fast as 1% of value.
+    // Pieces over $50,000 get a high-value charge instead (not called protection): a flat 0.75% of the
+    // piece's FULL declared value (Chad t2314u; was briefly 1%/1.25% under t2312u). Chad accepts that a
+    // $51,000 piece ($382.50, $385 after $5 rounding) costs less than a $50,000 piece ($500 protection).
     // No flags, holds, or confirmation steps for over-$50,000 orders (Chad, Nov 29 2026).
     valuation: {
       optional: false,
       rate: 0.01,
       maxValue: 50000,
-      overRate: 0.01,
-      overTiers: [
-        { maxValue: 100000, rate: 0.01 },
-        { rate: 0.0125 },
-      ],
+      overRate: 0.0075,
     },
     // Member plan
     membership: { monthly: 200, discount: 0.25, label: 'CAD membership (25% off)' },

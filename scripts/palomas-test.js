@@ -135,7 +135,7 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   const lvq = PAL.partnerQuote(base([{ ...ci(sofa), value: 2500 }]));
   const hvLine = hvq.lines.find((l) => l.highValue || /^High-value charge$/.test(l.label));
   // Over $50,000: the high-value charge is its own line, not in the partnership price, the 10%, or the $1,000 threshold (Chad, Nov 28 2026).
-  ok(hvLine && hvLine.amount === R5(90000 * 0.01) && hvLine.after === hvLine.amount, `over $50,000: 1% is its own line ($${hvLine && hvLine.amount}), not folded into the piece`);
+  ok(hvLine && hvLine.amount === R5(90000 * 0.0075) && hvLine.after === hvLine.amount, `over $50,000: 0.75% is its own line ($${hvLine && hvLine.amount}), not folded into the piece`);
   ok(!hvq.protection && hvq.protectionAmount === 0 && !hvq.lines.some((l) => /protection/i.test(l.label)), 'a piece over $50,000 has no 1% protection line');
   ok(hvq.partner === lvq.partner && hvq.standard === lvq.standard, 'the high-value charge is not part of the partnership or standard delivery price');
   ok(!hvq.volumeEligible && hvq.volumeOff === 0, 'the high-value charge does not count toward the $1,000 / 10% threshold');

@@ -68,7 +68,7 @@ Each piece has Duplicate and Remove. Custom crating is a toggle (not for Install
 ## 4. Review & pay
 - Promise card on top (date + window, or pickup + delivery dates).
 - Summary with Edit links, per-site access and install details.
-- Price lines, mandatory **Declared value protection** (1% of value) on pieces up to $50K and pieces above $50K priced with a high-value charge built in (1% through $100K, 1.25% over $100K; no separate line on the main CAD flow; see Declared value rules), total, and the payment plan (under $3K paid in full; $3K+ is 50% now and the balance at pickup, or at installation for install only).
+- Price lines, mandatory **Declared value protection** (1% of value) on pieces up to $50K and pieces above $50K priced with a high-value charge of 0.75% of full declared value built in (no separate line on the main CAD flow; see Declared value rules), total, and the payment plan (under $3K paid in full; $3K+ is 50% now and the balance at pickup, or at installation for install only).
 - Who's paying: "Referring partner" only appears when a referral was entered.
 - Short cancellation note.
 - Payment: Apple Pay / Google Pay / Card / Bank (ACH), save for next time, and a dock button reading "Pay $X". It confirms instantly; ACH shows as "ACH processing".
@@ -90,8 +90,8 @@ Step 4 shows "Review your request", the quoted range and "no payment due yet", a
 ## Declared value rules (Chad; in-California white-glove jobs only)
 - Declared value per piece is **required** on every item.
 - Pieces valued **$50,000 or less**: declared value protection at 1% of value is **mandatory** (no toggle). Customer line: "Declared value protection" plus the dollar amount (no rate in the label).
-- Pieces **over $50,000** (Chad, Nov 18 2026; tiers Nov 30, t2312u): price = that piece's normal price + a **high-value charge on its full declared value** (1% through $100,000, 1.25% over $100,000), rolled into ONE price on the main CAD flow. No separate line, no "protection" wording, no note, no flag or hold. (For paintings the amount is added into the painting delivery/installation line.) Paloma's shows the high-value charge as its own "High-value charge" line, excluded from partnership volume discounts. Examples: $50,000 → $500 protection line; $50,001 → +$500.01; $75,000 → +$750; $100,000 → +$1,000; $100,001 → +$1,250.01; $500,000 → +$6,250.
-- The charge never drops at $50,000 and keeps rising at least as fast as 1% of value. The threshold is per piece, never from the order total.
+- Pieces **over $50,000** (Chad, Nov 18 2026; flat 0.75% restored Nov 30, t2314u): price = that piece's normal price + a **high-value charge of 0.75% of its full declared value**, rolled into ONE price on the main CAD flow. No separate line, no "protection" wording, no note, no flag or hold. (For paintings the amount is added into the painting delivery/installation line.) Paloma's shows the high-value charge as its own "High-value charge" line, excluded from partnership volume discounts. Examples: $50,000 → $500 protection line; $51,000 → +$382.50 ($385 after $5 rounding); $75,000 → +$562.50 ($565); $100,000 → +$750; $150,000 → +$1,125; $500,000 → +$3,750. Chad accepts that a $51,000 piece costs less than a $50,000 piece.
+- The threshold is per piece, never from the order total.
 - Checkout small print: "Declared value protection applies to pieces valued up to $50,000."
 - **One piece per entry (Nov 18 2026):** there is no quantity box. Each piece has its own dimensions, framing, value, weight and photos, and is labeled Piece 1, Piece 2… everywhere. Duplicate asks how many copies (and whether to reuse photos); copies keep the value but are flagged "check value". Old saved orders with a quantity are expanded into separate pieces.
 - Shipping quotes (Shipping service or out of state): none of the above; "Fully insured through our shipping partners."

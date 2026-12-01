@@ -232,8 +232,8 @@ exports.uiTests = async (H) => {
     ok(st.items[6].value === '60000' && st.items[6].description === 'Large canvas' && st.items[6].checkValue === false, 'Piece 7 now: Large canvas, $60,000, check-value cleared by editing');
     ok(st.items[7].value === '12000' && st.items[7].checkValue === true, 'Piece 8 still $12,000 and still flagged');
     const q = await freshQuoteMatches('after editing Piece 7');
-    // 1725 + 3000 + 1% of $60,000 built into Piece 7 ($600) + 29 × 120
-    ok(near(q.total, 1725 + 3000 + 600 + 29 * 120) && near(q.total, 8805), 'total = $8,805 by hand: $1,725 + $3,000 + $600 built into Piece 7 (1% of $60,000) + 29 × $120', q.total);
+    // 1725 + 3000 + 0.75% of $60,000 built into Piece 7 ($450) + 29 × 120
+    ok(near(q.total, 1725 + 3000 + 450 + 29 * 120) && near(q.total, 8655), 'total = $8,655 by hand: $1,725 + $3,000 + $450 built into Piece 7 (0.75% of $60,000) + 29 × $120', q.total);
     ok(q.lines.filter((l) => /^Declared value protection/.test(l.label)).length === 29 && !q.lines.some((l) => /Piece 7 .*protection|protection.*Piece 7 /.test(l.label)), 'Piece 7 ($60,000) lost its protection line; 29 remain');
     await page.waitForTimeout(150);
     const t7 = await page.textContent('[data-piece-row="6"] .pc-title');
@@ -263,7 +263,7 @@ exports.uiTests = async (H) => {
     ok((await page.textContent('[data-piece-row="5"] .pc-title')) === 'Piece 6 — Large canvas', 'the $60,000 piece moved from 7 to 6 and kept its description');
     const q = await freshQuoteMatches('29 pieces after removal');
     // 575 + 22×50 = 1675; 2900 oversize; $450 built into the $60,000 piece; 28 × 180
-    ok(near(q.total, 1675 + 2900 + 600 + 28 * 120) && near(q.total, 8535), 'total recalculated right away: $8,535 = $1,675 + $2,900 + $600 + 28 × $120', q.total);
+    ok(near(q.total, 1675 + 2900 + 450 + 28 * 120) && near(q.total, 8385), 'total recalculated right away: $8,385 = $1,675 + $2,900 + $450 + 28 × $120', q.total);
   }
 
   hdr('UI 7: an incomplete piece blocks the quote and links to the missing field');
