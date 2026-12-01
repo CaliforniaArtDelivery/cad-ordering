@@ -408,10 +408,10 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   const SC = require('../lib/stripe-checkout');
   const mkO = (partner) => ({ id: 'CAD-TEST1', partnerOrder: partner, contact: { email: 'a@b.co' }, serviceLabel: 'Delivery', quote: { dueNow: 123.45 } });
   const sp = SC.sessionParams(mkO(true), { baseUrl: 'https://x.test', currency: 'usd', companyName: 'CAD' });
-  ok(sp.mode === 'payment' && !('payment_method_types' in sp) && !('payment_method_options' in sp), "Paloma's orders: no payment_method_types, so Checkout offers every method enabled on the account (cards, Apple Pay, Google Pay, Link, bank debit...)");
+  ok(sp.mode === 'payment' && !('payment_method_types' in sp) && !('allowed_payment_method_types' in sp) && !('payment_method_options' in sp), "Paloma's orders: no payment_method_types, so Checkout offers every method enabled on the account (cards, Apple Pay, Google Pay, Link, bank debit...)");
   ok(sp.line_items[0].price_data.unit_amount === 12345 && sp.metadata.orderId === 'CAD-TEST1' && sp.metadata.partner === '1', 'session carries the exact amount due and the order id');
   ok(sp.success_url.includes('{CHECKOUT_SESSION_ID}') && sp.cancel_url.includes('CAD-TEST1'), 'success and cancel URLs return to the order');
-  ok(SC.sessionParams(mkO(false), { baseUrl: 'https://x.test', currency: 'usd', companyName: 'CAD' }).payment_method_types.join() === 'card,us_bank_account', 'main-site orders are unchanged (card + bank)');
+  ok(SC.sessionParams(mkO(false), { baseUrl: 'https://x.test', currency: 'usd', companyName: 'CAD' }).allowed_payment_method_types.join() === 'card,us_bank_account', 'main-site orders are unchanged (card + bank)');
   const sess = (st, extra = {}) => ({ id: 'cs_test_1', payment_status: st, amount_total: 12345, payment_method_types: ['card', 'link'], metadata: { orderId: 'CAD-TEST1', partner: '1', saveMethod: '0' }, ...extra });
   ok(SC.paymentFromSession(sess('paid'), 'CAD-TEST1').status === 'paid' && SC.paymentFromSession(sess('paid'), 'CAD-TEST1').amount === 123.45, 'a paid session becomes a paid payment for the right amount');
   ok(SC.paymentFromSession(sess('processing'), 'CAD-TEST1').status === 'ach_processing', 'a still-processing bank payment confirms the job and is labeled processing');

@@ -70,7 +70,7 @@ ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ..
 }
 {
   const sp = SC.sessionParams(realO, { baseUrl: 'https://x', currency: 'usd', companyName: 'CAD', live: true });
-  ok(JSON.stringify(sp.payment_method_types) === JSON.stringify(['card', 'us_bank_account']), 'main-site live Checkout offers card (Apple Pay / Google Pay come with card) and US bank account (ACH)');
+  ok(JSON.stringify(sp.allowed_payment_method_types) === JSON.stringify(['card', 'us_bank_account']) && !('payment_method_types' in sp), 'main-site live Checkout offers card (Apple Pay / Google Pay come with card) and US bank account (ACH)');
   ok(sp.line_items.length === 1 && sp.line_items[0].price_data.unit_amount === 42500 && !sp.payment_intent_data?.application_fee_amount, 'one line item for the amount due, no surcharge or extra fee line');
 }
 
