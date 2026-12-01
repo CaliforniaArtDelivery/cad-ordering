@@ -145,12 +145,20 @@ let payMethod = 'card';
 let payPicked = false; // the customer tapped a payment method (otherwise larger orders start on Pay by bank)
 const zelleOn = () => !!(CFG && CFG.payment && CFG.payment.zelle && CFG.payment.zelle.enabled);
 const bankFirst = (q) => !!(q && CFG && CFG.payment && Number(q.dueNow || q.total) >= Number(CFG.payment.bankProminentFrom || Infinity));
-// Same words as the confirmation email (lib/email.js zelleLines).
-const zelleHtml = (amt, id, dueBy) => { const Z = CFG.payment.zelle; const due = dueBy ? new Date(dueBy).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' PT' : ''; return `<div class="zelle-box" data-zelle>
-  <p><b>Pay by Zelle${amt != null ? ': ' + fmt(amt) : ''}</b> to <b>${esc(Z.payee)}</b> at <b>${esc(Z.email)}</b>.</p>
-  <p>Put your order number${id ? ` <b>${esc(id)}</b>` : ''} in the Zelle memo.</p>
-  <p>Payment is due within 24 hours${due ? ` (by ${esc(due)})` : ''}. Split transfers are OK as long as the full amount arrives on time.</p>
-  <p class="mini">Your time slot is held for 24 hours. If payment isn’t received by then, the slot may be released.</p></div>`; };
+// Same words as the confirmation email (lib/email.js zelleLines). Never say "Zelle requested" or "not yet received".
+const zelleHtml = (amt) => {
+  const Z = (CFG.payment && CFG.payment.zelle) || {};
+  const threshold = Number(Z.splitThreshold) > 0 ? Number(Z.splitThreshold) : 750;
+  const send = amt != null ? `Send ${fmt(amt)} by Zelle to` : 'Send payment by Zelle to';
+  const split = amt != null && Number(amt) > threshold
+    ? 'Zelle may limit how much you can send per day. If so, you can split your payment over a few days. Please send the first payment within 24 hours and the full amount before your delivery date.'
+    : 'Split payments are fine as long as the full amount arrives within 24 hours.';
+  return `<div class="zelle-box" data-zelle>
+  <p><b>How to pay by Zelle</b></p>
+  <p>${send} <b>${esc(Z.payee)}</b> at <b>${esc(Z.email)}</b>.</p>
+  <p>Your time slot is held for 24 hours while your payment comes in.</p>
+  <p class="mini">${esc(split)}</p></div>`;
+};
 let saveMethod = false;
 let busy = false;
 
@@ -2067,7 +2075,7 @@ const views = {
       <p class="sub">Order <b>${esc(o.id)}</b> is confirmed. A confirmation was sent to ${esc(o.contact.email)}. ${shipDone ? 'Our shipping team will confirm packing and pickup dates by email.' : 'The day before, we’ll text you a 2-hour arrival window.'}</p></div>
       <div class="card"><div class="sum-row"><span>Service</span><span>${esc(o.serviceLabel)}</span></div>
       ${shipDone ? `<div class="sum-row"><span>Timing</span><span>${esc(timingText(o.shipping || {}))}</span></div><div class="sum-row"><span>Destination</span><span>${destText(o.dropoff)}</span></div>` : `<div class="sum-row"><span>${o.pickup && o.pickup.city && o.dropoff && o.dropoff.city && o.schedule.deliveryDate ? 'Trip' : 'Route'}</span><span>${esc(o.pickup && o.pickup.city && o.dropoff && o.dropoff.city && o.schedule.deliveryDate ? `${String(o.pickup.city).trim()} → ${String(o.dropoff.city).trim()}` : (crossRegionLine((o.quote || {}).regions, o.pickup, o.dropoff) || (regionName(((o.quote || {}).regions || {}).pickup || o.schedule.region) + ' route')))}</span></div>`}
-      <div class="sum-row"><span>Payment</span><span>${zel ? `<b>Zelle payment due within 24 hours</b> · ${fmt(p.amount)}` : ach ? `<b>ACH processing</b> · ${fmt(p.amount)}` : `Paid ${fmt(p.amount)}`} · ${how}${p.method && p.method.startsWith('mock') ? ' (test)' : ''}${p.saved ? ' · saved' : ''}</span></div>
+      <div class="sum-row"><span>Payment</span><span>${zel ? `<b>Pay by Zelle</b> · ${fmt(p.amount)}` : ach ? `<b>ACH processing</b> · ${fmt(p.amount)}` : `Paid ${fmt(p.amount)}`} · ${how}${p.method && p.method.startsWith('mock') ? ' (test)' : ''}${p.saved ? ' · saved' : ''}</span></div>
       ${o.quote.paymentPlan === 'deposit' ? `<div class="sum-row"><span>Balance due ${esc(o.quote.balanceWhen)}</span><span class="amt"><b>${fmt(o.quote.balanceDue)}</b></span></div>` : ''}
       <div class="total"><span>${accessTbc(o.quote) ? CADAccess.TBC_TOTAL : 'Order total'}</span><span class="amt">${fmt(o.quote.total)}</span></div>
       ${accessTbc(o.quote) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${weightNoteHtml(o.items)}${feeNoteHtml(o.quote)}</div>

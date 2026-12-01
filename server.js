@@ -381,7 +381,7 @@ function payLaterAlertText(o) {
     `Placed by: ${info.placedBy || ''} (Paloma's)`,
     '',
     'What to do:',
-    `1. Call the client to finalize the booking and collect payment: Zelle preferred (${Z.email || 'contact@californiaartdelivery.com'}, memo ${o.id}), or card.`,
+    `1. Call the client to finalize the booking and collect payment: Zelle preferred (${Z.email || 'contact@californiaartdelivery.com'}; match by the sender's name and amount), or card.`,
     '2. Only if the client insists: cash or check at delivery. Note it in Payment Notes so the driver collects it.',
     '3. Then update Payment Status, Pymnt method and Payment Notes on the schedule.',
   ].join('\n');
@@ -848,7 +848,7 @@ app.post('/api/orders/:id/pay', async (req, res) => {
   const st = PS.payStatus(o);
   if (o.status === 'confirmed' && st === 'paid' && PS.unpaidBalance(o) <= 0) return res.json({ order: o });
   if (o.status === 'confirmed' && st === 'ach_processing') return res.json({ order: o, paymentStatus: 'Payment processing' });
-  if (o.status === 'confirmed' && st === 'zelle_requested') return res.json({ order: o, paymentStatus: 'Zelle payment requested' });
+  if (o.status === 'confirmed' && st === 'zelle_requested') return res.json({ order: o, paymentStatus: 'Pay by Zelle' });
   // Pay later: already booked; the team collects by phone and updates the schedule by hand (finalize() would not record a payment).
   if (o.status === 'confirmed' && st === 'pay_later') return res.status(409).json({ error: 'This booking is already on our schedule. Our team will contact the client to arrange payment.', payLater: true });
   if (o.quote.paymentPlan === 'quote' || !o.quote.dueNow) return res.status(400).json({ error: 'No amount is due until CAD approves a price.' });
@@ -875,15 +875,25 @@ app.post('/api/orders/:id/pay', async (req, res) => {
     const Z = config.payment.zelle || {};
     if (!Z.enabled) return res.status(400).json({ error: 'Zelle isn’t available right now. Please pay by bank or card.' });
     const now = Date.now();
-    const payment = { method: 'zelle', status: 'zelle_requested', amount: o.quote.dueNow, requestedAt: new Date(now).toISOString(), dueBy: new Date(now + (Z.holdHours || 24) * 3600 * 1000).toISOString(), payee: Z.payee, zelleTo: Z.email, memo: o.id };
+    const payment = { method: 'zelle', status: 'zelle_requested', amount: o.quote.dueNow, requestedAt: new Date(now).toISOString(), dueBy: new Date(now + (Z.holdHours || 24) * 3600 * 1000).toISOString(), payee: Z.payee, zelleTo: Z.email };
     const done = finalize(o.id, payment);
-    require('./lib/holds').extend(o.id, (Z.holdHours || 24) * 3600 * 1000);
-    teamAlert(`ZELLE REQUESTED: ${o.id} $${Number(payment.amount).toFixed(2)} due by ${ptTime(payment.dueBy)} PT`, `Order ${o.id} is booked with Pay by Zelle (Payment Status: Payment Requested).
-Expected: $${Number(payment.amount).toFixed(2)} to ${Z.email}, memo ${o.id} (split transfers are OK if the total arrives on time).
+    const booked = done || findOrder(o.id);
+    require('./lib/holds').extend(o.id, zelleSlotHoldMs(booked, now));
+    const large = isLargeZelle(booked);
+    const amt = Number(payment.amount).toFixed(2);
+    const body = large
+      ? `Order ${o.id} is booked with Pay by Zelle (Payment Status: Payment Requested).
+Expected: $${amt} to ${Z.email}. Match by the sender's name and amount (Zelle may arrive in parts).
+First payment is due by: ${ptTime(payment.dueBy)} PT. The full amount is due before the job date.
+When a payment arrives, mark it received in the admin page (Zelle list) or set PAID on the schedule by hand once the full amount is in. The site never marks Zelle paid on its own.
+The slot is held until the job date. Nothing is deleted automatically.`
+      : `Order ${o.id} is booked with Pay by Zelle (Payment Status: Payment Requested).
+Expected: $${amt} to ${Z.email}. Match by the sender's name and amount (split transfers are OK if the total arrives on time).
 Due by: ${ptTime(payment.dueBy)} PT.
 When it arrives, mark it received in the admin page (Zelle list) or set PAID on the schedule by hand. The site never marks Zelle paid on its own.
-If it is not verified by then, the order is flagged for the team to release the slot. Nothing is deleted automatically.`);
-    return res.json({ order: done || findOrder(o.id) });
+If it is not verified by then, the order is flagged for the team to release the slot. Nothing is deleted automatically.`;
+    teamAlert(`ZELLE REQUESTED: ${o.id} $${amt} due by ${ptTime(payment.dueBy)} PT`, body);
+    return res.json({ order: booked });
   }
   if (method === 'invoice') return res.status(400).json({ error: 'There are no trade accounts. Payment is due up front by card or bank transfer.' });
 
@@ -989,13 +999,49 @@ function rememberMockMethod(order, payment) {
 
 // ---------- Zelle: 24-hour verification window (flag, never auto-delete) ----------
 const ptTime = (iso) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const zelleSplitThreshold = () => {
+  const n = Number((config.payment && config.payment.zelle && config.payment.zelle.splitThreshold));
+  return n > 0 ? n : 750;
+};
+const zelleAmountOf = (o) => Number((o && o.payment && o.payment.amount) || (o && o.quote && o.quote.dueNow) || 0);
+const isLargeZelle = (o) => zelleAmountOf(o) > zelleSplitThreshold();
+// End of a YYYY-MM-DD calendar day in America/Los_Angeles.
+function endOfPtDay(isoDate) {
+  for (const off of ['-08:00', '-07:00']) {
+    const ms = Date.parse(`${isoDate}T23:59:59.999${off}`);
+    if (!Number.isFinite(ms)) continue;
+    const ymd = new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+    const hm = new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles', hour12: false });
+    if (ymd === isoDate && String(hm).startsWith('23:59')) return ms;
+  }
+  return Date.parse(`${isoDate}T23:59:59-08:00`);
+}
+// Small Zelle orders: hold the slot for the 24 h window. Orders over $750 keep the hold until the job date (not auto-released at 24 h).
+function zelleSlotHoldMs(o, now = Date.now()) {
+  const hours = (config.payment && config.payment.zelle && config.payment.zelle.holdHours) || 24;
+  const base = hours * 3600 * 1000;
+  if (!isLargeZelle(o)) return base;
+  const iso = (o.schedule && (o.schedule.deliveryDate || o.schedule.date)) || '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return base;
+  const until = endOfPtDay(iso);
+  return Number.isFinite(until) ? Math.max(base, until - now) : base;
+}
 const zelleOrders = () => load().filter((o) => o.payment && o.payment.method === 'zelle');
 function zelleSweep(now = Date.now()) {
   const flagged = [];
   zelleOrders().filter((o) => o.payment.status === 'zelle_requested' && Date.parse(o.payment.dueBy) <= now && !o.payment.overdueFlaggedAt).forEach((o) => {
     update(o.id, (x) => { x.payment.overdueFlaggedAt = new Date(now).toISOString(); x.zelleOverdue = true; });
-    teamAlert(`ZELLE NOT VERIFIED IN 24 H: ${o.id} — release the slot?`, `Order ${o.id} (${(o.contact || {}).name || ''}, ${(o.schedule || {}).date || ''}${(o.schedule || {}).deliveryDate ? ' / ' + o.schedule.deliveryDate : ''}) chose Pay by Zelle and $${Number(o.payment.amount).toFixed(2)} has not been marked received by ${ptTime(o.payment.dueBy)} PT.
-Check the CAD Zelle account for memo ${o.id}. If it arrived, mark it received. If not, contact the client and, if you release the slot, clear its schedule rows by hand. The site has not deleted anything.`);
+    const who = `${(o.contact || {}).name || ''}, ${(o.schedule || {}).date || ''}${(o.schedule || {}).deliveryDate ? ' / ' + o.schedule.deliveryDate : ''}`;
+    const amt = Number(o.payment.amount).toFixed(2);
+    if (isLargeZelle(o)) {
+      // Temporary checkout hold is released once the sheet row is saved (that row is the slot).
+      // If the write never landed, keep the hold until the job date so the slot is not dropped at 24 h.
+      if (o.scheduleStatus !== 'saved') require('./lib/holds').extend(o.id, zelleSlotHoldMs(o, now));
+      teamAlert('Large Zelle order: confirm the first payment arrived; full amount due before the job date', `Order ${o.id} (${who}) chose Pay by Zelle for $${amt}. It has been 24 hours. Please confirm whether the first payment arrived (match by the sender's name and amount). The full amount is due before the job date. The slot is still held. The site has not deleted anything.`);
+    } else {
+      teamAlert(`ZELLE NOT VERIFIED IN 24 H: ${o.id} — release the slot?`, `Order ${o.id} (${who}) chose Pay by Zelle and $${amt} has not been marked received by ${ptTime(o.payment.dueBy)} PT.
+Check the CAD Zelle account for a transfer matching the sender's name and $${amt}. If it arrived, mark it received. If not, contact the client and, if you release the slot, clear its schedule rows by hand. The site has not deleted anything.`);
+    }
     flagged.push(o.id);
   });
   return flagged;

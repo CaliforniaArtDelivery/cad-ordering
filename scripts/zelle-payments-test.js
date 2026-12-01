@@ -28,6 +28,22 @@ const paint = (d, v, o = {}) => ({ type: 'painting', framed: 'no', w: 30, h: 40,
   const zo = { payment: { method: 'zelle', status: 'zelle_requested', amount: 500 }, quote: { dueNow: 500, total: 500 } };
   ok(PS.sheetPaymentStatus(zo) === 'Payment Requested' && PS.onePaymentRecord(zo)['Amount Paid'] === '' && PS.methodLabel(zo) === 'Zelle', 'Zelle order: AF "Payment Requested", no Amount Paid, method Zelle');
   ok(PS.sheetPaymentStatus({ payment: { method: 'stripe_ach', status: 'ach_processing', amount: 500 }, quote: { dueNow: 500, total: 500 } }) === 'Payment Requested', 'ACH processing is never PAID on the sheet');
+  ok(PS.paymentStatusLabel(zo) === 'Pay by Zelle', 'client-facing status label is Pay by Zelle, not "requested"');
+
+  console.log('\n[1b] Client Zelle wording (Chad t2288u)');
+  const emailLib = require('../lib/email');
+  const PAYEE = 'California Art Delivery LLC';
+  const smallLines = emailLib.zelleLines({ id: 'CAD-S', payment: { amount: 750, status: 'zelle_requested', method: 'zelle' }, quote: { dueNow: 750 } });
+  const largeLines = emailLib.zelleLines({ id: 'CAD-L', payment: { amount: 751, status: 'zelle_requested', method: 'zelle' }, quote: { dueNow: 751 } });
+  ok(smallLines[0] === 'How to pay by Zelle' && largeLines[0] === 'How to pay by Zelle', 'heading is "How to pay by Zelle"');
+  ok(smallLines[1] === `Send $750 by Zelle to ${PAYEE} at contact@californiaartdelivery.com.`, '<= $750 send line uses payee with no comma');
+  ok(largeLines[1] === `Send $751 by Zelle to ${PAYEE} at contact@californiaartdelivery.com.`, '>$750 send line uses payee with no comma');
+  ok(smallLines[2] === 'Your time slot is held for 24 hours while your payment comes in.' && smallLines[2] === largeLines[2], 'hold line is the same for both amounts');
+  ok(smallLines[3] === 'Split payments are fine as long as the full amount arrives within 24 hours.', '<= $750 split line');
+  ok(largeLines[3] === 'Zelle may limit how much you can send per day. If so, you can split your payment over a few days. Please send the first payment within 24 hours and the full amount before your delivery date.', '>$750 split line');
+  ok([...smallLines, ...largeLines].every((l) => !/requested|not yet received|Zelle memo|order number/i.test(l)), 'client lines never say requested, not yet received, or memo');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  ok(/How to pay by Zelle/.test(appSrc) && /Split payments are fine as long as the full amount arrives within 24 hours/.test(appSrc) && /Zelle may limit how much you can send per day/.test(appSrc) && !/Put your order number/.test(appSrc) && !/Zelle payment due within 24 hours/.test(appSrc) && !/California Art Delivery, LLC/.test(appSrc), 'app.js Zelle box matches the new wording');
 
   console.log('\n[2] Real server: Pay by Zelle');
   const seed = JSON.parse(fs.readFileSync('/workspace/fixtures/schedule-2026.json', 'utf8'));
@@ -39,7 +55,7 @@ const paint = (d, v, o = {}) => ({ type: 'painting', framed: 'no', w: 30, h: 40,
     for (let i = 0; i < 60; i++) { try { await fetch(BASE + '/api/config'); break; } catch { await sleep(250); } }
     await sleep(900);
     const cfg = (await get('/api/config')).j;
-    ok(cfg.payment.zelle && cfg.payment.zelle.enabled && cfg.payment.zelle.email === 'contact@californiaartdelivery.com' && cfg.payment.zelle.payee === 'California Art Delivery, LLC', 'site offers Pay by Zelle to California Art Delivery, LLC at contact@californiaartdelivery.com');
+    ok(cfg.payment.zelle && cfg.payment.zelle.enabled && cfg.payment.zelle.email === 'contact@californiaartdelivery.com' && cfg.payment.zelle.payee === 'California Art Delivery LLC' && cfg.payment.zelle.splitThreshold === 750, 'site offers Pay by Zelle to California Art Delivery LLC at contact@californiaartdelivery.com (no comma; split threshold $750)');
     ok(!/check|cash/i.test(JSON.stringify(cfg.payment.methods)) && !/surcharge/i.test(JSON.stringify(cfg.payment)), 'no public check or cash option and no card surcharge in the payment settings');
     const base = { service: 'pickup_delivery', contact: { name: 'Zelle Tester', email: 'zelle.tester@example.com', phone: '310-555-0100' }, payer: 'me', notes: '',
       pickup: addr('8678 Melrose Ave', 'West Hollywood', '90069'), dropoff: addr('1200 Summit Ridge Dr', 'Beverly Hills', '90210'),
@@ -57,24 +73,56 @@ const paint = (d, v, o = {}) => ({ type: 'painting', framed: 'no', w: 30, h: 40,
     await sleep(1500);
     const rows = bridge.sheet('TEST SCHEDULE 2026') || bridge.sheet('SCHEDULE 2026');
     const mine = rows.cells.filter((r) => String(r[9] || '').includes(id));
-    const beforeAll = rows.cells.map((r) => r.slice()); const mineIdx = rows.cells.map((r, i) => (String(r[9] || '').includes(id) ? i : -1)).filter((i) => i >= 0);
     ok(mine.length >= 1 && mine.filter((r) => r[31] === 'Payment Requested').length === 1 && mine.every((r) => ['Payment Requested', '...'].includes(r[31])), `schedule rows written; the payment leg has AF = "Payment Requested", never PAID (${mine.map((r) => r[31]).join(', ')})`);
-    ok(mine.some((r) => /ZELLE REQUESTED/.test(String(r[34] || ''))) && mine.every((r) => r[32] === '' || r[32] == null), 'Payment Notes say ZELLE REQUESTED with the memo; Amount Paid stays empty');
+    ok(mine.some((r) => /ZELLE REQUESTED/.test(String(r[34] || ''))) && mine.every((r) => r[32] === '' || r[32] == null), 'Payment Notes say ZELLE REQUESTED; Amount Paid stays empty');
     const conf = bridge.mails.find((m) => /zelle\.tester@example\.com/.test(m.to) && /booked/i.test(m.subject));
     ok(!!conf, `confirmation email delivered through the bridge (mock): "${conf && conf.subject}"`);
-    ok(conf && /California Art Delivery, LLC/.test(conf.body) && /contact@californiaartdelivery\.com/.test(conf.body) && new RegExp(`order number ${id} in the Zelle memo`).test(conf.body) && /due within 24 hours/.test(conf.body) && /Split transfers are OK/.test(conf.body), 'confirmation email has the Zelle instructions (payee, email, memo = order number, 24 h, split transfers OK)');
+    const expectZelleCopy = (body, amt, label) => {
+      const send = `Send $${Number(amt).toLocaleString('en-US', { maximumFractionDigits: 0 })} by Zelle to California Art Delivery LLC at contact@californiaartdelivery.com.`;
+      const hold = 'Your time slot is held for 24 hours while your payment comes in.';
+      const split = Number(amt) > 750
+        ? 'Zelle may limit how much you can send per day. If so, you can split your payment over a few days. Please send the first payment within 24 hours and the full amount before your delivery date.'
+        : 'Split payments are fine as long as the full amount arrives within 24 hours.';
+      ok(!!body && body.includes('How to pay by Zelle') && body.includes(send) && body.includes(hold) && body.includes(split) && !/California Art Delivery, LLC/.test(body) && !/Zelle requested/i.test(body) && !/not yet received/i.test(body) && !/Zelle memo/i.test(body), label);
+    };
+    expectZelleCopy(conf && conf.body, o.payment.amount, 'confirmation email has the <=$750 Zelle instructions (payee with no comma, no memo, 24 h split line)');
+    ok(Number(o.payment.amount) <= 750, `baseline Zelle test order is <= $750 so the small-order alert applies ($${Number(o.payment.amount)})`);
     ok(conf && /Your pieces:/.test(conf.body) && /Oil on canvas by J\. Smith/.test(conf.body) && /Watercolor study/.test(conf.body) && /Price details:/.test(conf.body) && /Total: \$/.test(conf.body), 'confirmation email is itemized (each piece, each price line, total)');
     ok(conf && !/\(\d{3}\)\s?\d{3}-\d{4}|\bcall us\b/i.test(conf.body), 'no phone number or call-us prompt in the email');
-    const teamReq = bridge.mails.find((m) => /ZELLE REQUESTED/.test(m.subject));
+    const teamReq = bridge.mails.find((m) => /ZELLE REQUESTED/.test(m.subject) && (m.subject.includes(id) || (m.body || '').includes(id)));
     ok(!!teamReq, `team heads-up sent: "${teamReq && teamReq.subject}"`);
+
+    const bigBase = { service: 'pickup_delivery', contact: { name: 'Zelle Large', email: 'zelle.large@example.com', phone: '310-555-0101' }, payer: 'me', notes: '',
+      pickup: addr('8678 Melrose Ave', 'West Hollywood', '90069'), dropoff: addr('1200 Summit Ridge Dr', 'Beverly Hills', '90210'),
+      items: Array.from({ length: 16 }, (_, i) => paint('Study ' + (i + 1), 50)) };
+    const cB = await post('/api/orders', { ...bigBase, schedule: { date: D, deliveryDate: D, timePref: 'none', deliveryTimePref: 'none' } });
+    ok(cB.status === 200 && cB.j.id && Number((cB.j.quote || {}).dueNow) > 750, `large order created, dueNow > $750 (${cB.status} ${cB.j && cB.j.quote && cB.j.quote.dueNow} ${cB.j && (cB.j.id || cB.j.error)})`);
+    const idB = cB.j.id;
+    const zB = await post(`/api/orders/${idB}/pay`, { method: 'zelle' });
+    const oB = zB.j && zB.j.order;
+    ok(zB.status === 200 && oB && oB.status === 'confirmed' && oB.payment.status === 'zelle_requested' && Number(oB.payment.amount) > 750, 'large Pay by Zelle books at once as zelle_requested');
+    await sleep(1500);
+    const confB = bridge.mails.find((m) => /zelle\.large@example\.com/.test(m.to) && /booked/i.test(m.subject));
+    ok(!!confB, `large confirmation email delivered ("${confB && confB.subject}")`);
+    expectZelleCopy(confB && confB.body, oB.payment.amount, 'large confirmation email has the >$750 Zelle instructions (split over a few days)');
+    // Snapshot the sheet only after both Zelle orders have been written, so the later payment-update
+    // check on the first order is not thrown off by the large order's new rows.
+    const beforeAll = rows.cells.map((r) => r.slice()); const mineIdx = rows.cells.map((r, i) => (String(r[9] || '').includes(id) ? i : -1)).filter((i) => i >= 0);
+    const mineB = rows.cells.filter((r) => String(r[9] || '').includes(idB));
+    ok(mineB.length >= 1, `large Zelle order is on the schedule (${mineB.length} row(s))`);
+
     const again = await post(`/api/orders/${id}/pay`, { method: 'card', card: '4242424242424242' });
     ok(again.j && again.j.order && again.j.order.payment.status === 'zelle_requested', 'paying again does not silently flip a Zelle order to paid');
     // 24 h passes (shortened for the test): flagged, alerted, nothing deleted.
     await sleep(3500);
     const flagged = (await get(`/api/admin/zelle?key=${ADMIN}`)).j;
-    ok(flagged && flagged.overdue.some((r) => r.id === id), 'after the hold window the order is on the admin "overdue" Zelle list');
-    ok(bridge.mails.some((m) => /ZELLE NOT VERIFIED IN 24 H/.test(m.subject) && m.subject.includes(id)), 'team alert "ZELLE NOT VERIFIED IN 24 H … release the slot?" sent once');
+    ok(flagged && flagged.overdue.some((r) => r.id === id), 'after the hold window the small order is on the admin "overdue" Zelle list');
+    ok(flagged && flagged.overdue.some((r) => r.id === idB), 'after the hold window the large order is also listed (team still checks at 24 h)');
+    ok(bridge.mails.some((m) => /ZELLE NOT VERIFIED IN 24 H/.test(m.subject) && m.subject.includes(id)), 'small order: team alert "ZELLE NOT VERIFIED IN 24 H … release the slot?" sent once');
+    ok(bridge.mails.some((m) => /Large Zelle order: confirm the first payment arrived; full amount due before the job date/.test(m.subject) && (m.subject.includes(idB) || (m.body || '').includes(idB))), 'large order: 24 h alert asks the team to confirm the first payment, full amount due before the job date');
+    ok(!bridge.mails.some((m) => /ZELLE NOT VERIFIED IN 24 H/.test(m.subject) && m.subject.includes(idB)), 'large order is not flagged as unpaid / release the slot at 24 h');
     ok(rows.cells.filter((r) => String(r[9] || '').includes(id)).length === mine.length, 'no schedule rows were deleted automatically');
+    ok(rows.cells.filter((r) => String(r[9] || '').includes(idB)).length === mineB.length, 'large Zelle order stays on the schedule after 24 h (slot is not auto-released)');
     const still = (await get(`/api/orders/${id}`)).j.order;
     ok(still.payment.status === 'zelle_requested', 'still not PAID (the site never marks Zelle paid on its own)');
     ok((await get('/api/admin/zelle')).status === 401, 'the Zelle list needs the admin key');
