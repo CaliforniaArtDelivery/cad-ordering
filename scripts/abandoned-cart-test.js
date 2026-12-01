@@ -62,6 +62,9 @@ const snap = (sh) => JSON.stringify(sh.cells);
     ok(L.j.drafts.every((d) => !d.abandoned), 'nothing abandoned before the wait');
     ok(!bridge.sheet('ABANDONED CART'), 'no tab written before a draft is abandoned');
 
+    { const br = await get('/api/drafts/' + T); ok(br.j.found && br.j.status === 'open' && br.j.onSheet === false && br.j.abandonsAt && !('name' in br.j) && !('phone' in br.j), 'public draft status: no personal data, not on sheet yet');
+      const nf = await get('/api/drafts/nope'); ok(nf.j.found === false, 'unknown draft id: not found'); }
+    { const ss = await get('/api/sync-status'); ok(ss.j.abandonedCart && ss.j.abandonedCart.total === 3, 'sync-status shows abandoned-cart counts'); }
     console.log('\n[3] After the wait: abandoned and pushed to ABANDONED CART');
     await sleep(3200);
     L = await get('/api/admin/abandoned', { 'x-admin-key': ADMIN });
@@ -81,6 +84,7 @@ const snap = (sh) => JSON.stringify(sh.cells);
     ok(er && er[8] === 'direct' && er[1] === '', 'no src: Source shows direct');
     ok(tr[10] === 'Abandoned (no order yet)', 'outcome: abandoned');
 
+    { const br = await get('/api/drafts/' + T); ok(br.j.onSheet === true && br.j.sheetRow >= 2, 'public draft status: on the sheet with its row'); }
     console.log('\n[4] The team writes a follow-up status; a later update never overwrites it');
     const ri = tab.cells.indexOf(tr);
     tab.cells[ri][9] = 'Texted 4:10 PM, call back Tue';

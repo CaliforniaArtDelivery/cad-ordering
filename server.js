@@ -1434,6 +1434,7 @@ app.post('/api/drafts', (req, res) => {
   const r = DRAFTS.upsert(b, b.flow === 'palomas' ? 'palomas' : 'cad');
   res.status(r.ok ? 200 : 400).json({ ok: !!r.ok });
 });
+app.get('/api/drafts/:id', (req, res) => res.json(DRAFTS.brief(req.params.id)));
 app.get('/api/admin/abandoned', admin, (req, res) => res.json({ status: DRAFTS.status(), columns: DRAFTS.COLUMNS, drafts: DRAFTS.list({ all: req.query.all === '1' }) }));
 app.post('/api/admin/abandoned/push', admin, async (req, res) => res.json(await DRAFTS.push({ ids: req.query.id ? String(req.query.id).split(',') : null })));
 app.get('/api/admin/orders', admin, (_, res) => res.json({ orders: load().map((o) => ({ ...o, itemLines: piecesOf(o).map((it, i) => (o.partnerOrder ? itemLine(it) : require('./lib/itemtypes').pieceDetail(it, i))), ...(o.service === 'crating_shipping' ? { shippingLines: require('./lib/shiptext').lines(o) } : {}) })), columns: schedule.COLUMNS, letters: schedule.LETTERS }));
@@ -1494,7 +1495,7 @@ app.use((err, req, res, next) => {
   console.error(err); res.status(500).json({ error: 'Something went wrong on our side. Please try again, or reach us through our Contact Us page at californiaartdelivery.com/pages/contact.' });
 });
 // Schedule-sheet hand-off: status (no personal data) and the start-up reconcile.
-app.get('/api/sync-status', (_, res) => res.json({ ...sheetSync.status(), dayCheck: (({ fetchedAt, stale, error }) => ({ fetchedAt, stale, error }))(require('./lib/sheet-days').snapshot()) }));
+app.get('/api/sync-status', (_, res) => res.json({ ...sheetSync.status(), abandonedCart: DRAFTS.status(), dayCheck: (({ fetchedAt, stale, error }) => ({ fetchedAt, stale, error }))(require('./lib/sheet-days').snapshot()) }));
 sheetSync.start({
   orders: () => load(), find: (id) => findOrder(id),
   saved: (id, result) => { try { require('./lib/sheet-days').bump(findOrder(id)); } catch {} update(id, (x) => { x.scheduleStatus = 'saved'; x.scheduleSavedAt = new Date().toISOString(); x.scheduleRef = result; }); if (sheetSync.configured()) sendConfirmationEmails(id);
