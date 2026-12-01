@@ -58,3 +58,14 @@ Render > cad-ordering-test > Environment: `STRIPE_SECRET_KEY` = the CAD live sec
 checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed), and
 `LIVE_PAYMENTS` = `1`. Save (Render restarts). With LIVE_PAYMENTS=1: live keys only, mock payments off, no TEST ORDER tag,
 paid orders go onto the real SCHEDULE 2026 / 2027. Rollback: delete LIVE_PAYMENTS (and the live key) and save.
+
+## ABANDONED CART update (Chad t2277u / t2280u, Nov 30 2026)
+The site saves clients who typed their name plus a phone or email and then stopped for 1 hour without ordering (CAD and Paloma's).
+The bridge writes them, through the new action `abandoned`, ONLY to the "ABANDONED CART" tab, immediately right of "SCHEDULE 2027"
+on the real SCHEDULE file (1E4PDjudgBIXnuOtvHO-Ywc4Fp-Gxiy5qr6yGI_4fXhg; the tab was already added with its header on Nov 30).
+It never writes a SCHEDULE tab, never sends mail, and never writes the team's "Follow-up status" column.
+Done by the CAD Google account in the "CAD online orders bridge" project:
+1. Replace all of Code.gs with `apps-script/Code.gs` > Save. (No new permissions: same Sheets scope.)
+2. Deploy > Manage deployments > pencil (Edit) > Version: New version > Deploy (same /exec URL).
+Until then the site keeps every abandoned draft and retries every 5 minutes (the old bridge answers "unknown action"; no alerts).
+Optional script property: `ABANDONED_SPREADSHEET_ID` (defaults to the SCHEDULE file above).

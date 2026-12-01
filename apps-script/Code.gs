@@ -154,6 +154,7 @@ function doPost(e) {
     CTX.live = b.live === true && !b.test;
     if (b.action === 'order') return json_(handleOrder_(b));
     if (b.action === 'photo') return json_(handlePhoto_(b));
+    if (b.action === 'abandoned') return json_(handleAbandoned_(b));
     if (b.action === 'days') return json_(handleDays_());
     if (b.action === 'seedCalendar') return json_(handleSeed_(b));
     if (b.action === 'reconcile') return json_(handleReconcile_(b));
@@ -164,6 +165,55 @@ function doPost(e) {
     alertMail_('ALERT: schedule bridge error' + (b.orderId ? ' for ' + b.orderId : ''), String(err) + '\n' + (err && err.stack || ''));
     return json_({ ok: false, error: String(err) });
   }
+}
+
+// ---------- ABANDONED CART (Chad t2277u / t2280u, Nov 30 2026) ----------
+// Clients who typed their name plus a phone or email on the ordering page (CAD or Paloma's) and then stopped for an hour without
+// ordering. Chad t2280u: one tab named "ABANDONED CART", immediately to the right of "SCHEDULE 2027", in the file that has that
+// tab (the real SCHEDULE file, LIVE_SCHEDULE_ID; ABANDONED_SPREADSHEET_ID overrides). This handler only ever touches the
+// ABANDONED CART tab: never a SCHEDULE tab, never an order row. One row per draft (Draft ID, last column); a later update
+// rewrites the site's columns but NEVER the team's "Follow-up status" column. No email or text goes to anyone for this.
+var TAB_ABANDONED = 'ABANDONED CART';
+var TAB_ABANDONED_AFTER = 'SCHEDULE 2027';
+var ABANDONED_TEAM_COL = 'Follow-up status';
+function handleAbandoned_(b) {
+  var p = props_();
+  var id = String(p.getProperty('ABANDONED_SPREADSHEET_ID') || LIVE_SCHEDULE_ID).trim() || LIVE_SCHEDULE_ID;
+  if (/SCHEDULE/i.test(TAB_ABANDONED)) return { ok: false, error: 'refusing to write a SCHEDULE tab' };
+  var cols = (b.columns || []).map(String), rows = b.rows || [];
+  var idCol = cols.indexOf('Draft ID'), teamCol = cols.indexOf(ABANDONED_TEAM_COL);
+  if (idCol < 0 || !cols.length) return { ok: false, error: 'columns must include Draft ID' };
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    var ss = SpreadsheetApp.openById(id);
+    var sh = ss.getSheetByName(TAB_ABANDONED);
+    if (!sh) {
+      var after = ss.getSheetByName(TAB_ABANDONED_AFTER);
+      if (!after) return { ok: false, error: 'no "' + TAB_ABANDONED_AFTER + '" tab in this file, so ABANDONED CART was not created' };
+      sh = ss.insertSheet(TAB_ABANDONED, after.getIndex()); // getIndex is 1-based: this lands immediately to its right
+      sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+      sh.setFrozenRows(1);
+    }
+    var head = sh.getRange(1, 1, 1, Math.max(cols.length, sh.getLastColumn() || 1)).getValues()[0].map(function (h) { return String(h); });
+    var map = cols.map(function (c) { var i = head.indexOf(c); return i >= 0 ? i + 1 : 0; });
+    if (map[idCol] === 0) return { ok: false, error: 'the ABANDONED CART header has no Draft ID column' };
+    var last = sh.getLastRow(), ids = {};
+    if (last >= 2) sh.getRange(2, map[idCol], last - 1, 1).getValues().forEach(function (r, i) { if (r[0] !== '' && r[0] != null) ids[String(r[0])] = i + 2; });
+    var written = [];
+    rows.forEach(function (row) {
+      var did = String(row[idCol] || ''); if (!did) return;
+      var r = ids[did], isNew = !r;
+      if (isNew) { last = Math.max(last, 1) + 1; r = last; ids[did] = r; }
+      var vals = cols.map(function (c, j) { return row[j] == null ? '' : String(row[j]); });
+      var ident = map.every(function (m, j) { return m === j + 1; });
+      // The team's "Follow-up status" column is never written (a new row leaves it blank).
+      var segs = ident ? (teamCol < 0 ? [[0, cols.length]] : [[0, teamCol], [teamCol + 1, cols.length]]) : null;
+      if (segs) segs.forEach(function (sg) { if (sg[1] <= sg[0]) return; var rg = sh.getRange(r, sg[0] + 1, 1, sg[1] - sg[0]); rg.setNumberFormat('@'); rg.setValues([vals.slice(sg[0], sg[1])]); });
+      else cols.forEach(function (c, j) { if (!map[j] || j === teamCol) return; var cell = sh.getRange(r, map[j]); cell.setNumberFormat('@'); cell.setValue(vals[j]); });
+      written.push({ id: did, row: r, isNew: isNew });
+    });
+    return { ok: true, tab: TAB_ABANDONED, written: written };
+  } finally { lock.releaseLock(); }
 }
 
 // ---------- helpers ----------

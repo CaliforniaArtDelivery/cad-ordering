@@ -160,7 +160,46 @@ const UI = { showContact: [], showPayer: false, showList: false, installUpsell: 
 const payerShown = () => UI.showPayer || !['pickup', 'dropoff'].includes(S.payer);
 let returnToReview = false; // set by Edit on the review screen: the next Next goes straight back to review
 const saveUi = () => { try { draftStore.setItem('cad-ui', JSON.stringify({ ...UI, rtr: !!returnToReview })); } catch (_) { /* ignore */ } };
-const persist = () => { if (STEPS[step] === 'Done') return; (S.items || []).forEach(tidyItemWeight); tidyAccess('pickup'); tidyAccess('dropoff'); syncHeardFlag(S.heard); draftStore.setItem('cad-order', JSON.stringify(S)); draftStore.setItem('cad-step', String(step)); saveUi(); };
+const persist = () => { if (STEPS[step] === 'Done') return; (S.items || []).forEach(tidyItemWeight); tidyAccess('pickup'); tidyAccess('dropoff'); syncHeardFlag(S.heard); draftStore.setItem('cad-order', JSON.stringify(S)); draftStore.setItem('cad-step', String(step)); saveUi(); captureSoon(); };
+// ---------- Abandoned-order capture (Chad t2277u, Nov 30 2026) ----------
+// Once the client has typed their name plus a mobile or email, their progress (who, furthest step, pieces, city, ?src= tag) is
+// saved on our server so the team can follow up by phone or text if they stop. Nothing is ever sent to the client from this,
+// nothing is charged or scheduled. Card / bank details are never part of it.
+const capture = (() => {
+  const KEY = 'cad-cap-id', SRC = 'cad-cap-src';
+  const ls = (() => { try { return window.localStorage; } catch (_) { return null; } })();
+  const get = (k) => { try { return ls ? ls.getItem(k) : null; } catch (_) { return null; } };
+  const set = (k, v) => { try { if (ls) ls.setItem(k, v); } catch (_) { /* ignore */ } };
+  try { const src = new URLSearchParams(location.search).get('src'); if (src && !get(SRC)) set(SRC, String(src).replace(/[^\w .:/-]/g, '').slice(0, 60)); } catch (_) { /* ignore */ }
+  const id = (make) => {
+    let v = get(KEY);
+    if (!v && make) { v = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); set(KEY, v); }
+    return v || '';
+  };
+  const reset = () => { try { if (ls) { ls.removeItem(KEY); ls.removeItem(SRC); } } catch (_) { /* ignore */ } };
+  return { id, reset, src: () => get(SRC) || '' };
+})();
+let captureTimer = 0, captureLast = '';
+function captureSoon() { clearTimeout(captureTimer); captureTimer = setTimeout(captureNow, 1500); }
+function captureNow() {
+  try {
+    if (!S || !S.contact || STEPS[step] === 'Done') return;
+    const c = S.contact, name = String(c.name || '').trim(), phone = String(c.phone || '').trim(), email = String(c.email || '').trim();
+    if (!name || !(phone.replace(/\D/g, '').length >= 7 || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return;
+    const ids = (typeof panelIds === 'function') ? panelIds() : [];
+    const pi = Math.max(0, ids.indexOf(sub));
+    const word = (p) => String(p || '').replace(/^you$/, 'your details').replace(/^about$/, 'about you').replace(/-addr$/, ' address').replace(/-/g, ' ');
+    const stepLabel = (STEP_TITLES[STEPS[step]] || STEPS[step]) + (sub && ids.length > 1 ? ': ' + word(sub) : '');
+    const items = (S.items || []).filter(Boolean);
+    const pieces = items.length ? `${items.length} piece${items.length > 1 ? 's' : ''}: ` + items.map((it) => [String(it.description || '').trim() || TYPE_LABEL(it.type), [it.w, it.h, it.d].filter(Boolean).join('×')].filter(Boolean).join(' ')).join('; ') : '';
+    const city = [S.pickup && S.pickup.city, S.dropoff && S.dropoff.city].map((x) => String(x || '').trim()).filter(Boolean).join(' to ');
+    const body = { id: capture.id(true), flow: 'cad', name, phone, email, city, step: stepLabel, rank: step * 100 + pi, pieces, src: capture.src(), notes: String(S.notes || '') };
+    const sig = JSON.stringify(body);
+    if (sig === captureLast) return;
+    captureLast = sig;
+    fetch('/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig, keepalive: true }).catch(() => {});
+  } catch (_) { /* never block the order flow */ }
+}
 // What actually gets priced / booked: drop fields that don't apply to the chosen service.
 const payload = () => {
   applySameAsMe('pickup'); applySameAsMe('dropoff'); applySamePickup(); tidyAccess('pickup'); tidyAccess('dropoff'); // default on-site contact = the booker
@@ -220,6 +259,7 @@ const payload = () => {
     o.quoteOnly = true;
     if (avail && (avail.unverified || (avail.legs && Object.values(avail.legs).some((l) => l && l.status && l.status !== 'ok')))) o.unverifiedAddress = true;
   }
+  { const cid = capture.id(false); if (cid) o.captureId = cid; }
   return o;
 };
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1772,6 +1812,7 @@ const views = {
     out.push(panel('you', `<h1>Let’s start with you</h1><div class="card">
         ${input('contact.name', 'Full name', { attrs: 'autocomplete="name"', req: true })}
         <div class="row">${input('contact.email', 'Email', { type: 'email', attrs: 'autocomplete="email" autocapitalize="off"', req: true })}${input('contact.phone', 'Mobile', { type: 'tel', ph: '(415) 555-0123', attrs: 'autocomplete="tel"', req: true })}</div>
+        <p class="mini save-note" style="margin:8px 0 0">We save your progress so you don’t lose it.</p>
       </div>`));
     out.push(panel('about', `<h1>A little about you</h1><div class="card">
         ${select('contact.clientType', 'I am a…', ['Collector', 'Gallery', 'Furniture showroom', 'Interior designer', 'Auction house', 'Artist', 'Other'], { req: true, placeholder: 'Please choose one' })}
@@ -2480,7 +2521,7 @@ function render() {
   if ((S.items || []).some(routeDecorMirror)) persist();
   const name = STEPS[step];
   // Done: forget the draft so a refresh or Continue can't book (or charge) the same job twice; a refresh shows this order again.
-  if (name === 'Done' && confirmed) { draftStore.clear(); try { DRAFT_KEYS.forEach((k) => sessionStorage.removeItem(k)); } catch (_) { /* ignore */ } }
+  if (name === 'Done' && confirmed) { draftStore.clear(); capture.reset(); try { DRAFT_KEYS.forEach((k) => sessionStorage.removeItem(k)); } catch (_) { /* ignore */ } }
   else if (name !== 'Done') draftStore.setItem('cad-step', String(step));
   lastShipKey = shipKey(); lastPhotoKey = itemKey();
   // Y position and focus belong to the screen being left, so read them before the view is rebuilt.
@@ -2494,7 +2535,7 @@ function render() {
     else if (!sub || sub === '__missing' || !ids.includes(sub)) sub = ids[0];
   } else sub = '';
   const stepChanged = step !== lastStep || sub !== lastSub || wantMissing;
-  if (stepChanged) { touchedSels.clear(); hintedSels.clear(); attemptedStep = keepAttempt || wantMissing; keepAttempt = false; }
+  if (stepChanged) { touchedSels.clear(); hintedSels.clear(); attemptedStep = keepAttempt || wantMissing; keepAttempt = false; if (name !== 'Done') captureSoon(); }
   const ae = document.activeElement;
   const focusId = !stepChanged && ae && app.contains(ae) ? ae.id : '';
   // Keep the caret / selection and textarea scroll, so typing after a re-render continues where it was (Dot, Nov 16).

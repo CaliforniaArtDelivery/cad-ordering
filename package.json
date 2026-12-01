@@ -31,7 +31,9 @@
     "audit:2027": "node scripts/audit-2027-dates.js",
     "test:routing": "node scripts/sheet-live-routing-test.js && node scripts/real-order-routing-test.js",
     "test:paylater": "node scripts/palomas-paylater-test.js",
-    "test:paylater-ui": "node scripts/run-with-local-server.js scripts/palomas-paylater-ui.js"
+    "test:paylater-ui": "node scripts/run-with-local-server.js scripts/palomas-paylater-ui.js",
+    "test:abandoned": "node scripts/abandoned-cart-test.js",
+    "test:abandoned-ui": "node scripts/run-with-local-server.js scripts/abandoned-cart-ui-test.js"
   },
   "keywords": [],
   "author": "",

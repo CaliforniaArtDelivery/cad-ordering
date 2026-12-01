@@ -34,13 +34,13 @@ function makeBook(seedRows, tz = 'America/Los_Angeles') {
       insertRowsAfter: (_, n) => { sh.maxRows += n; }, insertColumnsAfter: (_, n) => { sh.maxCols += n; },
       setFrozenRows: (n) => { sh.frozen = n; }, setTabColor: () => {}, setColumnWidth: (c, w) => { sh.widths[c] = w; }, getColumnWidth: (c) => sh.widths[c] || 100,
       insertRowAfter: (r) => { sh.cells.splice(r, 0, []); sh.maxRows += 1; }, deleteRow: (r) => { sh.cells.splice(r - 1, 1); },
-      getParent: () => book,
+      getParent: () => book, getIndex: () => sheets.indexOf(sh) + 1,
     });
     sheets.push(sh); return sh;
   };
   const book = {
     getSheetByName: (n) => sheets.find((s) => s.name === n) || null,
-    insertSheet: (n) => mk(n), getSpreadsheetTimeZone: () => tz, _sheets: sheets, _mk: mk,
+    insertSheet: (n, i) => { const sh = mk(n); if (i != null) { sheets.splice(sheets.indexOf(sh), 1); sheets.splice(i, 0, sh); } return sh; }, getSpreadsheetTimeZone: () => tz, _sheets: sheets, _mk: mk,
     deleteSheet: (s) => { sheets.splice(sheets.indexOf(s), 1); },
   };
   mk('SCHEDULE 2026', seedRows, 1437, 36);

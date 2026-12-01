@@ -43,7 +43,38 @@ const payload = (payMode = 'now') => ({
   dedicatedPickup: !!S.dedicatedPickup, dedicatedDelivery: !!S.dedicatedDelivery, customDate: !!S.customDate,
   schedule: { date: S.pickupDate, deliveryDate: S.deliveryDate, customDateNote: S.customDateNote },
   ...(isQuoteRequest() ? { quoteOnly: true, unverifiedAddress: !!(S.avail && S.avail.unverified) } : {}),
+  ...(palCapture.id(false) ? { captureId: palCapture.id(false) } : {}),
 });
+// ---------- Abandoned-order capture (Chad t2277u, Nov 30 2026) ----------
+// Once the CLIENT's name plus a mobile or email is typed (never the staff member's details), progress is saved on our server,
+// tagged Paloma's, so the CAD team can follow up by phone or text. Nothing is ever sent to the client or to Paloma's staff.
+const palCapture = (() => {
+  const KEY = 'pal-cap-id', SRC = 'pal-cap-src';
+  const get = (k) => { try { return sessionStorage.getItem(k); } catch (_) { return null; } };
+  const set = (k, v) => { try { sessionStorage.setItem(k, v); } catch (_) { /* ignore */ } };
+  try { const src = new URLSearchParams(location.search).get('src'); if (src && !get(SRC)) set(SRC, String(src).replace(/[^\w .:/-]/g, '').slice(0, 60)); } catch (_) { /* ignore */ }
+  const id = (make) => { let v = get(KEY); if (!v && make) { v = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); set(KEY, v); } return v || ''; };
+  const reset = () => { try { sessionStorage.removeItem(KEY); } catch (_) { /* ignore */ } };
+  return { id, reset, src: () => get(SRC) || '' };
+})();
+let palCapTimer = 0, palCapLast = '';
+function palCaptureSoon() { clearTimeout(palCapTimer); palCapTimer = setTimeout(palCaptureNow, 1500); }
+function palCaptureNow() {
+  try {
+    const v = (id) => { const el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+    const name = v('dName'), phone = v('dPhone'), email = v('dEmail');
+    if (!name || !(phone.replace(/\D/g, '').length >= 7 || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return;
+    const vis = visibleSteps(), sid = vis[stepI] || '';
+    const label = { start: 'Start', items: 'Items', client: 'Client details', address: 'Delivery address', access: 'Access', dates: 'Dates', review: 'Review & pay' }[sid] || sid;
+    const items = (S.items || []).filter(Boolean);
+    const pieces = items.length ? items.map((i) => `${i.qty || 1} × ${String(i.name || i.kind || 'item')}`).join('; ') : '';
+    const body = { id: palCapture.id(true), flow: 'palomas', name, phone, email, city: v('dCity'), step: label, rank: Math.max(0, ALL_STEPS.indexOf(sid)) * 100, pieces, src: palCapture.src(), notes: v('dNotes') };
+    const sig = JSON.stringify(body);
+    if (sig === palCapLast) return;
+    palCapLast = sig;
+    fetch('/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig, keepalive: true }).catch(() => {});
+  } catch (_) { /* never block the order flow */ }
+}
 async function api(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   let j = {}; try { j = await r.json(); } catch (_) { /* ignore */ }
@@ -638,6 +669,7 @@ async function pickDatesAgain(msg) {
 }
 function markBad(errs) { document.querySelectorAll('.bad').forEach((e) => e.classList.remove('bad')); errs.forEach((e) => { const el = $(e.sel); if (el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) el.classList.add('bad'); }); }
 function showDone(j, how) {
+  clearTimeout(palCapTimer); palCapture.reset();
   clearTimeout(draftTimer); try { sessionStorage.removeItem(DRAFT_KEY); } catch (_) { /* ignore */ }
   const o = j.order || {}; const q = j.quote || {}; const d = delivery();
   const customReq = how === 'custom' || !!(o.customDate) || !!S.customDate;
@@ -795,7 +827,7 @@ function showStep(i, { push = true } = {}) {
   else { pct = Math.max(pct, palProgressHigh); palProgressHigh = pct; }
   palLastIndex = i;
   $('#pbar i').style.width = pct + '%'; $('#pbar').setAttribute('aria-valuenow', String(pct));
-  if (changed) { stepAttempted = false; hintedSels.clear(); }
+  if (changed) { stepAttempted = false; hintedSels.clear(); palCaptureSoon(); }
   clearStepErrors();
   if (isLast) { returnToReview = false; renderReview(); renderSummary(); }
   if (changed) {
@@ -1261,6 +1293,7 @@ const DRAFT_KEY = 'palomas-draft';
 const DRAFT_FIELDS = ['placedOther', 'dName', 'dPhone', 'dEmail', 'dStreet', 'dUnit', 'dCity', 'dState', 'dZip', 'dNotes', 'aHours', 'aFloor', 'aFlightsN', 'aElevStepsN', 'c2Name', 'c2Phone', 'c2Email', 'aMode', 'aFlights', 'aElevType', 'aElevSteps', 'aShape', 'aTight'];
 let draftTimer = 0;
 function saveDraft() {
+  palCaptureSoon();
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
     try {

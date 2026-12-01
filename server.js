@@ -18,6 +18,9 @@ const inCaliforniaUS = (a) => {
 const schedule = require('./lib/schedule');
 const sheetSync = require('./lib/sheets-sync');
 const email = require('./lib/email');
+const DRAFTS = require('./lib/drafts');
+// Abandoned-order capture (Chad t2277u): a new order marks the client's saved draft as submitted (never contacts anyone).
+const draftSubmitted = (order, b) => { try { DRAFTS.markSubmitted({ ...order, captureId: b && typeof b.captureId === 'string' ? b.captureId : '' }); } catch (e) { console.error('drafts: submit mark failed', e.message); } };
 
 const PORT = process.env.PORT || 3000;
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
@@ -718,7 +721,7 @@ app.post('/api/orders', async (req, res) => {
   if (order.needsManualReview) teamAlert(`NEEDS MANUAL REVIEW: order ${order.id} was submitted with an old quantity entry`, `Order ${order.id}: ${order.manualReviewReason}\nPieces:\n${piecesOf(order).map((it, i) => '  ' + require('./lib/itemtypes').pieceDetail(it, i)).join('\n')}`);
   // Normal orders hold their date while the client pays. Review orders (pencil-in, helper, Monday OC) hold it while the team decides.
   if (!special || (rv.needed && !order.rush)) { const held = holdSlots(order, special); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please pick another date.', full: held.full, timeConflict: true, pickAgain: true }); }
-  const all = load(); all.unshift(order); save(all);
+  const all = load(); all.unshift(order); save(all); draftSubmitted(order, b);
   if (special) {
     await reviewAlert(order);
     sheetSync.enqueue(order.id, 'quote_request'); // PENDING rows on SCHEDULE 2026 (PENDINGJOB / Pending Job) until approved and paid
@@ -793,6 +796,7 @@ function finalize(id, payment) {
   const o = update(id, (ord) => { if (ord.status === 'confirmed') return; ord.status = 'confirmed'; ord.payment = payment; delete ord.statusNote; ord.scheduleStatus = sheetSync.configured() ? 'pending' : 'not_configured'; });
   if (!o) return null;
   const cur = findOrder(id);
+  if (firstConfirm) { try { DRAFTS.markConverted(cur); } catch (e) { console.error('drafts: convert mark failed', e.message); } }
   // Paid bookings that trip a Date Guard rule (remote area, Monday OC, NEED HELPER, oversized, no street number): the team checks them.
   const later = !!(cur.payment && cur.payment.status === 'pay_later');
   if (firstConfirm && cur.review && (cur.review.reasons || []).length && !cur.rush) teamAlert(`CHECK ${later ? 'BOOKING' : 'PAID BOOKING'} ${cur.id} (${(cur.review.kinds || []).join(', ')})`,
@@ -1235,7 +1239,7 @@ app.post('/api/palomas/orders', async (req, res) => {
       schedule: { date: '', region: 'Shipping', deliveryLater: false, deliveryDate: '', timePref: 'none', timeNote: '', deliveryTimePref: 'none', deliveryTimeNote: '' },
     };
     order.quote = quote({ ...order, memberCode: PAL.PARTNER_CODE });
-    const all = load(); all.unshift(order); save(all);
+    const all = load(); all.unshift(order); save(all); draftSubmitted(order, b);
     sheetSync.enqueue(order.id, 'quote_request');
     await reviewAlert(order);
     const sent = email.send('quote_received', order);
@@ -1319,7 +1323,7 @@ app.post('/api/palomas/orders', async (req, res) => {
   if (rvp.kinds.length) order.review = rvp;
   { const held = holdSlots(order, b.payMode === 'link'); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please pick another date.', full: held.full, timeConflict: true, pickAgain: true }); }
   if (payLater) order.partnerInfo = { ...order.partnerInfo, payLater };
-  const all = load(); all.unshift(order); save(all);
+  const all = load(); all.unshift(order); save(all); draftSubmitted(order, b);
   if (payLater) {
     // Booked now without payment: same checks, holds and schedule write as a paid booking; the sheet says AMT DUE / PAY LATER and
     // the team gets one "PAYMENT STILL NEEDS TO BE COLLECTED" alert. The client gets the normal warm confirmation (client only).
@@ -1371,6 +1375,21 @@ const admin = (req, res, next) => {
   if (!ADMIN_ON) return res.status(503).json({ error: 'Admin is turned off on this server (ADMIN_KEY is not set).' });
   return adminKeyOk(req.query.key || req.get('x-admin-key')) ? next() : res.status(401).json({ error: 'admin key required' });
 };
+// ---------- Abandoned-order capture (Chad t2277u) ----------
+// The page saves who the client is once a name plus a phone or email is typed, and how far they got. Nothing here contacts the
+// client, charges, holds a date or writes the SCHEDULE; abandoned drafts go only to the ABANDONED CART tab (right of SCHEDULE 2027).
+const draftHits = new Map();
+app.post('/api/drafts', (req, res) => {
+  const ip = req.ip || '?', now = Date.now();
+  const h = (draftHits.get(ip) || []).filter((t) => now - t < 60e3); h.push(now); draftHits.set(ip, h);
+  if (draftHits.size > 5000) draftHits.clear();
+  if (h.length > 60) return res.status(429).json({ ok: false });
+  const b = req.body || {};
+  const r = DRAFTS.upsert(b, b.flow === 'palomas' ? 'palomas' : 'cad');
+  res.status(r.ok ? 200 : 400).json({ ok: !!r.ok });
+});
+app.get('/api/admin/abandoned', admin, (req, res) => res.json({ status: DRAFTS.status(), columns: DRAFTS.COLUMNS, drafts: DRAFTS.list({ all: req.query.all === '1' }) }));
+app.post('/api/admin/abandoned/push', admin, async (req, res) => res.json(await DRAFTS.push({ ids: req.query.id ? String(req.query.id).split(',') : null })));
 app.get('/api/admin/orders', admin, (_, res) => res.json({ orders: load().map((o) => ({ ...o, itemLines: piecesOf(o).map((it, i) => (o.partnerOrder ? itemLine(it) : require('./lib/itemtypes').pieceDetail(it, i))), ...(o.service === 'crating_shipping' ? { shippingLines: require('./lib/shiptext').lines(o) } : {}) })), columns: schedule.COLUMNS, letters: schedule.LETTERS }));
 app.get('/api/admin/schedule.csv', admin, (_, res) => {
   const rows = [schedule.COLUMNS, ...load().filter((o) => o.status === 'confirmed').flatMap(schedule.rowsForOrder)];
@@ -1440,4 +1459,5 @@ sheetSync.start({
 // Two-way reconciliation every 30 min: paid orders missing from the schedule tab, and schedule rows without an order.
 setInterval(async () => { try { if (sheetSync.configured()) { const ids = load().filter((o) => o.status === 'confirmed' && !(o.payment && /^mock/.test(String(o.payment.method || '')))).map((o) => o.id); await sheetSync.call({ action: 'reconcile', orderIds: ids }); } } catch (e) { console.error('reconcile failed', e.message); } }, 30 * 60 * 1000).unref();
 require('./lib/sheet-days').start();
+DRAFTS.start();
 app.listen(PORT, () => console.log(`CAD ordering prototype → ${BASE_URL}  (admin: ${ADMIN_ON ? BASE_URL + '/admin?key=<ADMIN_KEY>' : 'off'})`));
