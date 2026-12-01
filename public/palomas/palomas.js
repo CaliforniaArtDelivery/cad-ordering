@@ -106,6 +106,8 @@ function addFromCatalog(key) {
   else S.items.push({ uid: uid++, name: c.name, kind: c.kind, qty: 1, catalogId: key, thumb: c.id || '', dims: c.dims, w: '', h: '' });
   itemsChanged(true);
 }
+const VALUE_PROTECTION_LINE = "Declared value protection: 1% of this piece's declared value";
+const valueHint = (it) => (num((it && it.value) || 0) > 50000 ? 'The value of this one piece.' : VALUE_PROTECTION_LINE);
 function renderItems() {
   const box = $('#items');
   $('#itemCount').textContent = S.items.length ? `(${S.items.reduce((s, i) => s + i.qty, 0)})` : '';
@@ -121,7 +123,7 @@ function renderItems() {
         ${i.custom ? `<div class="cspec">${[i.w && i.d && i.h ? `<b>${esc(i.w)} × ${esc(i.d)} × ${esc(i.h)} in</b>` : '', i.weightUnsure ? 'weight not sure' : i.weight ? `<b>~${esc(i.weight)} lb</b>` : '', (i.photos || []).length ? `${i.photos.length} photo${i.photos.length > 1 ? 's' : ''}` : i.photoLater ? 'photo to follow' : ''].filter(Boolean).join(' · ')}</div>` : ''}
         ${isMirror(i.kind) && !i.custom ? `<div class="dims">Face size, optional: <input data-f="w" value="${esc(i.w)}" inputmode="numeric" placeholder="W"> × <input data-f="h" value="${esc(i.h)}" inputmode="numeric" placeholder="H"> in</div>` : ''}
         <div class="dims">Declared value $ <input data-f="value" value="${esc(i.value || '')}" inputmode="decimal" placeholder="e.g. 2500" aria-label="Declared value for ${esc(i.name)}"></div>
-        <p class="info-note" data-valhint>Declared value protection: 1.5% of this piece's declared value</p>
+        <p class="info-note" data-valhint>${esc(valueHint(i))}</p>
         ${i.custom && i.weightUnsure ? `<p class="mini">Price may be adjusted once the actual weight is confirmed; we’ll get your approval before charging any additional fees.</p>` : ''}
         ${isMirror(i.kind) ? `<p class="mini">Mirrors and works on panel are often heavier than they look.</p>` : ''}
         <div class="rmrow"><button type="button" class="rm" data-rm="1" aria-label="Remove ${esc(i.name)}"><span aria-hidden="true">✕</span> Remove</button></div>
@@ -1156,6 +1158,7 @@ function bind() {
     const it = rowOf(e.target); const f = e.target.dataset.f; if (!it || !f) return;
     if (f === 'qty') { it.qty = Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 1)); }
     else it[f] = e.target.value;
+    if (f === 'value') { const vh = e.target.closest('.irow') && e.target.closest('.irow').querySelector('[data-valhint]'); if (vh) vh.textContent = valueHint(it); }
     scheduleQuote(); if (f === 'qty') scheduleAvail(); renderCatalog();
   });
   // delivery fields

@@ -26,34 +26,34 @@ const art = (value, o = {}) => ({ type: 'painting', w: 30, h: 40, d: 2, value, d
 hdr('1. Rush: only the moving price is multiplied');
 {
   const reg = quote(order([art(12344)]));
-  ok(near(reg.total, 385.16) && near(reg.protection.amount, 185.16), 'regular: $200 service + $185.16 protection = $385.16', { total: reg.total, prot: reg.protection && reg.protection.amount });
+  ok(near(reg.total, 323.44) && near(reg.protection.amount, 123.44), 'regular: $200 service + $123.44 protection = $323.44', { total: reg.total, prot: reg.protection && reg.protection.amount });
   const r = quote(order([art(12344)], { rush: true }));
   console.log(`  rush range now: $${r.quoteRange.low} to $${r.quoteRange.high} (was $577.74 to $770.32)`);
-  ok(near(r.quoteRange.low, 485.16) && near(r.quoteRange.high, 585.16), 'rush: $485.16 to $585.16 (200 x 1.5 / 2.0, plus protection once)', r.quoteRange);
-  ok(near(r.total, 385.16) && r.lines.some((l) => /protection/.test(l.label) && near(l.amount, 185.16)), 'the protection line is still exactly 1.5% of declared value, unmultiplied');
+  ok(near(r.quoteRange.low, 423.44) && near(r.quoteRange.high, 523.44), 'rush: $423.44 to $523.44 (200 x 1.5 / 2.0, plus protection once)', r.quoteRange);
+  ok(near(r.total, 323.44) && r.lines.some((l) => /protection/.test(l.label) && near(l.amount, 123.44)), 'the protection line is still exactly 1% of declared value, unmultiplied');
   // Dedicated trips are priced and paid online since Chad's Nov 25 2026 rule (1a156ed, t2069u-t2075u): one exact price = the regular
   // moving price + the internal dedicated fee (lib/dedicated-fee). No 1.5x-2x range any more; protection still stays unmultiplied.
   const dOrder = order([art(12344)], { dedicated: true });
   const d = quote(dOrder);
   const dFee = require('../lib/dedicated-fee').fees(dOrder).fee;
-  ok(d.paymentPlan !== 'quote' && !d.quoteRange && dFee > 0 && near(d.total, 200 + dFee + 185.16) && d.lines.some((l) => /protection/.test(l.label) && near(l.amount, 185.16)), 'dedicated trip: one exact price ($200 + dedicated fee + $185.16 protection, unmultiplied), payable online', { plan: d.paymentPlan, total: d.total, fee: dFee });
+  ok(d.paymentPlan !== 'quote' && !d.quoteRange && dFee > 0 && near(d.total, 200 + dFee + 123.44) && d.lines.some((l) => /protection/.test(l.label) && near(l.amount, 123.44)), 'dedicated trip: one exact price ($200 + dedicated fee + $123.44 protection, unmultiplied), payable online', { plan: d.paymentPlan, total: d.total, fee: dFee });
   const two = quote(order([art(12344), art(5000)], { rush: true }));
-  ok(near(two.quoteRange.valueCharges, 185.16 + 75) && near(two.quoteRange.movingTotal + two.quoteRange.valueCharges, two.total), 'two pieces: both protection lines stay unmultiplied', two.quoteRange);
+  ok(near(two.quoteRange.valueCharges, 123.44 + 50) && near(two.quoteRange.movingTotal + two.quoteRange.valueCharges, two.total), 'two pieces: both protection lines stay unmultiplied', two.quoteRange);
 
-  // Over $50,000: 0.75% of value is folded into the piece price; only the moving part is multiplied.
+  // Over $50,000: high-value % of value is folded into the piece price; only the moving part is multiplied.
   const bigReg = quote(order([art(60000)]));
   const bigRush = quote(order([art(60000)], { rush: true }));
-  const fold = 450; // 0.75% of $60,000
+  const fold = 600; // 1% of $60,000
   const moving = bigReg.total - fold;
   console.log(`  over $50k: regular $${bigReg.total} (moving $${moving} + $${fold} value charge); rush $${bigRush.quoteRange.low} to $${bigRush.quoteRange.high}`);
-  ok(!bigReg.protection && near(moving, 200), 'over $50,000: no protection line, price = $200 moving + $450 (0.75%)', { total: bigReg.total, lines: bigReg.lines });
-  ok(near(bigRush.quoteRange.low, 200 * 1.5 + fold) && near(bigRush.quoteRange.high, 200 * 2 + fold), 'over $50,000 rush: $750 to $850 (moving x1.5/x2.0, plus $450 once)', bigRush.quoteRange);
+  ok(!bigReg.protection && near(moving, 200), 'over $50,000: no protection line, price = $200 moving + $600 (1%)', { total: bigReg.total, lines: bigReg.lines });
+  ok(near(bigRush.quoteRange.low, 200 * 1.5 + fold) && near(bigRush.quoteRange.high, 200 * 2 + fold), 'over $50,000 rush: $900 to $1,000 (moving x1.5/x2.0, plus $600 once)', bigRush.quoteRange);
 
   const mixReg = quote(order([art(12344), art(60000)]));
   const mix = quote(order([art(12344), art(60000)], { rush: true }));
-  const mixMoving = mixReg.total - 185.16 - 450; // second piece is priced lower as a second painting, so this is not simply 2 x $200
-  console.log(`  mixed: regular $${mixReg.total} = moving $${mixMoving} + $185.16 protection + $450 value charge; rush $${mix.quoteRange.low} to $${mix.quoteRange.high}`);
-  ok(near(mix.quoteRange.low, mixMoving * 1.5 + 635.16) && near(mix.quoteRange.high, mixMoving * 2 + 635.16), 'mixed order: under-$50k protection and over-$50k 0.75% both stay out of the multiplier', mix.quoteRange);
+  const mixMoving = mixReg.total - 123.44 - 600; // second piece is priced lower as a second painting, so this is not simply 2 x $200
+  console.log(`  mixed: regular $${mixReg.total} = moving $${mixMoving} + $123.44 protection + $600 value charge; rush $${mix.quoteRange.low} to $${mix.quoteRange.high}`);
+  ok(near(mix.quoteRange.low, mixMoving * 1.5 + 723.44) && near(mix.quoteRange.high, mixMoving * 2 + 723.44), 'mixed order: under-$50k protection and over-$50k high-value charge both stay out of the multiplier', mix.quoteRange);
 
   const plain = quote(order([art(12344)]));
   ok(plain.paymentPlan !== 'quote' && !plain.quoteRange, 'non-rush order is unchanged (payable now, no range)');
@@ -133,31 +133,31 @@ hdr('3c. I3: city characters and the no-street-number checkbox (shared module)')
   ok(!q.reviewOnly && q.paymentPlan !== 'quote', 'a ticked no-number address is still payable; the flag goes to the team (Chad, Nov 23)');
 }
 
-hdr('3d. I2: the 0.75% value charge is never silently dropped; the rush base never goes negative');
+hdr('3d. I2: the high-value charge is never silently dropped; the rush base never goes negative');
 {
   const { movingPortion } = require('../lib/pricing');
-  ok(movingPortion(385.16, 185.16, 0) === 200 && movingPortion(650, 0, 450) === 200, 'movingPortion: total minus value charges');
-  ok(movingPortion(100, 185.16, 0) === 0 && movingPortion(100, 60, 60) === 0 && movingPortion(0, 0, 450) === 0, 'movingPortion is clamped at zero (never negative)');
+  ok(movingPortion(323.44, 123.44, 0) === 200 && movingPortion(800, 0, 600) === 200, 'movingPortion: total minus value charges');
+  ok(movingPortion(100, 123.44, 0) === 0 && movingPortion(100, 60, 60) === 0 && movingPortion(0, 0, 600) === 0, 'movingPortion is clamped at zero (never negative)');
   ok(movingPortion('x', 1, 1) === 0, 'movingPortion with garbage input is 0, not NaN');
   // no priced line at all: the charge is flagged and the order is forced to a CAD quote
   const lone = quote({ service: 'install_only', pickup: {}, dropoff: { street: '1 Main St', city: 'San Francisco', zip: '94110' }, schedule: { date: '2026-12-08' }, items: [{ type: 'sculpture', weight: 100, w: 20, h: 30, d: 20, value: 100000, description: 's' }] });
-  ok(lone.paymentPlan === 'quote' && lone.valueChargeUnattached === 750, 'install-only sculpture over $50k (no line to carry the 0.75%): charge recorded ($750) and the order is a CAD quote', { plan: lone.paymentPlan, un: lone.valueChargeUnattached });
+  ok(lone.paymentPlan === 'quote' && lone.valueChargeUnattached === 1000, 'install-only sculpture over $50k (no line to carry the 1%): charge recorded ($1,000) and the order is a CAD quote', { plan: lone.paymentPlan, un: lone.valueChargeUnattached });
   // lands on another priced line when its own has none
   const sofa = { type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', description: 'Sofa', value: 3000, weight: 100 };
   const mixed = quote(order([sofa, { type: 'sculpture', weightUnsure: true, w: 20, h: 30, d: 20, value: 80000, description: 'S' }]));
   const carried = mixed.lines.find((l) => l.valueCharge);
-  ok(carried && near(carried.valueCharge, 600) && mixed.valueChargeUnattached === 0, 'a piece with no price line of its own: its 0.75% ($600) rides on another priced line, counted, not lost', mixed.lines);
+  ok(carried && near(carried.valueCharge, 800) && mixed.valueChargeUnattached === 0, 'a piece with no price line of its own: its 1% ($800) rides on another priced line, counted, not lost', mixed.lines);
   const sumLines = mixed.lines.reduce((t, l) => t + l.amount, 0);
   ok(near(sumLines, mixed.total), 'every dollar of the carried charge is in the total');
   // rush: a value charge is outside the multiplier even when it lands on a transport line
   const r = quote(order([art(60000)], { rush: true }));
-  ok(near(r.quoteRange.low, 750) && near(r.quoteRange.high, 850) && near(r.quoteRange.valueCharges, 450), 'rush with an over-$50k piece: only the $200 moves, $450 stays', r.quoteRange);
+  ok(near(r.quoteRange.low, 900) && near(r.quoteRange.high, 1000) && near(r.quoteRange.valueCharges, 600), 'rush with an over-$50k piece: only the $200 moves, $600 stays', r.quoteRange);
 }
 
-hdr('3v3. Atlas v3: the folded 0.75% only ever attaches to an eligible service line (allowlist)');
+hdr('3v3. Atlas v3: the folded high-value charge only ever attaches to an eligible service line (allowlist)');
 {
   const { pickFoldTarget, isFoldEligible, FOLD_ELIGIBLE_KINDS } = require('../lib/pricing');
-  const prot = { label: 'Declared value protection: 1.5% of $40,000', amount: 600, kind: 'protection' };
+  const prot = { label: 'Declared value protection', amount: 400, kind: 'protection' };
   const disc = { label: 'Discount code JT (25% off)', amount: -250, kind: 'discount' };
   const posDisc = { label: 'weird positive discount', amount: 50, kind: 'discount' };
   const vcOnly = { label: 'value charge only', amount: 450, valueCharge: 450, kind: 'service' };
@@ -168,10 +168,10 @@ hdr('3v3. Atlas v3: the folded 0.75% only ever attaches to an eligible service l
   // (a) a positive protection line and no eligible service line -> no target, so the charge goes to review, once
   ok(pickFoldTarget([prot], true, null) === null && pickFoldTarget([prot, disc, posDisc, vcOnly, unknown, noKind], true, null) === null, 'regression (a): a positive protection line with no eligible service line yields no fold target');
   const lone = quote({ service: 'install_only', pickup: {}, dropoff: { street: '1 Main St', city: 'San Francisco', zip: '94110' }, schedule: { date: '2026-12-08' }, items: [{ type: 'sculpture', weight: 100, w: 20, h: 30, d: 20, value: 100000, description: 's' }] });
-  ok(lone.paymentPlan === 'quote' && lone.valueChargeUnattached === 750 && !lone.lines.some((l) => l.valueCharge), 'regression (a): over-$50k piece with no eligible service line is charged exactly once to review ($750 unattached) and nothing is attached to any line', { un: lone.valueChargeUnattached, lines: lone.lines });
+  ok(lone.paymentPlan === 'quote' && lone.valueChargeUnattached === 1000 && !lone.lines.some((l) => l.valueCharge), 'regression (a): over-$50k piece with no eligible service line is charged exactly once to review ($1,000 unattached) and nothing is attached to any line', { un: lone.valueChargeUnattached, lines: lone.lines });
   const mixedProt = quote({ service: 'install_only', pickup: {}, dropoff: { street: '1 Main St', city: 'San Francisco', zip: '94110' }, schedule: { date: '2026-12-08' }, items: [{ type: 'sculpture', weight: 100, w: 20, h: 30, d: 20, value: 100000, description: 's' }, { type: 'sculpture', weight: 100, w: 20, h: 30, d: 20, value: 40000, description: 'p' }] });
   const protLines = mixedProt.lines.filter((l) => l.kind === 'protection');
-  ok(protLines.length > 0 && protLines.every((l) => !l.valueCharge && l.amount > 0) && mixedProt.valueChargeUnattached === 750 && mixedProt.paymentPlan === 'quote', 'regression (a): a real positive protection line is present, the 0.75% still goes to review once and is not put on the protection line', { un: mixedProt.valueChargeUnattached, lines: mixedProt.lines });
+  ok(protLines.length > 0 && protLines.every((l) => !l.valueCharge && l.amount > 0) && mixedProt.valueChargeUnattached === 1000 && mixedProt.paymentPlan === 'quote', 'regression (a): a real positive protection line is present, the high-value charge still goes to review once and is not put on the protection line', { un: mixedProt.valueChargeUnattached, lines: mixedProt.lines });
   // (b) a discount line is never a target
   ok(pickFoldTarget([disc], true, null) === null && pickFoldTarget([disc, posDisc], false, null) === null && !isFoldEligible(disc) && !isFoldEligible(posDisc), 'regression (b): a discount line (even a positive one) is never a fold target');
   ok(pickFoldTarget([disc, prot, piece], true, null) === piece, 'regression (b): with discount and protection lines present, the eligible service line is chosen');
@@ -180,11 +180,11 @@ hdr('3v3. Atlas v3: the folded 0.75% only ever attaches to an eligible service l
   // (c) normal case: attaches exactly once to the piece line
   const n = quote(order([art(60000)]));
   const carriers = n.lines.filter((l) => l.valueCharge);
-  ok(carriers.length === 1 && near(carriers[0].valueCharge, 450) && n.valueChargeUnattached === 0 && !n.lines.some((l) => l.kind === 'protection' && l.valueCharge), 'regression (c): normal case attaches the $450 once, to the piece line, never to protection', n.lines);
+  ok(carriers.length === 1 && near(carriers[0].valueCharge, 600) && n.valueChargeUnattached === 0 && !n.lines.some((l) => l.kind === 'protection' && l.valueCharge), 'regression (c): normal case attaches the $600 once, to the piece line, never to protection', n.lines);
   ok(pickFoldTarget([prot, piece], true, piece) === piece && pickFoldTarget([prot, vcOnly, piece], true, null) === piece, 'regression (c): own piece line wins; a value-charge-only line is skipped');
-  // JT 25% = whole order total (incl. protection, install and folded 0.75%), same in normal and rush
+  // JT 25% = whole order total (incl. protection, install and folded high-value charge), same in normal and rush
   const jn = quote(order([art(60000)], { discountCode: 'JT' }));
-  ok(near(jn.discount.amount, 0.25 * (jn.total + jn.discount.amount)), 'JT is 25% of the full pre-discount order total, folded 0.75% included (normal)', { disc: jn.discount.amount, total: jn.total });
+  ok(near(jn.discount.amount, 0.25 * (jn.total + jn.discount.amount)), 'JT is 25% of the full pre-discount order total, folded high-value charge included (normal)', { disc: jn.discount.amount, total: jn.total });
   const jr = quote(order([art(12344)], { discountCode: 'JT', rush: true }));
   const jrReg = quote(order([art(12344)], { discountCode: 'JT' }));
   ok(jr.discount && near(jr.discount.amount, jrReg.discount.amount) && jr.discount.type === 'percent', 'JT in a rush quote uses the same 25% of the order total as the normal quote', { rush: jr.discount && jr.discount.amount, reg: jrReg.discount.amount });
@@ -195,12 +195,12 @@ hdr('3v3. Atlas v3: the folded 0.75% only ever attaches to an eligible service l
 hdr('3e. Declared value protection: always included, no opt-out (Chad, Nov 23)');
 {
   const base = quote(order([art(12344)]));
-  ok(base.protection && near(base.protection.amount, 185.16) && base.protectionOption.declined === false && !base.protectionDeclined, 'default: included');
+  ok(base.protection && near(base.protection.amount, 123.44) && base.protectionOption.declined === false && !base.protectionDeclined, 'default: included');
   for (const v of ['true', 1, 'yes', {}, [], 'on', false, null, undefined, 0, true]) ok(quote(order([art(12344)], { protectionDeclined: v })).protection !== null, `protectionDeclined ${JSON.stringify(v)} does not decline`);
   const dec = quote(order([art(12344)], { protectionDeclined: true }));
-  ok(dec.protection && near(dec.total, 385.16) && !dec.protectionDeclined && !dec.protectionOption.declined, 'explicit true is ignored: protection stays, total $385.16');
+  ok(dec.protection && near(dec.total, 323.44) && !dec.protectionDeclined && !dec.protectionOption.declined, 'explicit true is ignored: protection stays, total $323.44');
   const decRush = quote(order([art(12344)], { protectionDeclined: true, rush: true }));
-  ok(near(decRush.quoteRange.low, 485.16) && near(decRush.quoteRange.high, 585.16) && near(decRush.quoteRange.valueCharges, 185.16), 'rush with the flag: protection still added once, unmultiplied ($485.16 to $585.16)', decRush.quoteRange);
+  ok(near(decRush.quoteRange.low, 423.44) && near(decRush.quoteRange.high, 523.44) && near(decRush.quoteRange.valueCharges, 123.44), 'rush with the flag: protection still added once, unmultiplied ($423.44 to $523.44)', decRush.quoteRange);
   const multi = quote(order([art(12344), art(5000)], { protectionDeclined: true }));
   ok(multi.lines.filter((l) => /^Declared value protection — Piece [12] /.test(l.label)).length === 2, 'every piece up to $50,000 keeps its protection line');
   const big = quote(order([art(60000)], { protectionDeclined: true }));
@@ -233,17 +233,17 @@ hdr('3g. Discount codes: percent and delivery credit');
   const D = require('../lib/discounts');
   const withRow = (row, fn) => { config.discountCodes.push(row); try { return fn(); } finally { config.discountCodes.pop(); } };
   const jt = quote(order([art(12344)], { discountCode: 'jt' }));
-  ok(jt.discount.applied && near(jt.discount.amount, 96.29) && near(jt.total, 288.87), 'JT: 25% off the ORDER TOTAL (protection included): $385.16 -> $288.87', jt.discount);
+  ok(jt.discount.applied && near(jt.discount.amount, 80.86) && near(jt.total, 242.58), 'JT: 25% off the ORDER TOTAL (protection included): $323.44 -> $242.58', jt.discount);
   const jl = jt.lines.find((l) => l.kind === 'discount');
-  ok(jl && /^Discount code JT/.test(jl.label) && near(jl.amount, -96.29), 'the discount is its own negative line, labelled with the code');
+  ok(jl && /^Discount code JT/.test(jl.label) && near(jl.amount, -80.86), 'the discount is its own negative line, labelled with the code');
   ok(quote(order([art(12344)], { discountCode: ' Jt ' })).discount.applied && quote(order([art(12344)], { discountCode: 'jT' })).discount.applied, 'codes are case-insensitive and trimmed');
-  ok(quote(order([art(12344)], { discountCode: 'NOPE' })).discount.applied === false && quote(order([art(12344)], { discountCode: 'NOPE' })).total === 385.16, 'an unknown code does nothing');
-  ok(quote(order([art(12344)], { discountCode: 'FREEDELIVERY500' })).total === 385.16, 'FREEDELIVERY500 is inactive by default and does nothing');
+  ok(quote(order([art(12344)], { discountCode: 'NOPE' })).discount.applied === false && quote(order([art(12344)], { discountCode: 'NOPE' })).total === 323.44, 'an unknown code does nothing');
+  ok(quote(order([art(12344)], { discountCode: 'FREEDELIVERY500' })).total === 323.44, 'FREEDELIVERY500 is inactive by default and does nothing');
   ok(D.lookup('FREEDELIVERY500').reason === 'inactive', 'the sample delivery credit exists and is inactive');
-  ok(near(quote(order([art(12344)], { discountCode: 'JT', protectionDeclined: true })).total, 288.87), 'JT with the (ignored) decline flag: 25% off $385.16 = $288.87 (protection cannot be declined since Nov 23)');
+  ok(near(quote(order([art(12344)], { discountCode: 'JT', protectionDeclined: true })).total, 242.58), 'JT with the (ignored) decline flag: 25% off $323.44 = $242.58 (protection cannot be declined since Nov 23)');
 
   // table features
-  withRow({ code: 'OLD', type: 'percent', percent: 10, expires: '2020-01-01' }, () => ok(D.lookup('old').reason === 'expired' && quote(order([art(12344)], { discountCode: 'OLD' })).total === 385.16, 'an expired code does nothing'));
+  withRow({ code: 'OLD', type: 'percent', percent: 10, expires: '2020-01-01' }, () => ok(D.lookup('old').reason === 'expired' && quote(order([art(12344)], { discountCode: 'OLD' })).total === 323.44, 'an expired code does nothing'));
   withRow({ code: 'LATER', type: 'percent', percent: 10, expires: '2099-12-31' }, () => ok(D.lookup('later').ok, 'a code with a future expiry works'));
   withRow({ code: 'EDGE', type: 'percent', percent: 10, expires: D.lookup('JT').ok ? new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }) : '' }, () => ok(D.lookup('edge').ok, 'a code works through its expiry date (Pacific)'));
   withRow({ code: 'NOFLAG', type: 'percent', percent: 10 }, () => ok(D.lookup('noflag').ok, 'a row with no active flag and no expiry is active'));
@@ -253,14 +253,14 @@ hdr('3g. Discount codes: percent and delivery credit');
   const credit = (items, extra = {}, rowOver = {}) => withRow({ code: 'CRED', type: 'deliveryCredit', amount: 500, ...rowOver }, () => quote(order(items, { discountCode: 'cred', ...extra })));
   const noCode = (items, extra = {}) => quote(order(items, extra));
   const c1 = credit([art(12344)]);
-  ok(near(c1.discount.amount, 200) && near(c1.total, 185.16), 'delivery credit: capped at the $200 transport price, protection untouched ($185.16 left)', c1.discount);
+  ok(near(c1.discount.amount, 200) && near(c1.total, 123.44), 'delivery credit: capped at the $200 transport price, protection untouched ($123.44 left)', c1.discount);
   const c2 = credit([art(12344)], { service: 'delivery_install' });
   const c2b = noCode([art(12344)], { service: 'delivery_install' });
   ok(near(c2.discount.amount, 200) && near(c2b.total - c2.total, 200), 'delivery + install: only the $200 transport is credited, installation untouched', { credit: c2.discount.amount, lines: c2b.lines.map((l) => [l.label.slice(0, 24), l.amount]) });
   const c3 = credit([art(12344)], { service: 'install_only' });
   ok(c3.discount.applied && c3.discount.amount === 0 && c3.total === noCode([art(12344)], { service: 'install_only' }).total && /no standard pickup and delivery/.test(c3.discount.note), 'install-only: code accepted, $0 off, with an honest note');
   const c4 = credit([art(60000)]);
-  ok(near(c4.discount.eligibleTransport, 200) && near(c4.discount.amount, 200) && near(c4.total, 450), 'over-$50k piece: credit takes the $200 transport only; the $450 value charge stays', c4.discount);
+  ok(near(c4.discount.eligibleTransport, 200) && near(c4.discount.amount, 200) && near(c4.total, 600), 'over-$50k piece: credit takes the $200 transport only; the $600 value charge stays', c4.discount);
   const dz = { street: '1 Main St', city: 'San Francisco', zip: '94110', accessMode: 'stairs', stairFlights: 3, stairDir: 'up', stairTurns: 'no', stairPhotos: [], fits: 'yes' };
   require('../public/access').normalize(dz);
   const stairs = { dropoff: dz };
@@ -276,7 +276,7 @@ hdr('3g. Discount codes: percent and delivery credit');
   const transportSum = m1.lines.filter((l) => l.kind === 'transport').reduce((t, l) => t + l.amount, 0);
   ok(m1.discount.amount === Math.min(500, transportSum) && m1.discount.amount <= 500 && near(m1.discount.eligibleTransport, transportSum), `12 paintings: credit = min($500, transport $${transportSum})`, m1.discount);
   const small = credit([art(12344)], {}, { amount: 50 });
-  ok(near(small.discount.amount, 50) && near(small.total, 335.16), 'a $50 credit takes $50');
+  ok(near(small.discount.amount, 50) && near(small.total, 273.44), 'a $50 credit takes $50');
   const furn = { type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', description: 'Sofa', value: 3000, weight: 100 };
   const f1 = credit([furn]);
   ok(f1.discount.amount > 0 && f1.discount.amount <= f1.discount.eligibleTransport, 'furniture pickup/delivery/placement counts as standard transport');
@@ -288,12 +288,12 @@ hdr('3g. Discount codes: percent and delivery credit');
 
   // rush
   const rj = quote(order([art(12344)], { rush: true, discountCode: 'JT' }));
-  ok(near(rj.quoteRange.low, (300 + 185.16) * 0.75) && near(rj.quoteRange.high, (400 + 185.16) * 0.75), 'rush + JT: the percent comes off both ends of the range ($363.87 to $438.87)', rj.quoteRange);
+  ok(near(rj.quoteRange.low, (300 + 123.44) * 0.75) && near(rj.quoteRange.high, (400 + 123.44) * 0.75), 'rush + JT: the percent comes off both ends of the range ($317.58 to $392.58)', rj.quoteRange);
   ok(/applied to this estimate/.test(rj.discount.note) && /confirms the price/.test(rj.discount.note) && !/final/.test(rj.discount.note), 'rush + code: the quote says CAD confirms the price with the code (and never says final)', rj.discount.note);
   const rc = credit([art(12344)], { rush: true });
-  ok(near(rc.quoteRange.low, 485.16 - 200) && near(rc.quoteRange.high, 585.16 - 200), 'rush + $500 credit: capped at the regular $200 transport, so $285.16 to $385.16', rc.quoteRange);
+  ok(near(rc.quoteRange.low, 423.44 - 200) && near(rc.quoteRange.high, 523.44 - 200), 'rush + $500 credit: capped at the regular $200 transport, so $223.44 to $323.44', rc.quoteRange);
   const rn = quote(order([art(12344)], { rush: true, discountCode: 'NOPE' }));
-  ok(near(rn.quoteRange.low, 485.16) && near(rn.quoteRange.high, 585.16), 'rush + a bad code: range unchanged');
+  ok(near(rn.quoteRange.low, 423.44) && near(rn.quoteRange.high, 523.44), 'rush + a bad code: range unchanged');
   // Dedicated trips are one exact, payable price since 1a156ed (Nov 25). Intended (Chad, Nov 28 2026): JT takes 25% off the
   // regular price only (protection included), not the dedicated-trip fee; the fee is added after the code is computed.
   { const dj = quote(order([art(12344)], { dedicated: true, discountCode: 'JT' })), dn = quote(order([art(12344)], { dedicated: true })), regularJt = quote(order([art(12344)], { discountCode: 'JT' })), regular = quote(order([art(12344)]));

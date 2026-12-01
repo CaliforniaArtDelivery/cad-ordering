@@ -1,6 +1,6 @@
 /**
  * Chad t2145u (Nov 29 2026): never flag or hold orders over $50,000.
- * They book and pay like any other order. The 0.75% high-value pricing stays.
+ * They book and pay like any other order. The stepped high-value pricing stays (1% through $100,000, 1.25% over).
  * No insurance-limit or coverage-confirmation wording in customer or team-facing copy.
  *   node scripts/high-value-no-flag-test.js
  */
@@ -46,14 +46,14 @@ const order = (value, extra = {}) => {
 
 const FLAG_RE = /pending coverage|coverage confirmation|insurance limit|flagged|HIGH VALUE|OVER \$50|over-\$50k|valued up to \$50,000/i;
 
-console.log('\n[pricing: 0.75% stays; no quote hold]');
+console.log('\n[pricing: high-value % stays; no quote hold]');
 const low = order(10000);
 const high = order(75000);
 ok(low.quote.paymentPlan === 'full' && high.quote.paymentPlan === 'full', 'a $75,000 piece pays in full at booking, same plan as a $10,000 piece', { low: low.quote.paymentPlan, high: high.quote.paymentPlan, lowTotal: low.quote.total, highTotal: high.quote.total });
-ok(high.quote.valueChargeUnattached === 0, 'the 0.75% is attached to a priced line, not sent to review', high.quote.valueChargeUnattached);
-ok((high.quote.highValueItems || []).length === 1 && high.quote.highValueItems[0].perPiece === 562.5, '0.75% of $75,000 ($562.50) is still applied', high.quote.highValueItems);
+ok(high.quote.valueChargeUnattached === 0, 'the high-value charge is attached to a priced line, not sent to review', high.quote.valueChargeUnattached);
+ok((high.quote.highValueItems || []).length === 1 && high.quote.highValueItems[0].perPiece === 750, '1% of $75,000 ($750) is still applied', high.quote.highValueItems);
 const lowMove = money((low.quote.total - (low.quote.protection && low.quote.protection.amount || 0)));
-ok(high.quote.total === roundToNearest5(lowMove + 562.5), 'high-value total is the moving price plus 0.75%, with no 1.5% protection line', { high: high.quote.total, lowMove });
+ok(high.quote.total === roundToNearest5(lowMove + 750), 'high-value total is the moving price plus 1%, with no protection line', { high: high.quote.total, lowMove });
 ok(!(high.quote.notes || []).length || !(high.quote.notes || []).some((n) => FLAG_RE.test(n)), 'quote notes have no coverage flag', high.quote.notes);
 ok(!high.quote.reviewOnly && high.quote.paymentPlan !== 'quote', 'over-$50k is not forced onto a team quote');
 
@@ -77,7 +77,7 @@ ok(!FLAG_RE.test(blob), 'Update Notes, Job Assignments, payment fields have no c
 ok(rows.every((r) => String(r[payIdx] || '') !== 'Pending Job' && !/PENDING COVERAGE/i.test(String(r[payIdx] || ''))), 'payment status is not a coverage hold', rows.map((r) => r[payIdx]));
 ok(rows.some((r) => String(r[payIdx]) === 'PAID'), 'a paid over-$50k order is marked PAID like any other', rows.map((r) => r[payIdx]));
 
-console.log('\n[Paloma\'s: 0.75% line stays; no flag]');
+console.log('\n[Paloma\'s: high-value line stays; no flag]');
 const palBody = {
   items: [{ catalogId: '15', custom: false, qty: 1, value: 75000, hardware: '' }],
   pickupLocation: 'showroom',
@@ -89,8 +89,8 @@ const palBody = {
 };
 const palQ = PAL.partnerQuote(palBody);
 const hv = (palQ.lines || []).find((l) => l.highValue || /^High-value charge$/.test(l.label));
-ok(hv && hv.amount > 0, 'Paloma\'s still shows the 0.75% as its High-value charge line', hv);
-ok(Math.abs(hv.amount - 562.5) < 2.51, 'Paloma\'s high-value charge is 0.75% of $75,000, on the $5 step', hv);
+ok(hv && hv.amount > 0, 'Paloma\'s still shows the high-value charge as its own line', hv);
+ok(Math.abs(hv.amount - 750) < 2.51, 'Paloma\'s high-value charge is 1% of $75,000, on the $5 step', hv);
 ok(palQ.paymentPlan !== 'quote' && !palQ.special && !palQ.reviewOnly, 'Paloma\'s over-$50k quote is bookable, not a hold or review', { plan: palQ.paymentPlan, special: palQ.special, review: palQ.reviewOnly, total: palQ.total });
 ok(!(palQ.notes || []).some((n) => FLAG_RE.test(n)), 'Paloma\'s quote notes have no coverage flag', palQ.notes);
 ok(!/valued up to \$50,000|coverage confirmation|insurance limit/i.test(JSON.stringify(palQ.lines)), 'Paloma\'s price lines do not mention a coverage limit');

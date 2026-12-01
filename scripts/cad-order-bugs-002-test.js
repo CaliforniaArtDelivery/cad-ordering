@@ -90,7 +90,7 @@ const rush = quote({
 });
 ok(rush.paymentPlan === 'quote' && rush.quoteRange, '4: rush is a quote with a range', rush);
 const prot = (rush.lines || []).filter((l) => /Declared value protection/.test(l.label)).reduce((s, l) => s + l.amount, 0);
-ok(prot === 150, '4: protection on $10,000 is $150 (1.5%)', prot);
+ok(prot === 100, '4: protection on $10,000 is $100 (1%)', prot);
 ok(rush.quoteRange.valueCharges >= prot, '4: value charges include the unmultiplied protection', rush.quoteRange);
 const expectedLow = movingPortion(rush.quoteRange.movingTotal + prot, prot, 0) * config.pricing.quoteMultiplierMin + prot;
 // movingTotal already excludes protection; low = moving*1.5 + valueCharges
@@ -174,7 +174,7 @@ const palBody = {
   access: { mode: 'ground' },
 };
 const pq = PAL.partnerQuote(palBody);
-ok(pq.protectionAmount > 0 && Math.abs(pq.protectionAmount - 60) < 0.02, '3: Paloma quote includes 1.5% DVP on $4,000 ($60)', pq.protectionAmount);
+ok(pq.protectionAmount > 0 && Math.abs(pq.protectionAmount - 40) < 0.02, '3: Paloma quote includes 1% DVP on $4,000 ($40)', pq.protectionAmount);
 ok(pq.lines.some((l) => /Declared value protection/.test(l.label)), '3: Paloma lines include a protection line', pq.lines.map((l) => l.label));
 ok(Math.abs(pq.total - (pq.delivery + pq.protectionAmount)) < 0.02, '3: Paloma total = discounted delivery + unmultiplied protection', pq);
 const palNoVal = PAL.validate({ ...palBody, items: [{ ...palItem, value: '' }] });

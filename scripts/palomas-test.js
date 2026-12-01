@@ -31,8 +31,8 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   let q = PAL.partnerQuote(base([it('Table Lamp', 'small', 995)]));
   ok(!q.special && q.partner === 115 && q.standard === 150, `lamp: standard $150 → partner $115 (got ${q.standard} → ${q.partner})`);
   ok(q.volumeOff === 0 && q.courtesyOff === 0, 'no 10% / 15% off on a small order');
-  // Declared value protection is required on Paloma's like the general flow (Chad, Nov 23 / Nov 25 2026, ddc0b38): 1.5% of $995 = $15.
-  ok(q.protectionAmount === 15 && q.protection && near(q.total, q.partner + 15), `declared value protection: 1.5% of the $995 declared value ($${q.protectionAmount}), added to the partner price (total $${q.total})`);
+  // Declared value protection is required on Paloma's like the general flow (Chad, Nov 23 / Nov 25 2026, ddc0b38; 1% as of Nov 30): 1% of $995 = $9.95 → $10 on the $5 step.
+  ok(q.protectionAmount === 10 && q.protection && near(q.total, q.partner + 10), `declared value protection: 1% of the $995 declared value ($${q.protectionAmount}), added to the partner price (total $${q.total})`);
   // search combos (accents are cheap increments) to land under and over $1,000 partner price
   const kinds = [['Dining Table', 'medium'], ['Sofa', 'small'], ['Armchair / Accent Chair', 'medium'], ['Coffee Table', 'small'], ['Table Lamp', 'small'], ['Vases', 'large'], ['Chandelier', 'medium'], ['Console Table', 'small']];
   let under = null, over = null, exact = null;
@@ -134,14 +134,14 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   const hvq = PAL.partnerQuote(base([{ ...ci(sofa), value: 90000 }]));
   const lvq = PAL.partnerQuote(base([{ ...ci(sofa), value: 2500 }]));
   const hvLine = hvq.lines.find((l) => l.highValue || /^High-value charge$/.test(l.label));
-  // Over $50,000: the 0.75% is its own line, not in the partnership price, the 10%, or the $1,000 threshold (Chad, Nov 28 2026).
-  ok(hvLine && hvLine.amount === R5(90000 * 0.0075) && hvLine.after === hvLine.amount, `over $50,000: 0.75% is its own line ($${hvLine && hvLine.amount}), not folded into the piece`);
-  ok(!hvq.protection && hvq.protectionAmount === 0 && !hvq.lines.some((l) => /protection/i.test(l.label)), 'a piece over $50,000 has no 1.5% protection line');
-  ok(hvq.partner === lvq.partner && hvq.standard === lvq.standard, 'the 0.75% is not part of the partnership or standard delivery price');
-  ok(!hvq.volumeEligible && hvq.volumeOff === 0, 'the 0.75% does not count toward the $1,000 / 10% threshold');
+  // Over $50,000: the high-value charge is its own line, not in the partnership price, the 10%, or the $1,000 threshold (Chad, Nov 28 2026).
+  ok(hvLine && hvLine.amount === R5(90000 * 0.01) && hvLine.after === hvLine.amount, `over $50,000: 1% is its own line ($${hvLine && hvLine.amount}), not folded into the piece`);
+  ok(!hvq.protection && hvq.protectionAmount === 0 && !hvq.lines.some((l) => /protection/i.test(l.label)), 'a piece over $50,000 has no 1% protection line');
+  ok(hvq.partner === lvq.partner && hvq.standard === lvq.standard, 'the high-value charge is not part of the partnership or standard delivery price');
+  ok(!hvq.volumeEligible && hvq.volumeOff === 0, 'the high-value charge does not count toward the $1,000 / 10% threshold');
   const lowV = PAL.partnerQuote(base([it('Table Lamp', 'small', 100)]));
   const prot0 = lowV.lines.find((l) => l.protection);
-  ok(prot0 && prot0.included && prot0.amount === 0, 'declared value $1–$166: the protection line is present and marked Included (1.5% rounds to $0 on the $5 step)');
+  ok(prot0 && prot0.included && prot0.amount === 0, 'declared value $1–$249: the protection line is present and marked Included (1% rounds to $0 on the $5 step)');
   const twin = PAL.partnerQuote(base([it('Dining Table', 'medium', 700, 1, 'Table A'), it('Dining Table', 'medium', 700, 1, 'Table B')]));
   const twins = twin.lines.filter((l) => /Dining Table/.test(l.label) && !l.protection && !l.highValue);
   ok(twins.length === 2 && twins[0].amount === twins[1].amount && twins[0].after === twins[1].after && twins[0].standard === twins[1].standard && twins[0].amount % 5 === 0, 'identical Paloma\'s pieces show the same per-piece partnership, standard and all-in prices on the $5 step');

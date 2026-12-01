@@ -17,31 +17,31 @@ const chair = Pal.partnerQuote({
   access: { mode: 'ground' },
   delivery: { name: 'Test', phone: '8315550100', email: 'a@b.com', street: '1 Ocean', city: 'Carmel', state: 'CA', zip: '93921' },
 });
-ok(chair.total === 275, 'Paloma medium armchair + $2,500 declared value totals $275', chair.total);
-ok(chair.protectionAmount === 40 && chair.delivery === 235, 'chair lines: delivery $235 + protection $40', { d: chair.delivery, p: chair.protectionAmount });
+ok(chair.total === 260, 'Paloma medium armchair + $2,500 declared value totals $260', chair.total);
+ok(chair.protectionAmount === 25 && chair.delivery === 235, 'chair lines: delivery $235 + protection $25', { d: chair.delivery, p: chair.protectionAmount });
 ok(sumLines(chair) === chair.total, 'chair line items sum to the rounded total');
-ok(chair.payment && chair.payment.dueNow === 275, 'chair dueNow (Stripe charge) is $275', chair.payment);
-ok(Math.round(chair.payment.dueNow * 100) === 27500, 'Stripe unit_amount cents would be 27500');
+ok(chair.payment && chair.payment.dueNow === 260, 'chair dueNow (Stripe charge) is $260', chair.payment);
+ok(Math.round(chair.payment.dueNow * 100) === 26000, 'Stripe unit_amount cents would be 26000');
 
 const paint = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value: 12344, description: 'painting' }] });
-ok(paint.total === 385 && paint.dueNow === 385, 'CAD 30×40 painting + $12,344 DV totals $385 (was $385.16)', { total: paint.total, dueNow: paint.dueNow, prot: paint.protection && paint.protection.amount });
-ok(sumLines(paint) === 385 && noCents(paint.total), 'painting lines sum to $385 with no cents');
+ok(paint.total === 325 && paint.dueNow === 325, 'CAD 30×40 painting + $12,344 DV totals $325 (1% of $12,344 = $123.44 → $125)', { total: paint.total, dueNow: paint.dueNow, prot: paint.protection && paint.protection.amount });
+ok(sumLines(paint) === 325 && noCents(paint.total), 'painting lines sum to $325 with no cents');
 
 const cadChair = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: 'Armchair / Accent Chair', sizeClass: 'medium', w: 32, h: 36, d: 32, value: 2500, description: 'armchair' }] });
-ok(cadChair.total === 355 && cadChair.dueNow === 355, 'CAD medium armchair + $2,500 DV totals $355 (was $352.50)', cadChair.total);
-ok(sumLines(cadChair) === 355, 'CAD chair lines sum to the rounded total');
+ok(cadChair.total === 340 && cadChair.dueNow === 340, 'CAD medium armchair + $2,500 DV totals $340', cadChair.total);
+ok(sumLines(cadChair) === 340, 'CAD chair lines sum to the rounded total');
 
 const rawMember = quote(Pal.engineOrder({
   items: [{ name: 'Armchair', kind: 'Armchair / Accent Chair', qty: 1, value: 2500 }],
   pickupLocation: 'salinas', access: { mode: 'ground' },
   delivery: { name: 'Test', phone: '8315550100', email: 'a@b.com', street: '1 Ocean', city: 'Carmel', state: 'CA', zip: '93921' },
 }, { member: true }), { skipCustomerRound: true });
-ok(rawMember.total === 273.75, 'unrounded Paloma chair engine total is still $273.75', rawMember.total);
+ok(rawMember.total === 261.25, 'unrounded Paloma chair engine total is $261.25 (delivery + 1% of $2,500)', rawMember.total);
 
 const plan = paymentPlan(273.75, 'pickup_delivery');
 ok(plan.dueNow === 275 && !/\.\d/.test(plan.paymentSummary || ''), 'payment plan charges the rounded $275 and shows no cents', plan);
 
-// Declared value $1–$166: 1.5% rounds to $0 on the $5 step and the line shows as Included (Chad, Nov 28 2026).
+// Declared value $1–$249: 1% rounds to $0 on the $5 step and the line shows as Included (Chad, Nov 28 2026; threshold follows the 1% rate as of Nov 30).
 const lowCad = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value: 100, description: 'small painting' }] });
 const lowProt = (lowCad.lines || []).find((l) => l.kind === 'protection' || /^Declared value protection/.test(l.label));
 ok(lowProt && lowProt.included && lowProt.amount === 0 && lowCad.protection && lowCad.protection.amount === 0, 'CAD $100 declared value: protection line is Included, not $0', lowProt);

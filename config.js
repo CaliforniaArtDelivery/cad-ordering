@@ -118,10 +118,22 @@ module.exports = {
       stairwell: 150,
       other: 0,
     },
-    // Declared value protection (Chad, Nov 16 2026): REQUIRED on every in-California piece valued $50,000 or less,
-    // 1.5% of the declared value. Not optional. Pieces over $50,000 get high-value handling instead (no protection).
-    // A lower total than at $50,000 is intended, because we carry less liability (Chad, Nov 16 2026).
-    valuation: { optional: false, rate: 0.015, maxValue: 50000, overRate: 0.0075 },
+    // Declared value protection (Chad, Nov 16 2026; rate 1% as of Nov 30 2026, t2311u): REQUIRED on every
+    // in-California piece valued $50,000 or less, 1% of the declared value. Not optional.
+    // Pieces over $50,000 get a high-value charge instead (not called protection), applied to the piece's
+    // full declared value (Chad t2312u): 1% through $100,000, 1.25% over $100,000. The charge is never
+    // lower than the $50,000 protection amount and keeps rising at least as fast as 1% of value.
+    // No flags, holds, or confirmation steps for over-$50,000 orders (Chad, Nov 29 2026).
+    valuation: {
+      optional: false,
+      rate: 0.01,
+      maxValue: 50000,
+      overRate: 0.01,
+      overTiers: [
+        { maxValue: 100000, rate: 0.01 },
+        { rate: 0.0125 },
+      ],
+    },
     // Member plan
     membership: { monthly: 200, discount: 0.25, label: 'CAD membership (25% off)' },
     // Furniture card footnote only: furniture-only orders of $1,000 or more get an additional 10% off the total.

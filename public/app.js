@@ -1332,13 +1332,13 @@ const itemPhotoReason = (it) => (it.fragile ? 'Photo required for special handli
 const photosOk = (it) => !itemPhotoReason(it) || (it.photos || []).length > 0;
 const sitePhotosOk = () => true;
 const hangPhotosOk = (it) => it.hangHeight !== 'higher' || it.hangWhere !== 'stairwell' || (it.hangPhotos || []).length > 0;
-const VALUE_PROTECTION_LINE = "Declared value protection: 1.5% of this piece's declared value";
+const VALUE_PROTECTION_LINE = "Declared value protection: 1% of this piece's declared value";
 const valueHint = (it) => (shipService() ? 'The value of this one piece. Our shipping partner uses it for coverage.'
   : num(it.value) > 50000 ? 'The value of this one piece.'
   : VALUE_PROTECTION_LINE);
 // Declared value protection is always included when it applies, no opt-out (Chad, Nov 23 2026).
 // Never called insurance or full coverage, and never mention a coverage limit or confirmation (Chad, Nov 29 2026, t2145u).
-// Over the high-value threshold: no protection line, no note, no special hint. The 0.75% stays in the price.
+// Over the high-value threshold: no protection line, no note, no special hint. The high-value charge stays in the price.
 const protectionNote = (q) => '';
 const PROTECTION_DOCK = 'Includes declared value protection';
 const weightRequired = (it) => shipService() || it.type === 'sculpture' || it.type === 'other';

@@ -140,7 +140,7 @@ const hdr = (t) => console.log('\n[' + t + ']');
     await settle(); await page.waitForTimeout(400);
     ok(await noStepsLabel(), 'no step numbers on Review & pay');
     let pt = await priceText();
-    ok(/Declared value protection\s*\$185\b/.test(pt) && /\$385\b/.test(pt) && !/1\.5%/.test(pt), 'quote shows protection included: $200 + $185 = $385, no rate shown', pt);
+    ok(/Declared value protection\s*\$125\b/.test(pt) && /\$325\b/.test(pt) && !/1%/.test(pt), 'quote shows protection included: $200 + $125 = $325, no rate shown', pt);
     ok(!/Remove protection|Add protection back|declin/i.test(pt) && !(await page.$('[data-protection-remove]')) && !(await page.$('[data-protection-add]')), 'no "Remove protection" link, no add-back, no decline wording');
     ok(!/Required/.test(pt), 'nothing calls protection "required"');
     ok(!/valued up to \$50,000|Covers each piece valued up to|coverage confirmation|insurance limit/i.test(await page.textContent('[data-panel="review"]')), 'review does not mention a $50,000 coverage limit or confirmation');
@@ -167,15 +167,15 @@ const hdr = (t) => console.log('\n[' + t + ']');
     ok(/Code JT applied/.test(msg) && (await page.$('.discount-ok')), 'Enter applies the code (it does not jump to the next step); message says it was applied', { msg, panel: await panel() });
     ok((await panel()) === 'review', 'still on Review & pay after pressing Enter in the code box');
     pt = await priceText();
-    // Customer prices at the nearest $5 (Chad, Nov 25 2026, 240215f): 25% of $385 is shown as −$95, total $290.
-    ok(/Discount code JT \(25% off\)/.test(pt) && /−\$95\b/.test(pt) && /\$290\b/.test(pt), 'the discount is its own line (−$95) and the total is $290', pt);
-    ok(/\$290\b/.test(await page.textContent('#estTotal')), 'the bottom bar shows the discounted amount due', await page.textContent('#estTotal'));
+    // Customer prices at the nearest $5 (Chad, Nov 25 2026, 240215f): 25% of $325 is shown as −$80, total $245.
+    ok(/Discount code JT \(25% off\)/.test(pt) && /−\$80\b/.test(pt) && /\$245\b/.test(pt), 'the discount is its own line (−$80) and the total is $245', pt);
+    ok(/\$245\b/.test(await page.textContent('#estTotal')), 'the bottom bar shows the discounted amount due', await page.textContent('#estTotal'));
     ok(await page.isVisible('[data-discount-remove]') && (await page.inputValue('#discountInput')) === 'JT', 'applied code shows in the box with a Remove button');
     const lastQ3 = quoteBodies[quoteBodies.length - 1] || {};
     ok(lastQ3.discountCode === 'JT' && !('discountInput' in lastQ3), 'the quote request carries only the applied code', Object.keys(lastQ3));
     await shot('13-discount-applied');
     await page.click('[data-discount-remove]'); await settle(); await page.waitForTimeout(500);
-    ok(!/Discount code JT/.test(await priceText()) && /\$385\b/.test(await priceText()), 'Remove takes the discount back off ($385)');
+    ok(!/Discount code JT/.test(await priceText()) && /\$325\b/.test(await priceText()), 'Remove takes the discount back off ($325)');
     ok(pageErrors.length === 0, 'no page errors', pageErrors);
   } finally { await browser.close(); child.kill(); await bridge.close(); }
   console.log(`\n${pass} passed, ${fail} failed`);

@@ -76,7 +76,7 @@ const startServer = async (storage, env) => {
     const q = (await post('/api/quote', base(D, PIECES))).j;
     const prot = q.lines.filter((l) => /^Declared value protection/.test(l.label));
     ok(prot.length === 4 && prot.every((l) => /Piece \d/.test(l.label)), 'declared value protection: one named line for each of the 4 pieces up to $50,000', prot.map((l) => l.label));
-    ok(near(prot.find((l) => /Piece 4/.test(l.label)).amount, 750), 'exactly $50,000 carries the $750 protection line');
+    ok(near(prot.find((l) => /Piece 4/.test(l.label)).amount, 500), 'exactly $50,000 carries the $500 protection line');
     ok(!q.lines.some((l) => /Piece (3|5)\b/.test(l.label) && /protection|0\.75|high-value/i.test(l.label)) && !q.notes.some((n) => /protection|0\.75|50,000/i.test(n)), 'pieces over $50,000: no protection line, wording or note');
     const own3 = q.lines.find((l) => /^Piece 3 — Painting delivery$/.test(l.label));
     const grp = q.lines.find((l) => /^Painting delivery × 4 \(Pieces 1, 2, 4, 6\)/.test(l.label));
