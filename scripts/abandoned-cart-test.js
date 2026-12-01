@@ -95,6 +95,15 @@ const snap = (sh) => JSON.stringify(sh.cells);
     ok(tab.cells.filter((c) => c[12] === T).length === 1, 'one row per draft');
     ok(rowOf(T)[9] === 'Texted 4:10 PM, call back Tue', "team's Follow-up status kept");
 
+    console.log('\n[4b] A different test order with the same shared 555 phone / example.com email does not convert a TEST draft');
+    { const X = 'd' + RUN + 'sharedph'; await post('/api/drafts', { id: X, flow: 'palomas', name: 'Shared TEST ORDER', phone: '(831) 555-0111', email: 'shared.test@example.com', step: 'Client details', rank: 200 });
+      const bb = { placedBy: { name: 'Arnie' }, pickupLocation: 'salinas', courtesy: false, items: [{ name: 'Dining Table', kind: 'Dining Table', size: 'medium', value: 4500, qty: 1 }],
+        delivery: { name: 'Someone Else', phone: '(831) 555-0111', email: 'shared.test@example.com', street: '100 Ocean Ave', city: 'Carmel-by-the-Sea', state: 'CA', zip: '93921', notes: 'QA shared ' + RUN }, access: { mode: 'ground' } };
+      const q1 = await post('/api/palomas/availability', { ...bb, leg: 'pickup' }); const pu1 = q1.j.days[0].date;
+      const q2 = await post('/api/palomas/availability', { ...bb, leg: 'dropoff', pickupDate: pu1 }); bb.schedule = { date: pu1, deliveryDate: q2.j.days[0].date };
+      const o1 = await post('/api/palomas/orders', bb); await post(`/api/orders/${o1.j.id}/pay`, { method: 'card', card: '4242 4242 4242 4242' });
+      const bx = await get('/api/drafts/' + X); ok(o1.status === 200 && bx.j.status === 'open', 'TEST draft stays open (not converted by an unrelated test order)'); }
+    { const bad = await post('/api/drafts', { id: 'short', name: 'X', phone: '4155550100' }); ok(bad.status === 400 && /draft id/.test(bad.j.error), 'a refused draft says why'); }
     console.log("\n[5] Same client later orders and pays: marked converted (Paloma's)");
     const b = { placedBy: { name: 'Arnie' }, pickupLocation: 'salinas', courtesy: false, items: [{ name: 'Dining Table', kind: 'Dining Table', size: 'medium', value: 4500, qty: 1 }],
       delivery: { name: 'Paula Client', phone: '(831) 624-0000', email: 'paula.' + RUN + '@example.com', street: '100 Ocean Ave', city: 'Carmel-by-the-Sea', state: 'CA', zip: '93921', notes: 'QA ' + RUN }, access: { mode: 'ground' }, captureId: P };

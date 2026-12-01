@@ -1432,7 +1432,7 @@ app.post('/api/drafts', (req, res) => {
   if (h.length > 60) return res.status(429).json({ ok: false });
   const b = req.body || {};
   const r = DRAFTS.upsert(b, b.flow === 'palomas' ? 'palomas' : 'cad');
-  res.status(r.ok ? 200 : 400).json({ ok: !!r.ok });
+  res.status(r.ok ? 200 : 400).json(r.ok ? { ok: true } : { ok: false, error: r.error });
 });
 app.get('/api/drafts/:id', (req, res) => res.json(DRAFTS.brief(req.params.id)));
 app.get('/api/admin/abandoned', admin, (req, res) => res.json({ status: DRAFTS.status(), columns: DRAFTS.COLUMNS, drafts: DRAFTS.list({ all: req.query.all === '1' }) }));
