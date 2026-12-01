@@ -75,5 +75,20 @@ ok(qaP.test === true, 'QA quote_request payload has test:true');
 const palReal = sync.payloadFor(order({ id: 'CAD-PAL', partnerOrder: true, contact: contact('Pat Client', 'pat@realclient.com', '831-624-1111') }), 'quote_request');
 ok(palReal.test === false, "Paloma's real client payload is not a test order");
 
+
+console.log('\n[reconcileIds: test and mock checkouts are not "paid orders missing from SCHEDULE"]');
+{
+  const realZelle = order({ id: 'CAD-REALZ', status: 'confirmed', contact: contact('Jane Client', 'jane@charter.net', '619-990-4587'), payment: { method: 'zelle', status: 'zelle_requested', amount: 945 } });
+  const kailaTest = order({ id: 'CAD-41BUWU', status: 'confirmed', contact: contact('Kaila Test', 'lhianngonzales@gmail.com', '+639289035891'), payment: { method: 'zelle', status: 'zelle_requested', amount: 945 } });
+  const mockReal = order({ id: 'CAD-3LL0V9', status: 'confirmed', contact: contact('Alex Morgan', 'alex@somewhere.com', '3333333333'), payment: { method: 'mock_card', status: 'paid', ref: 'mock_card_ab' } });
+  const paidCard = order({ id: 'CAD-PAID', status: 'confirmed', contact: contact('Jane Client', 'jane@charter.net', '619-990-4587'), payment: { method: 'card', status: 'paid', amount: 300 } });
+  const pending = order({ id: 'CAD-PEND', status: 'pending_approval', contact: contact('Jane Client', 'jane@charter.net', '619-990-4587') });
+  const ids = sync.reconcileIds([realZelle, kailaTest, mockReal, paidCard, pending]);
+  ok(ids.includes('CAD-REALZ') && ids.includes('CAD-PAID'), 'real Zelle-requested and paid-card jobs stay in the reconcile list', ids);
+  ok(!ids.includes('CAD-41BUWU'), '"Kaila Test" Zelle booking is not reported as missing from the live SCHEDULE', ids);
+  ok(!ids.includes('CAD-3LL0V9'), 'a mock-checkout job is not reported as a paid order missing from the live SCHEDULE', ids);
+  ok(!ids.includes('CAD-PEND'), 'unconfirmed orders are not reconciled');
+}
+
 if (fail) { console.error(`\n${fail} failed, ${pass} passed.`); process.exit(1); }
 console.log(`\n${pass} passed, 0 failed`);

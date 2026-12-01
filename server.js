@@ -1511,7 +1511,7 @@ sheetSync.start({
   exception: (id) => update(id, (x) => { x.scheduleStatus = 'exception'; }),
 });
 // Two-way reconciliation every 30 min: paid orders missing from the schedule tab, and schedule rows without an order.
-setInterval(async () => { try { if (sheetSync.configured()) { const ids = load().filter((o) => o.status === 'confirmed' && !(o.payment && /^mock/.test(String(o.payment.method || '')))).map((o) => o.id); await sheetSync.call({ action: 'reconcile', orderIds: ids }); } } catch (e) { console.error('reconcile failed', e.message); } }, 30 * 60 * 1000).unref();
+setInterval(async () => { try { if (sheetSync.configured()) await sheetSync.call({ action: 'reconcile', orderIds: sheetSync.reconcileIds(load()) }); } catch (e) { console.error('reconcile failed', e.message); } }, 30 * 60 * 1000).unref();
 require('./lib/sheet-days').start();
 DRAFTS.start();
 app.listen(PORT, () => console.log(`CAD ordering prototype → ${BASE_URL}  (admin: ${ADMIN_ON ? BASE_URL + '/admin?key=<ADMIN_KEY>' : 'off'})`));

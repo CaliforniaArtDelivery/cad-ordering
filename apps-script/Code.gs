@@ -158,6 +158,7 @@ function doPost(e) {
     if (b.action === 'days') return json_(handleDays_());
     if (b.action === 'seedCalendar') return json_(handleSeed_(b));
     if (b.action === 'reconcile') return json_(handleReconcile_(b));
+    if (b.action === 'forgetVerify') return json_({ ok: true, results: forgetVerifyOrders(b.orderIds || b.ids) });
     if (b.action === 'migrate') return json_(migrateToOneTab());
     if (b.action === 'alert') { var ar = alertMail_(String(b.subject || 'CAD sheet alert'), String(b.body || ''), b.to, b.html || '', b.name || ''); return json_({ ok: true, sent: !!(ar && ar.sent), rateLimited: !!(ar && ar.rateLimited), error: (ar && ar.error) || '' }); }
     return json_({ ok: false, error: 'unknown action' });
@@ -410,7 +411,9 @@ function handleOrderOn_(ss, sh, b, sid) {
     }
     if (isConfirmed) {
       var conf = present.filter(function (p) { return !p.pending; });
-      if (st && st.e === 'confirmed') return { ok: true, duplicate: true, rowCount: st.n, tab: tabName_(), firstRow: conf.length ? conf[0].row : 0, test: test };
+      // Only skip a rewrite when the confirmed rows are still on THIS tab. If they were deleted (or this
+      // call is a test-copy retry after a mistaken live write was removed), fall through and place them again.
+      if (st && st.e === 'confirmed' && conf.length === n) return { ok: true, duplicate: true, rowCount: st.n, tab: tabName_(), firstRow: conf[0].row, test: test };
       if (conf.length === n) { // rows are already there: rewrite in place so a previous half-write (e.g. rejected Payment Status) can be repaired, then verify
         var rowNums = conf.map(function (p) { return p.row; });
         var expected = [];
@@ -754,6 +757,35 @@ function rebaselineTestOrders(ids) {
   props_().setProperty('VERIFY_STATE2', JSON.stringify(vstate));
   Logger.log(out.join('\n'));
   return out;
+}
+
+// One-off maintenance, run by hand from the Apps Script editor (no sheet cells are written or deleted):
+// drop the verifier's saved booking for orders whose rows were removed on purpose (test bookings that
+// landed on the live SCHEDULE, or a mock checkout that should not be re-alerted as MISSING).
+// After this, verifyAll no longer reports them. Default list is the Nov 30 / Dec 1 false alarms.
+function forgetVerifyOrders(ids) {
+  ids = ids && ids.length ? ids : ['CAD-41BUWU', 'CAD-3LL0V9'];
+  var vstate = {}; try { vstate = JSON.parse(props_().getProperty('VERIFY_STATE2') || '{}'); } catch (x) { vstate = {}; }
+  var out = [];
+  ids.forEach(function (id) {
+    id = String(id || '');
+    var st = getState_(id);
+    if (!st && !allStateKeys_(id).length) { out.push(id + ': no saved state'); return; }
+    allStateKeys_(id).forEach(function (k) { props_().deleteProperty(k); delete vstate[k]; delete vstate[k.substr(STATE_PREFIX.length)]; });
+    delete vstate[id];
+    out.push(id + ': verifier state removed' + (st && st.t ? ' (test)' : '') + (st && st.live ? ' (was live)' : ''));
+  });
+  props_().setProperty('VERIFY_STATE2', JSON.stringify(vstate));
+  Logger.log(out.join('\n'));
+  return out;
+}
+function allStateKeys_(id) {
+  var keys = [], all = props_().getProperties();
+  Object.keys(all).forEach(function (k) {
+    if (k === STATE_PREFIX + id) keys.push(k);
+    else if (k.indexOf(STATE_PREFIX + id + '@') === 0) keys.push(k);
+  });
+  return keys;
 }
 // Run once from the editor after pasting v7 so the Drive (photos) permission is granted.
 function authorizeDrive() { var r = photoRoot_(); Logger.log('Photos folder: ' + r.getUrl()); return r.getUrl(); }
