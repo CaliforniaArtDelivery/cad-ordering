@@ -693,6 +693,7 @@ function showDone(j, how) {
     : shipping ? (heavy ? ' · Our team reviews the heavy piece and will email your quote within 1 business day. Nothing is charged until you authorize payment.' : ' · Our team will email your shipping quote within 1 business day. Nothing is charged until you authorize payment.')
     : how === 'link' && linkOk ? ` · we emailed ${esc(d.email)} a payment link. <b>Awaiting payment — not scheduled until paid.</b>`
     : how === 'link' ? ` · <b>The payment link email did not go through.</b> Nothing was sent to ${esc(d.email)}. Our team has been alerted and will send it.${j.linkEmail && j.linkEmail.payUrl ? ` You can also share this link with the client: <a href="${esc(j.linkEmail.payUrl)}">${esc(j.linkEmail.payUrl)}</a>` : ''} <b>Not scheduled until paid.</b>`
+    : reallyPaid && (o.payment || {}).testOrder ? ' · <b>Test booking:</b> this order has a test marker (555 phone, test email, a name with the word Test, or a TEST ORDER note), so it used the no-charge test checkout instead of Stripe. Nothing was charged.'
     : reallyPaid ? ' · paid, and we have it from here.'
     : processing ? ' · payment processing. Your booking is confirmed.'
     : hasInvoice ? ' · invoiced. Payment is still pending.'

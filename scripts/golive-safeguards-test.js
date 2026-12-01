@@ -37,9 +37,10 @@ const variants = {
   '"Kaila Test" name': { contact: { ...realO.contact, name: 'Kaila Test' } },
   '"Test" name': { contact: { ...realO.contact, name: 'Test' } },
   'pickup name "Kaila Test"': { pickup: { contactName: 'Kaila Test', contactPhone: '310-824-1190' } },
-  'QA phone': { contact: { ...realO.contact, phone: '+639289035891' } },
-  'QA email': { contact: { ...realO.contact, email: 'lhianngonzales@gmail.com' } },
 };
+// A team member posing as a real client with her own phone / email (Kaila, Nov 30 6:20 PM PT, CAD-42KDCH) is NOT a test marker:
+// pay-now must reach real Stripe Checkout. Only 555 phones, QA emails, a "Test" name, or a TEST ORDER / not a real job note are.
+const teamOwn = { contact: { name: 'kaila', email: 'lhianngonzales@gmail.com', phone: '+639289035891' }, pickup: { contactName: 'kaila', contactPhone: '+639289035891' }, dropoff: { contactName: 'kaila', contactPhone: '+639289035891' } };
 ok(G.qaMarkers(realO).length === 0, 'a real order has no QA markers', G.qaMarkers(realO));
 for (const [k, v] of Object.entries(variants)) ok(G.qaMarkers({ ...realO, ...v }).length > 0, `QA marker found: ${k}`);
 ok(G.liveCheckoutBlock({ ...realO, ...variants['555 phone'] }, true) !== '' && G.liveCheckoutBlock({ ...realO, ...variants['555 phone'] }, false) === '', 'the block applies to LIVE checkouts only (test-key checkouts are not real money)');
@@ -50,9 +51,10 @@ ok(G.staleDateError(['contact', 'another date (we don’t run routes on that hol
 ok(G.onlyDateErrors(['FULL: that date just filled up']) && !G.onlyDateErrors(['an available route day for that address', 'a wall piece over 400 lb']), '"pick again" only when the date is the whole problem (a weight limit keeps its own message)');
 delete process.env.TEST_ONLY_MOCK_AS_LIVE;
 // After go-live the team keeps testing (Chad, Nov 30 2026): test markers from the order's own details give the no-charge test checkout.
-for (const k of ['@example.com email', '555 phone', '555 site-contact phone', '"not a real job" note', 'TEST ORDER note', "Paloma's client @example.com", '"Kaila Test" name', '"Test" name', 'pickup name "Kaila Test"', 'QA phone', 'QA email'])
+for (const k of ['@example.com email', '555 phone', '555 site-contact phone', '"not a real job" note', 'TEST ORDER note', "Paloma's client @example.com", '"Kaila Test" name', '"Test" name', 'pickup name "Kaila Test"'])
   ok(G.liveTestCheckout({ ...realO, ...variants[k] }, true) && !G.liveTestCheckout({ ...realO, ...variants[k] }, false), `live + ${k} => no-charge test checkout (live only)`);
 ok(!G.liveTestCheckout(realO, true), 'live + real order => real Stripe checkout, never the test checkout');
+ok(!G.liveTestCheckout({ ...realO, ...teamOwn }, true) && G.qaMarkers({ ...realO, ...teamOwn }).length === 0 && G.liveCheckoutBlock({ ...realO, ...teamOwn }, true) === '', 'live + a team member\'s own phone/email (no test marker) => real Stripe checkout, not the test checkout and not blocked');
 ok(!G.liveTestCheckout({ ...realO, contact: { ...realO.contact, name: 'Testa' } }, true) && G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Testa' } }).length === 0, '"Testa" is not a test order and does not get the test checkout');
 ok(G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Kaila Test' } }).includes('test name'), '"Kaila Test" is reported as a test name marker');
 ok(G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Test' } }).includes('test name'), '"Test" is reported as a test name marker');
