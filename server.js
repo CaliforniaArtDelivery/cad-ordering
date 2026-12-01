@@ -920,7 +920,7 @@ If it is not verified by then, the order is flagged for the team to release the 
     })();
     checkoutInFlight.set(o.id, job);
     try { const r = await job; return res.status(r.status || 200).json(r.body); }
-    catch (e) { if (e.qaBlocked) { qaBlockedAlert(o, e.message); return res.status(403).json({ error: GUARDS.QA_PAY_MSG, qaBlocked: true }); } console.error('checkout failed', o.id, e.message); return res.status(502).json({ error: 'We couldn’t open the secure payment page. Nothing was charged. Please try again.' }); }
+    catch (e) { if (e.qaBlocked) { qaBlockedAlert(o, e.message); return res.status(403).json({ error: GUARDS.QA_PAY_MSG, qaBlocked: true }); } console.error('checkout failed', o.id, e.message); noteCheckoutError(o, e); return res.status(502).json({ error: 'We couldn’t open the secure payment page. Nothing was charged. Please try again.' }); }
     finally { checkoutInFlight.delete(o.id); }
   }
 
@@ -977,6 +977,13 @@ function liveTestDone(ord) {
 }
 
 const checkoutInFlight = new Map();
+// Last Stripe Checkout creation failure (no client data, keys masked), shown on /api/sync-status so the team can see why pay-now
+// could not open Stripe (Nov 30 2026: real orders got 502 with nothing in view but the server log).
+let lastCheckoutError = null;
+const maskKeys = (t) => String(t || '').replace(/\b(sk|rk|pk)_(live|test)_[A-Za-z0-9*]+/g, '$1_$2_***').slice(0, 300);
+function noteCheckoutError(o, e) {
+  lastCheckoutError = { at: new Date().toISOString(), orderId: o && o.id, partner: !!(o && o.partnerOrder), type: e && e.type, code: e && e.code, param: e && e.param, statusCode: e && e.statusCode, message: maskKeys(e && e.message) };
+}
 // A real client could carry a marker by accident (for example a 555 number): the team hears about every blocked order once.
 function qaBlockedAlert(o, why) {
   const cur = findOrder(o.id); if (!cur || cur.qaBlockAlertedAt) return;
@@ -1495,7 +1502,7 @@ app.use((err, req, res, next) => {
   console.error(err); res.status(500).json({ error: 'Something went wrong on our side. Please try again, or reach us through our Contact Us page at californiaartdelivery.com/pages/contact.' });
 });
 // Schedule-sheet hand-off: status (no personal data) and the start-up reconcile.
-app.get('/api/sync-status', (_, res) => res.json({ ...sheetSync.status(), abandonedCart: DRAFTS.status(), dayCheck: (({ fetchedAt, stale, error }) => ({ fetchedAt, stale, error }))(require('./lib/sheet-days').snapshot()) }));
+app.get('/api/sync-status', (_, res) => res.json({ ...sheetSync.status(), lastCheckoutError, abandonedCart: DRAFTS.status(), dayCheck: (({ fetchedAt, stale, error }) => ({ fetchedAt, stale, error }))(require('./lib/sheet-days').snapshot()) }));
 sheetSync.start({
   orders: () => load(), find: (id) => findOrder(id),
   saved: (id, result) => { try { require('./lib/sheet-days').bump(findOrder(id)); } catch {} update(id, (x) => { x.scheduleStatus = 'saved'; x.scheduleSavedAt = new Date().toISOString(); x.scheduleRef = result; }); if (sheetSync.configured()) sendConfirmationEmails(id);
