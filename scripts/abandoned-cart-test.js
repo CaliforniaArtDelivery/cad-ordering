@@ -1,6 +1,6 @@
 /**
  * Abandoned-cart capture (Chad t2277u / t2280u): drafts saved once a name plus a phone or email is typed (CAD + Paloma's), the
- * ABANDONED CART tab right of SCHEDULE 2027 (Code.gs in the mock bridge), the team's Follow-up status column never overwritten,
+ * ABANDONED CART tab right of SCHEDULE 2027 (Code.gs in the mock bridge), 30-minute default, formatted phones, the team's Follow-up status column never overwritten,
  * test tagging, submitted / converted marking, admin key on the list, no client email, no SCHEDULE cell touched.
  *   node scripts/abandoned-cart-test.js
  */
@@ -34,6 +34,12 @@ const snap = (sh) => JSON.stringify(sh.cells);
     const mails0 = bridge.mails.length;
     const outbox0 = fs.existsSync(path.join(storage, 'outbox')) ? fs.readdirSync(path.join(storage, 'outbox')).length : 0;
 
+    console.log('\n[0] Defaults');
+    { const out = require('child_process').execFileSync('node', ['-e', "const D=require('./lib/drafts'); console.log(JSON.stringify({m: D.status().abandonAfterMinutes, a: D.fmtPhone('4155550188'), b: D.fmtPhone('+1 415 555 0188'), c: D.fmtPhone('(415) 555-0188'), d: D.fmtPhone('+44 20 7946 0958')}))"], { cwd: path.join(__dirname, '..'), env: { ...process.env, ABANDON_MS: '', STORAGE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'cad-ab0-')) } }).toString();
+      const j = JSON.parse(out.trim().split('\n').pop());
+      ok(j.m === 30, 'a draft counts as abandoned after 30 minutes by default (Chad t2307u)');
+      ok(j.a === '(415) 555-0188' && j.b === '(415) 555-0188' && j.c === '(415) 555-0188', 'US phones format as (415) 555-0188');
+      ok(j.d === '+44 20 7946 0958', 'other phones stay as typed'); }
     console.log('\n[1] Saving a draft');
     let r = await post('/api/drafts', { id: 'dshort', name: 'A', phone: '3105550100' });
     ok(r.status === 400, 'a bad draft id is refused');
@@ -49,6 +55,9 @@ const snap = (sh) => JSON.stringify(sh.cells);
     const E = 'd' + RUN + 'emailonl';
     r = await post('/api/drafts', { id: E, flow: 'cad', name: 'Erin Emailonly', email: 'erin.' + RUN + '@gmail.com', step: 'Where: your details', rank: 100 });
     ok(r.status === 200, 'name + email only: saved');
+    const F = 'd' + RUN + 'digitsph';
+    r = await post('/api/drafts', { id: F, flow: 'cad', name: 'Dee Digits TEST ORDER', phone: '4155550188', email: 'dee.' + RUN + '@example.com', step: 'Where: your details', rank: 100 });
+    ok(r.status === 200, 'digits-only phone draft saved');
     const P = 'p' + RUN + 'palomas1';
     r = await post('/api/drafts', { id: P, flow: 'palomas', name: 'Paula Client', phone: '(831) 624-0000', city: 'Carmel-by-the-Sea', step: 'Client details', rank: 200, pieces: '1 × Dining Table' });
     ok(r.status === 200, "Paloma's client draft saved");
@@ -56,7 +65,7 @@ const snap = (sh) => JSON.stringify(sh.cells);
     console.log('\n[2] Admin list needs the key');
     ok((await get('/api/admin/abandoned')).status === 401, 'no key: 401');
     let L = await get('/api/admin/abandoned?all=1', { 'x-admin-key': ADMIN });
-    ok(L.status === 200 && L.j.drafts.length === 3, 'with key: all three drafts listed');
+    ok(L.status === 200 && L.j.drafts.length === 4, 'with key: all four drafts listed');
     const t0 = L.j.drafts.find((d) => d.id === T);
     ok(t0 && t0.test === true && t0.step === 'Where: pickup address' && t0.src === 'text', 'test draft tagged test, furthest step kept, first src kept');
     ok(L.j.drafts.every((d) => !d.abandoned), 'nothing abandoned before the wait');
@@ -64,13 +73,13 @@ const snap = (sh) => JSON.stringify(sh.cells);
 
     { const br = await get('/api/drafts/' + T); ok(br.j.found && br.j.status === 'open' && br.j.onSheet === false && br.j.abandonsAt && !('name' in br.j) && !('phone' in br.j), 'public draft status: no personal data, not on sheet yet');
       const nf = await get('/api/drafts/nope'); ok(nf.j.found === false, 'unknown draft id: not found'); }
-    { const ss = await get('/api/sync-status'); ok(ss.j.abandonedCart && ss.j.abandonedCart.total === 3, 'sync-status shows abandoned-cart counts'); }
+    { const ss = await get('/api/sync-status'); ok(ss.j.abandonedCart && ss.j.abandonedCart.total === 4, 'sync-status shows abandoned-cart counts'); }
     console.log('\n[3] After the wait: abandoned and pushed to ABANDONED CART');
     await sleep(3200);
     L = await get('/api/admin/abandoned', { 'x-admin-key': ADMIN });
-    ok(L.j.drafts.filter((d) => d.abandoned).length === 3, 'all three abandoned');
+    ok(L.j.drafts.filter((d) => d.abandoned).length === 4, 'all four abandoned');
     let tab = bridge.sheet('ABANDONED CART');
-    for (let i = 0; i < 20 && !(tab && tab.getLastRow() >= 4); i++) { await sleep(300); tab = bridge.sheet('ABANDONED CART'); }
+    for (let i = 0; i < 20 && !(tab && tab.getLastRow() >= 5); i++) { await sleep(300); tab = bridge.sheet('ABANDONED CART'); }
     ok(!!tab, 'ABANDONED CART tab created');
     const names = bridge.book._sheets.map((s) => s.name);
     ok(names.indexOf('ABANDONED CART') === names.indexOf('SCHEDULE 2027') + 1, 'tab sits immediately right of SCHEDULE 2027 (' + names.join(' | ') + ')');
@@ -83,6 +92,8 @@ const snap = (sh) => JSON.stringify(sh.cells);
     ok(pr && pr[11] === "Paloma's" && pr[0] === 'Paula Client' && pr[3] === 'Carmel-by-the-Sea', "Paloma's row tagged Paloma's, client details only");
     ok(er && er[8] === 'direct' && er[1] === '', 'no src: Source shows direct');
     ok(tr[10] === 'Abandoned (no order yet)', 'outcome: abandoned');
+    ok(rowOf(F) && rowOf(F)[1] === '(415) 555-0188', 'digits-only phone shows formatted on the tab: (415) 555-0188');
+
 
     { const br = await get('/api/drafts/' + T); ok(br.j.onSheet === true && br.j.sheetRow >= 2, 'public draft status: on the sheet with its row'); }
     console.log('\n[4] The team writes a follow-up status; a later update never overwrites it');

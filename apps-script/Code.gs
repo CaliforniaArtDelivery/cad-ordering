@@ -168,7 +168,7 @@ function doPost(e) {
 }
 
 // ---------- ABANDONED CART (Chad t2277u / t2280u, Nov 30 2026) ----------
-// Clients who typed their name plus a phone or email on the ordering page (CAD or Paloma's) and then stopped for an hour without
+// Clients who typed their name plus a phone or email on the ordering page (CAD or Paloma's) and then stopped for 30 minutes (Chad t2307u) without
 // ordering. Chad t2280u: one tab named "ABANDONED CART", immediately to the right of "SCHEDULE 2027", in the file that has that
 // tab (the real SCHEDULE file, LIVE_SCHEDULE_ID; ABANDONED_SPREADSHEET_ID overrides). This handler only ever touches the
 // ABANDONED CART tab: never a SCHEDULE tab, never an order row. One row per draft (Draft ID, last column); a later update

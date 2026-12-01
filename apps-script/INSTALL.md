@@ -60,7 +60,7 @@ checkout.session.completed, checkout.session.async_payment_succeeded, checkout.s
 paid orders go onto the real SCHEDULE 2026 / 2027. Rollback: delete LIVE_PAYMENTS (and the live key) and save.
 
 ## ABANDONED CART update (Chad t2277u / t2280u, Nov 30 2026)
-The site saves clients who typed their name plus a phone or email and then stopped for 1 hour without ordering (CAD and Paloma's).
+The site saves clients who typed their name plus a phone or email and then stopped for 30 minutes without ordering (Chad t2307u; was 1 hour) (CAD and Paloma's).
 The bridge writes them, through the new action `abandoned`, ONLY to the "ABANDONED CART" tab, immediately right of "SCHEDULE 2027"
 on the real SCHEDULE file (1E4PDjudgBIXnuOtvHO-Ywc4Fp-Gxiy5qr6yGI_4fXhg; the tab was already added with its header on Nov 30).
 It never writes a SCHEDULE tab, never sends mail, and never writes the team's "Follow-up status" column.
