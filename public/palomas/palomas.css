@@ -399,8 +399,10 @@ html{scroll-padding-bottom:96px;scroll-padding-top:12px}
 .field.req-glow .hang-seg{border-radius:12px;padding:6px;border:1.5px solid rgba(50,100,174,.55)}
 html,body{overflow-x:clip}
 .layout,.wrap,.card,.form{min-width:0;max-width:100%}
-body.upsell-open #sec-review, body.upsell-open #reviewBody{padding-bottom:calc(96px + 16px + 48px)}
-body.upsell-open{scroll-padding-bottom:160px}
+/* Clear the fixed bottom bar by its measured height (set in palomas.js; includes the safe-area inset) plus breathing room. */
+body.upsell-open #sec-review, body.upsell-open #reviewBody{padding-bottom:calc(var(--bar-h, 96px) + 64px)}
+body.upsell-open{scroll-padding-bottom:calc(var(--bar-h, 96px) + 64px)}
+body.upsell-open .hang-seg button,body.upsell-open [data-set]{scroll-margin-bottom:calc(var(--bar-h, 96px) + 16px)}
 @media(max-width:400px){
   .hang-seg button{flex-basis:100%}
 }

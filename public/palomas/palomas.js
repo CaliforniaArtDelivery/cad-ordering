@@ -812,6 +812,15 @@ function frontLoadedPct(index, total, atEnd) {
   return Math.max(1, Math.min(99, Math.round(100 * (1 - Math.pow(1 - t, k)))));
 }
 let palProgressHigh = 0, palLastIndex = -1;
+// Measure the fixed bottom bar (buttons + home-indicator inset) so the install step's bottom padding always clears it (WB-13).
+function measureBar() {
+  const b = $('#bar');
+  const h = !b || b.hidden ? 0 : Math.ceil(b.getBoundingClientRect().height);
+  document.documentElement.style.setProperty('--bar-h', h + 'px');
+}
+if (window.ResizeObserver && $('#bar')) new ResizeObserver(measureBar).observe($('#bar'));
+window.addEventListener('resize', measureBar);
+
 function showStep(i, { push = true } = {}) {
   i = Math.max(0, Math.min(visibleSteps().length - 1, i));
   const first = !stepReady, changed = first || i !== stepI;
@@ -825,6 +834,7 @@ function showStep(i, { push = true } = {}) {
   $('#backBtn').hidden = i === 0 && !asking; $('#nextBtn').hidden = isLast && !asking;
   if (asking) $('#nextBtn').textContent = 'Add to order'; else $('#nextBtn').textContent = 'Next';
   document.body.classList.toggle('upsell-open', asking);
+  measureBar();
   let pct = frontLoadedPct(i, visibleSteps().length, isLast);
   if (goingBack) palProgressHigh = pct;
   else { pct = Math.max(pct, palProgressHigh); palProgressHigh = pct; }
