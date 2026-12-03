@@ -125,7 +125,7 @@ const dow = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
     const state = () => page.evaluate(() => ({ wait: document.querySelector('#nextBtn').classList.contains('is-wait') || document.querySelector('#nextBtn').disabled, left: ((document.querySelector('.dock') || document.body).innerText.split('\n')[0] || ''), total: (document.querySelector('#estTotal') || {}).textContent, body: document.querySelector('main, #app, body').innerText }));
     const shot = async (n) => { if (process.env.DED_SHOTS) await page.screenshot({ path: `/workspace/reviews/dedicated-local-${n}.png`, fullPage: true }); };
     let s0 = await state();
-    ok(/None of these dates work for you\?/.test(s0.body) && /Select a dedicated trip/.test(s0.body) && /on a date that works for you/.test(s0.body) && !/at a time that works/.test(s0.body), 'copy: question, toggle label and helper text');
+    ok(/None of these dates work for you\?/.test(s0.body) && /Select a dedicated trip/.test(s0.body) && /A van and crew just for your job/.test(s0.body) && /Dedicated trips run on days our team is already serving this area, so not every date is available/.test(s0.body) && !/on a date that works for you/.test(s0.body) && !/at a time that works/.test(s0.body), 'copy: question, toggle label and helper text');
     ok(/1 field left: Pickup date/.test(s0.left) && s0.wait, 'route dates only: Next waits for the pickup date', s0.left);
     ok(!/call us|phone/i.test(s0.body), 'no phone prompts on the date step');
     await shot('toggle-off');

@@ -463,7 +463,7 @@ function dedBox(side) {
   return `<div class="ded-box${on ? ' on' : ''} in-col" data-ded="${side}">
     <p class="ded-q">None of these dates work for you?</p>
     <label class="ded-toggle"><span class="ded-lab">Select a dedicated trip</span><span class="sw"><input type="checkbox" data-dedtoggle="${side}" ${on ? 'checked' : ''} aria-label="Select a dedicated trip for the ${lab.toLowerCase()}"><i></i></span></label>
-    <p class="ded-help">A van and crew just for your job, on a date that works for you.</p>
+    <p class="ded-help">A van and crew just for your job. Dedicated trips run on days our team is already serving this area, so not every date is available.</p>
     ${on && !S.customDate ? `<div class="ded-date"><label class="field"><span class="lbl">${lab} date</span><input id="${id}" type="date" data-deddate="${side}" min="${esc(dedMin(side))}" max="${esc(R.max || '')}" value="${esc(v || '')}"></label>
       ${prob ? `<p class="mini ded-err" role="alert">${esc(prob)}</p>` : ''}${dedNearHtml(side)}</div>` : ''}
     ${on ? customDateBlock(side) : ''}

@@ -1121,8 +1121,8 @@ function dedBox(side, tagged) {
   return `<div class="ded-box${on ? ' on' : ''}${tagged ? ' in-col' : ''}" data-ded="${side}">
     <p class="ded-q">None of these dates work for you?</p>
     ${tagged ? `<label class="ded-toggle"><span class="ded-lab">Select a dedicated trip</span><span class="sw"><input type="checkbox" data-path="${dedKey(side)}" ${on ? 'checked' : ''} data-rerender aria-label="Select a dedicated trip for the ${dedSideLabel(side).toLowerCase()}"><i></i></span></label>
-    <p class="ded-help">A van and crew just for your job, on a date that works for you.</p>`
-    : toggle(dedKey(side), 'Select a dedicated trip', 'A van and crew just for your job, on a date that works for you.', true, 'first')}
+    <p class="ded-help">A van and crew just for your job. Dedicated trips run on days our team is already serving this area, so not every date is available.</p>`
+    : toggle(dedKey(side), 'Select a dedicated trip', 'A van and crew just for your job. Dedicated trips run on days our team is already serving this area, so not every date is available.', true, 'first')}
     ${on && !S.customDate ? `<div class="ded-date" data-reqblock="${blk}">${input(path, `${dedSideLabel(side)} date`, { type: 'date', attrs: `min="${esc(dedMin(side))}" max="${esc(R.max || '')}" data-rerender data-deddate="${side}"`, req: true })}
       ${prob ? `<p class="mini ded-err" role="alert">${esc(prob)}</p>` : ''}${dedNearHtml(side)}</div>` : ''}
     ${on ? customDateBlock(side) : ''}
