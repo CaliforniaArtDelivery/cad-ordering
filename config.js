@@ -278,6 +278,9 @@ module.exports = {
     { code: 'JT', type: 'percent', percent: 25, label: 'Discount code JT', company: 'Jones & Terwilliger', active: true },
     // Sample delivery credit. OFF until Chad turns it on.
     { code: 'FREEDELIVERY500', type: 'deliveryCredit', amount: 500, label: 'Delivery credit FREEDELIVERY500', company: '', active: false },
+    // TEAM LIVE $1 TEST (Chad t2466u, Dec 3 2026): team-only code. Real Stripe charge of $1; the job goes to the TEST copy
+    // of the schedule (lib/schedule isTestOrder), so it never shows as a real job. Set active:false to switch it off.
+    { code: 'CADTEAM-K7Q4X9', type: 'teamLive', payAmount: 1, label: 'TEAM LIVE TEST ($1)', company: 'CAD team', active: true, expires: '2027-01-31' },
   ],
 
   // Order intake limits.
