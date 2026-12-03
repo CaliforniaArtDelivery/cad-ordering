@@ -198,6 +198,19 @@ function handleAbandoned_(b) {
     var head = sh.getRange(1, 1, 1, Math.max(cols.length, sh.getLastColumn() || 1)).getValues()[0].map(function (h) { return String(h); });
     var map = cols.map(function (c) { var i = head.indexOf(c); return i >= 0 ? i + 1 : 0; });
     if (map[idCol] === 0) return { ok: false, error: 'the ABANDONED CART header has no Draft ID column' };
+    // Chad t2486u (Dec 3 2026): quote columns the site sends that the tab does not have yet are APPENDED to the right of the last
+    // header. Existing headers are never renamed, moved or removed, and no existing cell is touched.
+    var missing = [];
+    cols.forEach(function (c, j) { if (!map[j] && c && missing.indexOf(c) < 0) missing.push(c); });
+    if (missing.length) {
+      var lastHead = 0;
+      for (var h = 0; h < head.length; h++) if (String(head[h]).trim() !== '' && head[h] !== 'false' && head[h] !== 'true') lastHead = h + 1;
+      var startCol = Math.max(lastHead, sh.getLastColumn() || 0) + 1;
+      if (startCol + missing.length - 1 > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), startCol + missing.length - 1 - sh.getMaxColumns());
+      sh.getRange(1, startCol, 1, missing.length).setValues([missing]);
+      head = sh.getRange(1, 1, 1, Math.max(startCol + missing.length - 1, sh.getLastColumn() || 1)).getValues()[0].map(function (x) { return String(x); });
+      map = cols.map(function (c) { var i = head.indexOf(c); return i >= 0 ? i + 1 : 0; });
+    }
     var last = sh.getLastRow(), ids = {};
     if (last >= 2) sh.getRange(2, map[idCol], last - 1, 1).getValues().forEach(function (r, i) { if (r[0] !== '' && r[0] != null) ids[String(r[0])] = i + 2; });
     var written = [];

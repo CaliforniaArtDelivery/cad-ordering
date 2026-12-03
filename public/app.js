@@ -267,7 +267,9 @@ const payload = () => {
     o.quoteOnly = true;
     if (avail && (avail.unverified || (avail.legs && Object.values(avail.legs).some((l) => l && l.status && l.status !== 'ok')))) o.unverifiedAddress = true;
   }
-  { const cid = capture.id(false); if (cid) o.captureId = cid; }
+  // Chad t2486u: the capture id is created on the first priced quote (not only once a name is typed), so the server can keep the
+  // latest price shown with this browser's abandoned draft. It is a random id; nothing is saved as a draft until a name is typed.
+  { const cid = capture.id(true); if (cid) o.captureId = cid; }
   return o;
 };
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

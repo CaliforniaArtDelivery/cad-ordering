@@ -187,6 +187,8 @@ app.post('/api/quote', (req, res) => {
   const q = quote(req.body);
   const u = installUpsell(req.body);
   if (u && u.show) q.installUpsell = { amount: u.amount, asLittle: !!u.asLittle };
+  // Chad t2486u: remember the latest price this draft was shown, for the ABANDONED CART tab.
+  try { if (req.body && typeof req.body.captureId === 'string') DRAFTS.recordQuote(req.body.captureId, req.body, q, 'cad'); } catch (e) { console.error('drafts: quote capture failed', e.message); }
   res.json(q);
 });
 const eventLog = [];
@@ -1190,7 +1192,11 @@ app.post('/api/palomas/quote', (req, res) => {
   }
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object').slice(0, 60);
   if (!b.items.length) return res.json({ empty: true });
-  try { res.json(palomasPublicQuote(PAL.partnerQuote(b))); } catch (e) { res.status(400).json({ error: 'Could not price that yet.' }); }
+  try {
+    const pq = palomasPublicQuote(PAL.partnerQuote(b));
+    try { if (typeof b.captureId === 'string') DRAFTS.recordQuote(b.captureId, b, pq, 'palomas'); } catch (e) { console.error('drafts: quote capture failed', e.message); }
+    res.json(pq);
+  } catch (e) { res.status(400).json({ error: 'Could not price that yet.' }); }
 });
 app.post('/api/palomas/availability', async (req, res) => {
   const b = req.body || {};

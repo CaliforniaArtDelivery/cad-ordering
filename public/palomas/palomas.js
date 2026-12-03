@@ -43,7 +43,8 @@ const payload = (payMode = 'now') => ({
   dedicatedPickup: !!S.dedicatedPickup, dedicatedDelivery: !!S.dedicatedDelivery, customDate: !!S.customDate,
   schedule: { date: S.pickupDate, deliveryDate: S.deliveryDate, customDateNote: S.customDateNote },
   ...(isQuoteRequest() ? { quoteOnly: true, unverifiedAddress: !!(S.avail && S.avail.unverified) } : {}),
-  ...(palCapture.id(false) ? { captureId: palCapture.id(false) } : {}),
+  // Chad t2486u: create the capture id on the first priced quote so the latest price shown is kept with the abandoned draft.
+  ...(palCapture.id(true) ? { captureId: palCapture.id(true) } : {}),
 });
 // ---------- Abandoned-order capture (Chad t2277u, Nov 30 2026) ----------
 // Once the CLIENT's name plus a mobile or email is typed (never the staff member's details), progress is saved on our server,
