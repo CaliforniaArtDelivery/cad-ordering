@@ -321,7 +321,10 @@ app.post('/api/time-windows', (req, res) => {
   res.json({ pickup: pu ? { date: pu, ...RW.publicView(RW.evaluate(addr, pu, opts)) } : null, delivery: null, sameDay: false });
 });
 // Atomic slot hold (lib/holds.js): the date(s) are reserved while the client pays; an uncertain/full date refuses cleanly.
+// TEAM LIVE FREE TEST (Chad t2481u): an order with the free team code never takes a route slot (it goes to the TEST copy only).
+const teamFreeLive = (o) => !!(o && o.discountCode && DISCOUNTS.isTeamFreeLive(o.discountCode));
 function holdSlots(order, link) {
+  if (teamFreeLive(order)) return { ok: true, teamFreeLive: true };
   const svc = SERVICES[order.service] || {};
   const need = {};
   const add = (iso) => { if (iso) need[iso] = (need[iso] || 0) + 1; };
@@ -812,7 +815,7 @@ function finalize(id, payment) {
     } else sendConfirmationEmails(id);
     schedule.appendOrder(findOrder(id));
   }
-  require('./lib/holds').extend(id, 24 * 3600 * 1000); // keep the slots reserved until the sheet row exists
+  if (!teamFreeLive(cur)) require('./lib/holds').extend(id, 24 * 3600 * 1000); // keep the slots reserved until the sheet row exists (team free live tests hold none)
   if (findOrder(id).status === 'confirmed') sheetSync.enqueue(id, 'confirmed'); // idempotent by order id; retried until saved
   if (!sheetSync.configured()) require('./lib/holds').release(id);
   return findOrder(id);
@@ -851,6 +854,21 @@ app.post('/api/orders/:id/pay', async (req, res) => {
   if (o.status === 'confirmed' && st === 'zelle_requested') return res.json({ order: o, paymentStatus: 'Pay by Zelle' });
   // Pay later: already booked; the team collects by phone and updates the schedule by hand (finalize() would not record a payment).
   if (o.status === 'confirmed' && st === 'pay_later') return res.status(409).json({ error: 'This booking is already on our schedule. Our team will contact the client to arrange payment.', payLater: true });
+  // TEAM LIVE FREE TEST (Chad t2481u, Dec 3 2026): the free team code books the order through the normal confirmation path (sheet
+  // rows on the TEST copy, confirmation email) with $0 due. Stripe Checkout cannot charge $0, so Stripe is never opened for it.
+  if (teamFreeLive(o) && o.quote.paymentPlan !== 'quote' && !(o.status === 'confirmed')) {
+    if (o.schedule && o.schedule.date) {
+      const fresh = await GUARDS.freshSchedule();
+      if (!fresh.ok) return res.status(503).json({ error: GUARDS.SCHEDULE_UNAVAILABLE_MSG, scheduleUnavailable: true });
+      const errs = scheduleErrors(o);
+      if (GUARDS.onlyDateErrors(errs)) return res.status(409).json({ error: GUARDS.PICK_AGAIN_MSG, timeConflict: true, pickAgain: true, detail: GUARDS.staleDateError(errs) });
+      if (errs.length) return res.status(400).json({ error: 'Please go back and pick dates that work together on the route: ' + errs[0] });
+    }
+    const payment = { method: 'team_free_live', status: 'paid', amount: 0, ref: 'team_free_' + crypto.randomBytes(4).toString('hex'), saved: false, teamFreeLive: true };
+    const done = finalize(o.id, payment);
+    require('./lib/holds').release(o.id);
+    return res.json({ order: findOrder(o.id) || done });
+  }
   if (o.quote.paymentPlan === 'quote' || !o.quote.dueNow) return res.status(400).json({ error: 'No amount is due until CAD approves a price.' });
   // 1. QA guard (round table): a QA-marked order never reaches a LIVE Stripe checkout (no session, no Stripe customer).
   //    After go-live a test order (555 phone, QA test email, TEST ORDER / not a real job) gets the no-charge test checkout instead

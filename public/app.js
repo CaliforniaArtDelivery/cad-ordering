@@ -2079,6 +2079,7 @@ const views = {
       ${o.quote.paymentPlan === 'deposit' ? `<div class="sum-row"><span>Balance due ${esc(o.quote.balanceWhen)}</span><span class="amt"><b>${fmt(o.quote.balanceDue)}</b></span></div>` : ''}
       <div class="total"><span>${accessTbc(o.quote) ? CADAccess.TBC_TOTAL : 'Order total'}</span><span class="amt">${fmt(o.quote.total)}</span></div>
       ${accessTbc(o.quote) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${weightNoteHtml(o.items)}${feeNoteHtml(o.quote)}</div>
+      ${p.teamFreeLive ? '<p class="mini" data-team-free-live><b>Team live test (free):</b> the team code made this a $0 booking. Stripe was not opened and nothing was charged. It goes to the TEST copy of the schedule.</p>' : ''}
       ${p.testOrder ? '<p class="mini" data-test-checkout><b>Test booking:</b> this order has a test marker (555 phone, test email, a name with the word Test, or a TEST ORDER note), so it used the no-charge test checkout instead of Stripe. Nothing was charged.</p>' : ''}
       ${ach ? '<p class="mini">Your job is confirmed. The bank transfer shows as processing until it clears.</p>' : ''}
       ${zel ? `<div class="card">${zelleHtml(p.amount, o.id, p.dueBy)}</div>` : ''}
@@ -2501,7 +2502,7 @@ function paintButton() {
     if (existing || !isQuoteRequest()) {
       // Longest label that fits the bar without pushing or covering anything (320–430px phones).
       const amt = q ? fmt(q.dueNow) : '';
-      const opts = payMethod === 'zelle' ? ['Book and pay by Zelle', 'Book, pay by Zelle', 'Book'] : payWhat ? [`Pay ${payWhat}${amt} and book`, `Pay ${amt} and book`, `Pay ${amt}`] : [`Pay ${amt} and book`, `Pay ${amt}`];
+      const opts = q && q.teamFreeLive ? ['Book free team test'] : payMethod === 'zelle' ? ['Book and pay by Zelle', 'Book, pay by Zelle', 'Book'] : payWhat ? [`Pay ${payWhat}${amt} and book`, `Pay ${amt} and book`, `Pay ${amt}`] : [`Pay ${amt} and book`, `Pay ${amt}`];
       btn.textContent = opts[opts.length - 1];
       const base = dockOverflowAmount();
       btn.textContent = opts.find((t) => { btn.textContent = t; return dockOverflowAmount() <= base + 0.5; }) || opts[opts.length - 1];

@@ -281,6 +281,9 @@ module.exports = {
     // TEAM LIVE $1 TEST (Chad t2466u, Dec 3 2026): team-only code. Real Stripe charge of $1; the job goes to the TEST copy
     // of the schedule (lib/schedule isTestOrder), so it never shows as a real job. Set active:false to switch it off.
     { code: 'CADTEAM-K7Q4X9', type: 'teamLive', payAmount: 1, label: 'TEAM LIVE TEST ($1)', company: 'CAD team', active: true, expires: '2027-01-31' },
+    // TEAM LIVE FREE TEST (Chad t2481u, Dec 3 2026): every team member, unlimited uses. The order is booked as confirmed with $0 due and
+    // never opens Stripe (Stripe cannot charge $0 through Checkout). Rows go to the TEST copy of the schedule, no route slot is held.
+    { code: 'CADFREE-R8M2VT', type: 'teamLive', payAmount: 0, label: 'TEAM LIVE TEST (FREE)', company: 'CAD team', active: true, expires: '2027-01-31' },
   ],
 
   // Order intake limits.
