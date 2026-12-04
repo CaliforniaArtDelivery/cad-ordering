@@ -85,7 +85,7 @@ function palCaptureNow() {
     palCapture.mark(label);
     const items = (S.items || []).filter(Boolean);
     const pieces = items.length ? items.map((i) => `${i.qty || 1} × ${String(i.name || i.kind || 'item')}`).join('; ') : '';
-    const body = { id: palCapture.id(true), flow: 'palomas', name, phone, email, city: v('dCity'), step: label, rank: Math.max(0, ALL_STEPS.indexOf(sid)) * 100, pieces, src: palCapture.src(), notes: v('dNotes'), steps: palCapture.timeline(), clientNow: Date.now() };
+    const body = { id: palCapture.id(true), flow: 'palomas', name, phone, email, city: v('dCity'), step: label, rank: Math.max(0, ALL_STEPS.indexOf(sid)) * 100, pieces, src: palCapture.src(), notes: v('dNotes'), placedBy: (S.placedBy === 'Other' ? String(S.placedOther || '').trim() : S.placedBy) || '', steps: palCapture.timeline(), clientNow: Date.now() };
     const sig = JSON.stringify(body);
     if (sig === palCapLast) return;
     palCapLast = sig;

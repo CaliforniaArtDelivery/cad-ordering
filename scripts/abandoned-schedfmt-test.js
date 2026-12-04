@@ -44,7 +44,7 @@ const TAB = 'ABANDONED CARTS (Schedule Format)';
       steps: [{ s: 'Start', t: t - 200000 }, { s: 'What', t: t - 195000 }, { s: 'Where: your details', t: t - 150000 }, { s: 'Where: pickup address', t: t - 90000 }], clientNow: t }, { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' });
     ok(r.status === 200, 'CAD draft with timeline saved');
     const P1 = 'p' + RUN + 'paltimeline';
-    r = await post('/api/drafts', { id: P1, flow: 'palomas', name: 'Paloma TEST ORDER', phone: '(831) 555-0177', city: 'Carmel-by-the-Sea', step: 'Dates', rank: 500, pieces: '1 × Big Sur Copper Dining Table (54")',
+    r = await post('/api/drafts', { id: P1, flow: 'palomas', placedBy: 'Arnie', name: 'Paloma TEST ORDER', phone: '(831) 555-0177', city: 'Carmel-by-the-Sea', step: 'Dates', rank: 500, pieces: '1 × Big Sur Copper Dining Table (54")',
       steps: [{ s: 'Start', t: t - 400000 }, { s: 'Items', t: t - 380000 }, { s: 'Client details', t: t - 300000 }, { s: 'Dates', t: t - 200000 }], clientNow: t }, { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36' });
     ok(r.status === 200, "Paloma's draft with timeline saved");
     // going back to an earlier screen does not add a duplicate
@@ -60,11 +60,12 @@ const TAB = 'ABANDONED CARTS (Schedule Format)';
       rowsNew = sf.cells;
       const inOld = oldSh.cells.some((row) => row.includes(C1)) && oldSh.cells.some((row) => row.includes(P1));
       const inNew = rowsNew.some((row) => String(row[9] || '').includes('Draft ID ' + C1)) && rowsNew.some((row) => String(row[9] || '').includes('Draft ID ' + P1));
-      if (inOld && inNew) break;
+      if (inNew) { await sleep(1500); break; }
     }
     const findNew = (id) => { const out = []; sf.cells.forEach((row, i) => { if (i >= 2 && String(row[9] || '').includes('Draft ID ' + id + ' ') || (i >= 2 && String(row[9] || '').endsWith('Draft ID ' + id))) out.push({ r: i + 1, row }); }); return out; };
     const c1 = findNew(C1), p1 = findNew(P1);
-    ok(oldSh.cells.some((row) => row.includes(C1)) && oldSh.cells.some((row) => row.includes(P1)), 'fallback: old ABANDONED CART tab still gets both drafts');
+    ok(!oldSh.cells.some((row) => row.includes(C1)) && !oldSh.cells.some((row) => row.includes(P1)), 'old ABANDONED CART tab gets NO new copies (new tab is the only destination)');
+    ok(p1.length === 2 && p1.every((x) => String(x.row[9]).includes('Placed by: Arnie')) && String(p1[0].row[36]).includes('Placed by: Arnie'), "Paloma's 'Placed by: Arnie' in Update Notes (J) and Checkout Journey (AK)");
     ok(c1.length === 2, 'CAD draft: 2 rows on the schedule-format tab (got ' + c1.length + ')');
     ok(p1.length === 2, "Paloma's draft: 2 rows on the schedule-format tab (got " + p1.length + ')');
     ok(c1.length === 2 && c1[0].row[5] === 'PU' && c1[1].row[5] === 'DEL' && c1[1].r === c1[0].r + 1, 'CAD: PU row directly above DEL row');
