@@ -1462,6 +1462,8 @@ app.post('/api/drafts', (req, res) => {
   if (draftHits.size > 5000) draftHits.clear();
   if (h.length > 60) return res.status(429).json({ ok: false });
   const b = req.body || {};
+  // Coarse device for the Checkout Journey (Mobile / Tablet / Desktop + browser family). No IP, no fingerprint.
+  if (b && typeof b === 'object' && !b.device) b.device = DRAFTS.deviceOf(req.get('user-agent'));
   const r = DRAFTS.upsert(b, b.flow === 'palomas' ? 'palomas' : 'cad');
   res.status(r.ok ? 200 : 400).json(r.ok ? { ok: true } : { ok: false, error: r.error });
 });

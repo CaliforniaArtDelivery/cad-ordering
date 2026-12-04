@@ -55,9 +55,24 @@ const palCapture = (() => {
   const set = (k, v) => { try { sessionStorage.setItem(k, v); } catch (_) { /* ignore */ } };
   try { const src = new URLSearchParams(location.search).get('src'); if (src && !get(SRC)) set(SRC, String(src).replace(/[^\w .:/-]/g, '').slice(0, 60)); } catch (_) { /* ignore */ }
   const id = (make) => { let v = get(KEY); if (!v && make) { v = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); set(KEY, v); } return v || ''; };
-  const reset = () => { try { sessionStorage.removeItem(KEY); } catch (_) { /* ignore */ } };
-  return { id, reset, src: () => get(SRC) || '' };
+  const reset = () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(TL); } catch (_) { /* ignore */ } };
+  // Step timeline (Chad t2601u / t2603u / t2605u, Dec 4 2026): first time each Paloma's screen is shown, remember the time, so the
+  // abandoned-cart Checkout Journey can show how long it took to reach each step. Screen names and times only (no personal data).
+  const TL = 'pal-cap-steps';
+  const timeline = () => { try { const v = JSON.parse(get(TL) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; } };
+  const mark = (label) => {
+    try {
+      label = String(label || '').trim().slice(0, 80); if (!label) return;
+      const tl = timeline();
+      if (tl.some((e) => e && e.s === label)) return; // first visit to each screen only
+      if (tl.length >= 40) return;
+      tl.push({ s: label, t: Date.now() });
+      set(TL, JSON.stringify(tl));
+    } catch (_) { /* never block the order flow */ }
+  };
+  return { id, reset, src: () => get(SRC) || '', mark, timeline };
 })();
+const PAL_STEP_LABEL = (sid) => ({ start: 'Start', items: 'Items', client: 'Client details', address: 'Delivery address', access: 'Access', dates: 'Dates', review: 'Review & pay' })[sid] || sid;
 let palCapTimer = 0, palCapLast = '';
 function palCaptureSoon() { clearTimeout(palCapTimer); palCapTimer = setTimeout(palCaptureNow, 1500); }
 function palCaptureNow() {
@@ -66,10 +81,11 @@ function palCaptureNow() {
     const name = v('dName'), phone = v('dPhone'), email = v('dEmail');
     if (!name || !(phone.replace(/\D/g, '').length >= 7 || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return;
     const vis = visibleSteps(), sid = vis[stepI] || '';
-    const label = { start: 'Start', items: 'Items', client: 'Client details', address: 'Delivery address', access: 'Access', dates: 'Dates', review: 'Review & pay' }[sid] || sid;
+    const label = PAL_STEP_LABEL(sid);
+    palCapture.mark(label);
     const items = (S.items || []).filter(Boolean);
     const pieces = items.length ? items.map((i) => `${i.qty || 1} × ${String(i.name || i.kind || 'item')}`).join('; ') : '';
-    const body = { id: palCapture.id(true), flow: 'palomas', name, phone, email, city: v('dCity'), step: label, rank: Math.max(0, ALL_STEPS.indexOf(sid)) * 100, pieces, src: palCapture.src(), notes: v('dNotes') };
+    const body = { id: palCapture.id(true), flow: 'palomas', name, phone, email, city: v('dCity'), step: label, rank: Math.max(0, ALL_STEPS.indexOf(sid)) * 100, pieces, src: palCapture.src(), notes: v('dNotes'), steps: palCapture.timeline(), clientNow: Date.now() };
     const sig = JSON.stringify(body);
     if (sig === palCapLast) return;
     palCapLast = sig;
@@ -832,6 +848,7 @@ function showStep(i, { push = true } = {}) {
   palLastIndex = i;
   $('#pbar i').style.width = pct + '%'; $('#pbar').setAttribute('aria-valuenow', String(pct));
   if (changed) { stepAttempted = false; hintedSels.clear(); palCaptureSoon(); }
+  if (changed && id !== 'done') { try { palCapture.mark(PAL_STEP_LABEL(id)); } catch (_) { /* timeline only */ } }
   clearStepErrors();
   if (isLast) { returnToReview = false; renderReview(); renderSummary(); }
   if (changed) {

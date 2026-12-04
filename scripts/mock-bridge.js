@@ -23,7 +23,7 @@ function makeBook(seedRows, tz = 'America/Los_Angeles') {
       setNumberFormat(f) { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) sh.formats[`${r + i},${c + j}`] = f; return range(r, c, nr, nc); },
       insertCheckboxes() { return range(r, c, nr, nc); },
       setRichTextValue(rt) { set(r, c, rt.text); sh.links[`${r},${c}`] = { url: rt.url, start: rt.start, end: rt.end, text: rt.text }; return range(r, c, nr, nc); },
-      copyTo(dest) { const d = dest._pos; for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) dest._sheet._set(d.r + i, d.c + j, get(r + i, c + j)); },
+      copyTo(dest, type) { if (type === 'FORMAT' || type === 'DATA_VALIDATION') { (sh.copies = sh.copies || []).push({ from: r, to: dest._pos.r, type }); return; } const d = dest._pos; for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) dest._sheet._set(d.r + i, d.c + j, get(r + i, c + j)); },
       _pos: { r, c }, _sheet: { _set: set },
     });
     Object.assign(sh, {
@@ -75,7 +75,7 @@ function startBridge({ seed, secret = 'test-secret-0123456789abcdef', port = 0 }
   let fault = { mode: 'none', count: 0 };
   const sandbox = {
     console, JSON, Date, Math, Number, String, Object, Array, RegExp, Error, parseInt, parseFloat, isNaN,
-    SpreadsheetApp: { openById: (id) => extraBooks[id] || book, CopyPasteType: { PASTE_NORMAL: 0 }, flush() {},
+    SpreadsheetApp: { openById: (id) => extraBooks[id] || book, CopyPasteType: { PASTE_NORMAL: 0, PASTE_FORMAT: 'FORMAT', PASTE_DATA_VALIDATION: 'DATA_VALIDATION' }, flush() {},
       newRichTextValue: () => { const v = { text: '', url: '', start: 0, end: 0 }; const b = { setText(t) { v.text = t; return b; }, setLinkUrl(s0, e0, u) { v.start = s0; v.end = e0; v.url = u; return b; }, build: () => v }; return b; } },
     DriveApp: drive.api,
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },

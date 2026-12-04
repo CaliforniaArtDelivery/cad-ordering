@@ -34,6 +34,9 @@ const list = async () => (await (await fetch(BASE + '/api/admin/abandoned?all=1'
     const last = posts[posts.length - 1] || {};
     ok(last.flow === 'cad' && last.name === 'Una UI TEST ORDER' && last.src === 'text' && /Where/.test(last.step) && /Blue landscape/.test(last.pieces), 'draft carries name, src, step and pieces (' + last.step + ')');
     ok(!('card' in last) && !JSON.stringify(last).includes('4242'), 'no card details in the draft');
+    console.log('   CAD steps sent:', JSON.stringify((last.steps || []).map((e) => e.s)));
+    ok(Array.isArray(last.steps) && last.steps.length >= 1 && last.steps.every((e) => e.s && Number.isFinite(e.t)), 'CAD page sends its step timeline (screen names + times)');
+    ok(Number.isFinite(last.clientNow), 'CAD page sends its browser clock');
     const d = (await list()).find((x) => x.name === 'Una UI TEST ORDER');
     ok(d && d.test === true && d.src === 'text', 'server has it, tagged test');
 
@@ -48,6 +51,8 @@ const list = async () => (await (await fetch(BASE + '/api/admin/abandoned?all=1'
     const pl = pposts[pposts.length - 1] || {};
     ok(pl.flow === 'palomas' && pl.name === 'Paz Client' && pl.email === 'paz.client@gmail.com' && pl.src === 'showroom', "Paloma's draft: client's details, src kept");
     ok(!JSON.stringify(pl).includes('placedBy') && !JSON.stringify(pl).includes('Arnie'), "no staff details in the Paloma's draft");
+    console.log("   Paloma's steps sent:", JSON.stringify((pl.steps || []).map((e) => e.s)));
+    ok(Array.isArray(pl.steps) && pl.steps.length >= 1 && pl.steps.every((e) => e.s && Number.isFinite(e.t)), "Paloma's page sends its step timeline");
   } catch (e) { ok(false, 'crashed: ' + (e.stack || e)); }
   await browser.close();
   console.log(`\n${passes.length} passed, ${failures.length} failed`);

@@ -184,11 +184,33 @@ const capture = (() => {
     if (!v && make) { v = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); set(KEY, v); }
     return v || '';
   };
-  const reset = () => { try { if (ls) { ls.removeItem(KEY); ls.removeItem(SRC); } } catch (_) { /* ignore */ } };
-  return { id, reset, src: () => get(SRC) || '' };
+  const reset = () => { try { if (ls) { ls.removeItem(KEY); ls.removeItem(SRC); ls.removeItem(TL); } } catch (_) { /* ignore */ } };
+  // Step timeline (Chad t2601u / t2603u, Dec 4 2026): the first time this browser shows each screen of the flow, remember the
+  // time, so the abandoned-cart Checkout Journey can show how long it took to reach each step. Only screen names and times are
+  // kept (no personal data). The first entry is the page opening.
+  const TL = 'cad-cap-steps';
+  const timeline = () => { try { const v = JSON.parse(get(TL) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; } };
+  const mark = (label) => {
+    try {
+      label = String(label || '').trim().slice(0, 80); if (!label) return;
+      const tl = timeline();
+      if (!tl.length && label !== 'Start') tl.push({ s: 'Start', t: Date.now() });
+      if (tl.some((e) => e && e.s === label)) return; // first visit to each screen only
+      if (tl.length >= 40) return;
+      tl.push({ s: label, t: Date.now() });
+      set(TL, JSON.stringify(tl));
+    } catch (_) { /* never block the order flow */ }
+  };
+  return { id, reset, src: () => get(SRC) || '', mark, timeline };
 })();
 let captureTimer = 0, captureLast = '';
 function captureSoon() { clearTimeout(captureTimer); captureTimer = setTimeout(captureNow, 1500); }
+// Same screen name the draft's "Step reached" uses, e.g. "Where: pickup address".
+function captureStepLabel() {
+  const ids = (typeof panelIds === 'function') ? panelIds() : [];
+  const word = (p) => String(p || '').replace(/^you$/, 'your details').replace(/^about$/, 'about you').replace(/-addr$/, ' address').replace(/-/g, ' ');
+  return (STEP_TITLES[STEPS[step]] || STEPS[step] || '') + (sub && ids.length > 1 ? ': ' + word(sub) : '');
+}
 function captureNow() {
   try {
     if (!S || !S.contact || STEPS[step] === 'Done') return;
@@ -197,11 +219,12 @@ function captureNow() {
     const ids = (typeof panelIds === 'function') ? panelIds() : [];
     const pi = Math.max(0, ids.indexOf(sub));
     const word = (p) => String(p || '').replace(/^you$/, 'your details').replace(/^about$/, 'about you').replace(/-addr$/, ' address').replace(/-/g, ' ');
-    const stepLabel = (STEP_TITLES[STEPS[step]] || STEPS[step]) + (sub && ids.length > 1 ? ': ' + word(sub) : '');
+    const stepLabel = captureStepLabel();
     const items = (S.items || []).filter(Boolean);
     const pieces = items.length ? `${items.length} piece${items.length > 1 ? 's' : ''}: ` + items.map((it) => [String(it.description || '').trim() || TYPE_LABEL(it.type), [it.w, it.h, it.d].filter(Boolean).join('×')].filter(Boolean).join(' ')).join('; ') : '';
     const city = [S.pickup && S.pickup.city, S.dropoff && S.dropoff.city].map((x) => String(x || '').trim()).filter(Boolean).join(' to ');
-    const body = { id: capture.id(true), flow: 'cad', name, phone, email, city, step: stepLabel, rank: step * 100 + pi, pieces, src: capture.src(), notes: String(S.notes || '') };
+    capture.mark(stepLabel);
+    const body = { id: capture.id(true), flow: 'cad', name, phone, email, city, step: stepLabel, rank: step * 100 + pi, pieces, src: capture.src(), notes: String(S.notes || ''), steps: capture.timeline(), clientNow: Date.now() };
     const sig = JSON.stringify(body);
     if (sig === captureLast) return;
     captureLast = sig;
@@ -2557,6 +2580,7 @@ function render() {
   if (stepChanged) { const de = $('#dockErr'); if (de) { de.hidden = true; de.textContent = ''; } }
   if (wantMissing && ids.length) { const m = missingFields()[0]; const pid = m && panelOfMissing(m); if (pid) sub = pid; }
   applyPanel();
+  if (stepChanged && name !== 'Done') { try { capture.mark(captureStepLabel()); } catch (_) { /* timeline only */ } }
   if (stepChanged) {
     // Browser Back / Forward walks the booking screens instead of leaving the page (Nov 18 audit).
     try {

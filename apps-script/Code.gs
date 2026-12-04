@@ -155,6 +155,7 @@ function doPost(e) {
     if (b.action === 'order') return json_(handleOrder_(b));
     if (b.action === 'photo') return json_(handlePhoto_(b));
     if (b.action === 'abandoned') return json_(handleAbandoned_(b));
+    if (b.action === 'abandonedSchedule') return json_(handleAbandonedSchedule_(b));
     if (b.action === 'days') return json_(handleDays_());
     if (b.action === 'seedCalendar') return json_(handleSeed_(b));
     if (b.action === 'reconcile') return json_(handleReconcile_(b));
@@ -227,6 +228,93 @@ function handleAbandoned_(b) {
       written.push({ id: did, row: r, isNew: isNew });
     });
     return { ok: true, tab: TAB_ABANDONED, written: written };
+  } finally { lock.releaseLock(); }
+}
+
+// ---------- ABANDONED CARTS (Schedule Format) (Chad t2601u / t2603u / t2605u, Dec 4 2026) ----------
+// New abandoned carts from BOTH ordering sites (CAD and Paloma's) in the same layout as SCHEDULE 2026, on the NEW tab
+// "ABANDONED CARTS (Schedule Format)" (right of ABANDONED CART). The site builds the rows (lib/abandoned-sched.js): a PU row
+// directly above a DEL row, install-only = one "INST ONLY" row, and the Checkout Journey in AK (which starts "Site: CAD" or
+// "Site: Paloma's"). This handler ONLY touches that one tab: never the old ABANDONED CART tab, never a SCHEDULE tab, it never
+// creates, renames, hides or deletes a tab, and it sends no email. Jobs are appended after the last job in last-activity order.
+// A job already on the tab is updated in place, and only in the site's columns (SITE_COLS_SCHED_): the team's checkbox (A),
+// driver, route, assignments, update status, helper and payment-status columns are never overwritten.
+var TAB_ABANDONED_SCHED = 'ABANDONED CARTS (Schedule Format)';
+var SCHED_FIRST_ROW = 3; // rows 1-2 are the two header rows
+var SCHED_NCOLS = 36;    // A..AJ
+var SCHED_JOURNEY_COL = 37; // AK
+// B Date, F JOB TYPE, H TOWN REF, J Update Notes, M Items, N-R PU info, U-Y DE info, AE Amount Due, AF Payment Status, AI Payment Notes, AK Journey
+var SITE_COLS_SCHED_ = [2, 6, 8, 10, 13, 14, 16, 17, 18, 21, 23, 24, 25, 31, 32, 35, 37];
+function draftIdIn_(notes) { var m = /Draft ID ([A-Za-z0-9_-]{6,60})/.exec(String(notes == null ? '' : notes)); return m ? m[1] : ''; }
+// Backfilled rows say "Checked in old ABANDONED CART tab" when the team had ticked that row there. Keep that note on updates.
+function keepCheckedMark_(existing, next) {
+  var mark = 'Checked in old ABANDONED CART tab';
+  existing = String(existing == null ? '' : existing); next = String(next == null ? '' : next);
+  if (existing.indexOf(mark) < 0 || next.indexOf(mark) >= 0) return next;
+  if (/ · Outcome: /.test(next)) return next.replace(/ · Outcome: /, ' · ' + mark + ' · Outcome: ');
+  return next + ' · ' + mark;
+}
+function handleAbandonedSchedule_(b) {
+  var p = props_();
+  var id = String(p.getProperty('ABANDONED_SPREADSHEET_ID') || LIVE_SCHEDULE_ID).trim() || LIVE_SCHEDULE_ID;
+  var jobs = Array.isArray(b.jobs) ? b.jobs : [];
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    var ss = SpreadsheetApp.openById(id);
+    var sh = ss.getSheetByName(TAB_ABANDONED_SCHED);
+    if (!sh) return { ok: false, error: 'no "' + TAB_ABANDONED_SCHED + '" tab in this file (it is never created here)' };
+    if (sh.getMaxColumns() < SCHED_JOURNEY_COL) return { ok: false, error: 'the schedule-format tab has no Checkout Journey column AK' };
+    var h2 = sh.getRange(2, SCHED_JOURNEY_COL).getValues()[0][0];
+    if (String(h2).trim() !== 'Checkout Journey') return { ok: false, error: 'AK2 is not "Checkout Journey"; nothing written' };
+    var maxR = sh.getMaxRows();
+    var vals = sh.getRange(1, 1, maxR, SCHED_JOURNEY_COL).getValues();
+    // Jobs on the tab, in order: a job starts on a row whose Update Notes (J) has a Draft ID; the next row belongs to it when it
+    // repeats the same Draft ID and has no journey of its own.
+    var blocks = [], lastContent = SCHED_FIRST_ROW - 1;
+    for (var r = SCHED_FIRST_ROW; r <= maxR; r++) {
+      var did = draftIdIn_(vals[r - 1][9]);
+      if (!did) continue;
+      lastContent = r;
+      var prev = blocks[blocks.length - 1];
+      if (prev && prev.id === did && prev.end === r - 1 && blank_(vals[r - 1][SCHED_JOURNEY_COL - 1]) && prev.rows < 2) { prev.end = r; prev.rows++; continue; }
+      blocks.push({ id: did, start: r, end: r, rows: 1 });
+    }
+    var written = [];
+    jobs.sort(function (a, c) { return Date.parse(a.lastAt || 0) - Date.parse(c.lastAt || 0); });
+    jobs.forEach(function (job) {
+      var jid = String(job.id || ''), rows = Array.isArray(job.rows) ? job.rows : [];
+      if (!jid || !rows.length) return;
+      rows = rows.slice(0, 2).map(function (row) { var x = (row || []).slice(0, SCHED_JOURNEY_COL); while (x.length < SCHED_JOURNEY_COL) x.push(''); return x; });
+      var blk = null;
+      for (var k = 0; k < blocks.length; k++) if (blocks[k].id === jid) { blk = blocks[k]; break; }
+      if (blk) {
+        // Update in place. A PU/DEL job that was written as 1 row and now needs 2 (or the reverse) is left with its row count:
+        // rows are never inserted inside or deleted from a job the team may have edited; the journey says so.
+        var n = Math.min(blk.rows, rows.length);
+        for (var i = 0; i < n; i++) SITE_COLS_SCHED_.forEach(function (c) {
+          var v = rows[i][c - 1];
+          if (c === 2 && blank_(v)) return; // never blank a date the team may have filled in
+          if (c === 10) v = keepCheckedMark_(vals[blk.start + i - 1][9], v);
+          sh.getRange(blk.start + i, c).setValue(v == null ? '' : v);
+        });
+        written.push({ id: jid, rows: [blk.start, blk.start + blk.rows - 1], isNew: false, rowCountMismatch: blk.rows !== rows.length });
+        return;
+      }
+      var start = lastContent + 1, need = rows.length;
+      if (start + need - 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), start + need - 1 - sh.getMaxRows());
+      for (var q = 0; q < need; q++) {
+        var rr = start + q;
+        // Copy the formatting + dropdowns + checkbox of the row above (the previous job's last row), never its values.
+        if (rr > SCHED_FIRST_ROW) sh.getRange(rr - 1, 1, 1, SCHED_JOURNEY_COL).copyTo(sh.getRange(rr, 1, 1, SCHED_JOURNEY_COL), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+        if (rr > SCHED_FIRST_ROW) sh.getRange(rr - 1, 1, 1, SCHED_JOURNEY_COL).copyTo(sh.getRange(rr, 1, 1, SCHED_JOURNEY_COL), SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
+        var out = rows[q].slice(); out[0] = false; // Job Completion checkbox unticked
+        sh.getRange(rr, 1, 1, SCHED_JOURNEY_COL).setValues([out]);
+      }
+      blocks.push({ id: jid, start: start, end: start + need - 1, rows: need });
+      lastContent = start + need - 1;
+      written.push({ id: jid, rows: [start, start + need - 1], isNew: true });
+    });
+    return { ok: true, tab: TAB_ABANDONED_SCHED, written: written };
   } finally { lock.releaseLock(); }
 }
 
