@@ -416,11 +416,12 @@ const reviewAlert = (o) => {
   const why = quoteAlertWhy(o);
   const level2 = require('./lib/level2').tag(o);
   const addr = (a) => (a && (a.street || a.city || a.zip) ? [a.street, a.unit, a.city, a.state, a.zip].filter(Boolean).join(', ') : '');
-  const subject = `QUOTE REQUEST: ${o.id} (${((o.review || {}).kinds || []).join(', ') || why[0] || 'quote'})`;
+  const subject = `CUSTOM QUOTE REQUIRED: ${o.id} (${((o.review || {}).kinds || []).join(', ') || why[0] || 'quote'})`;
   const body = [
+    'CUSTOM QUOTE REQUIRED',
     `Order ${o.id} is a quote request, not a confirmed job. Nothing has been charged.`,
     'Please provide a custom quote to the client.',
-    'The details are on the ABANDONED CARTS (Schedule Format) tab, tagged QUOTE REQUESTED – team to provide custom quote.',
+    'The details are on the ABANDONED CARTS (Schedule Format) tab, flagged CUSTOM QUOTE REQUIRED in ALL CAPS.',
     `Pickup / delivery: ${cities}`,
     addr(pu) ? `Pickup address: ${addr(pu)}` : '',
     addr(de) ? `Delivery address: ${addr(de)}` : '',

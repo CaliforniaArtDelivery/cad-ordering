@@ -172,14 +172,14 @@ days.start();
     ok(created.status === 200 && created.j.id && created.j.status === 'pending_approval', `quote request created (${created.status} ${created.j && (created.j.id || created.j.error)})`);
     const id = created.j && created.j.id;
     ok(created.j && created.j.order && !created.j.order.payment, 'nothing was charged on the quote request');
-    const team = bridge.mails.find((m) => /QUOTE REQUEST/.test(m.subject) && (!id || m.subject.includes(id)));
+    const team = bridge.mails.find((m) => /CUSTOM QUOTE REQUIRED/.test(m.subject) && (!id || m.subject.includes(id)));
     ok(!!team, `team quote-request alert was sent through the mock mail path: ${team && team.subject}`);
     ok(team && /contact@californiaartdelivery\.com/i.test(team.to), `alert recipients include contact@ (${team && team.to})`);
     ok(team && id && team.subject.includes(id), 'alert subject includes the order id');
     ok(team && /St\. Hellena|St\. Helena/i.test(team.body) && /Menifee/i.test(team.body), 'alert names pickup and delivery cities');
     ok(team && /unverified address/i.test(team.body), "alert says why it's a quote (unverified address)");
     ok(team && /Large stairwell canvas|Canvas/i.test(team.body), 'alert lists the items');
-    ok(team && /ABANDONED CARTS \(Schedule Format\)/.test(team.body) && /QUOTE REQUESTED/.test(team.body) && /custom quote/.test(team.body), 'alert points at the abandoned-carts tab and asks for a custom quote');
+    ok(team && /ABANDONED CARTS \(Schedule Format\)/.test(team.body) && /CUSTOM QUOTE REQUIRED/.test(team.subject) && /CUSTOM QUOTE REQUIRED/.test(team.body), 'alert leads with CUSTOM QUOTE REQUIRED and points at the abandoned-carts tab');
     ok(team && !/\/admin/.test(team.body) && !/admin key/i.test(team.body) && !/approve it so the client/.test(team.body) && !/PENDING row on SCHEDULE/.test(team.body), 'alert has no admin link, admin key, approve-in-admin, or SCHEDULE pending instructions');
     // Give the abandoned-carts write a moment, then confirm the quote landed there — not on SCHEDULE 2026.
     let qRows = [];
@@ -190,7 +190,7 @@ days.start();
       await sleep(150);
     }
     ok(qRows.length === 2 && qRows[0].row[5] === 'PU' && qRows[1].row[5] === 'DEL' && qRows[1].n === qRows[0].n + 1, 'quote request is a PU row directly above a DEL row on ABANDONED CARTS (Schedule Format)');
-    ok(qRows.length && /QUOTE REQUESTED – team to provide custom quote/.test(String(qRows[0].row[9])) && /QUOTE REQUESTED – team to provide custom quote/.test(String(qRows[0].row[31])), 'row is tagged QUOTE REQUESTED');
+    ok(qRows.length && String(qRows[0].row[6]) === AS.QUOTE_TAG && String(qRows[0].row[8]) === AS.QUOTE_TAG && String(qRows[0].row[9]).startsWith(AS.QUOTE_TAG) && String(qRows[0].row[31]) === AS.QUOTE_TAG, 'row is flagged CUSTOM QUOTE REQUIRED in assignments, status, notes, and payment status');
     ok(!bridge.sheet('SCHEDULE 2026').cells.some((row) => String(row[9] || '').includes(id)), 'quote request does not write a PENDING row to SCHEDULE 2026');
     ok(team && /LEVEL 2 \(Max must go with Alex\)/.test(team.body), 'team alert tags Level 2 (Max must go with Alex)');
     const clientMail = bridge.mails.filter((m) => /samantha\.flow\.test@example\.com/i.test(m.to));
@@ -208,7 +208,7 @@ days.start();
       schedule: { date: '2026-12-04', deliveryDate: '2026-12-10', timePref: 'none', deliveryTimePref: 'none' },
     });
     ok(second.status === 200 && second.j.id && second.j.id !== id, `a second quote request also created (${second.j && second.j.id})`);
-    const team2 = bridge.mails.find((m) => /QUOTE REQUEST/.test(m.subject) && second.j && m.subject.includes(second.j.id));
+    const team2 = bridge.mails.find((m) => /CUSTOM QUOTE REQUIRED/.test(m.subject) && second.j && m.subject.includes(second.j.id));
     ok(!!team2, 'a second distinct order id is not rate-limited off the first (alert sent)');
     ok(bridge.mails.length > before, 'mock transport captured additional mail (no real inbox was used)');
 

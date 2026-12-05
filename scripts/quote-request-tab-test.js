@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Quote / pencil-in requests (Chad t2694u, Dec 5 2026): land on "ABANDONED CARTS (Schedule Format)"
- * with a clear QUOTE REQUESTED tag, and the team email asks for a custom quote with no /admin path.
+ * with a clear CUSTOM QUOTE REQUIRED flag, and the team email leads with that phrase and has no /admin path.
  * Confirmed/paid orders still go to SCHEDULE 2026; quote requests do not.
  * Mock bridge only — never the live sheet, never a real inbox, never a charge.
  *   node scripts/quote-request-tab-test.js
@@ -41,12 +41,12 @@ function findJob(sf, id) {
   };
   const built = AS.quoteRequestRows(sample, { draftId: 'CAD-PURE1', why: ['remote area', 'possible Level 2'] });
   ok(built.length === 2 && built[0][5] === 'PU' && built[1][5] === 'DEL', 'builder: PU row directly above DEL row');
-  ok(/QUOTE REQUESTED – team to provide custom quote/.test(String(built[0][9])) && /Draft ID CAD-PURE1/.test(String(built[0][9])), 'builder: notes start with QUOTE REQUESTED and include Draft ID');
+  ok(String(built[0][9]).startsWith(AS.QUOTE_TAG) && /Draft ID CAD-PURE1/.test(String(built[0][9])), 'builder: notes start with CUSTOM QUOTE REQUIRED and include Draft ID');
   ok(/700 32nd/.test(String(built[0][13])) && /94121/.test(String(built[0][13])) && /Truckee/.test(String(built[0][20])) && /96161/.test(String(built[0][20])), 'builder: full pickup and delivery addresses with ZIPs');
   ok(/84/.test(String(built[0][12])) && /75/.test(String(built[0][12])) && /40,000|40000/.test(String(built[0][12])), 'builder: piece dimensions, weight and value');
   ok(/Suggested range/.test(String(built[0][30])) && /1,200/.test(String(built[0][30])), 'builder: suggested range in Amount Due');
-  ok(String(built[0][31]) === AS.QUOTE_TAG, 'builder: Payment Status is the quote-request tag');
-  ok(/QUOTE REQUESTED/.test(String(built[0][36])) && !built[1][36], 'builder: journey on the first row only');
+  ok(String(built[0][6]) === AS.QUOTE_TAG && String(built[0][8]) === AS.QUOTE_TAG && String(built[0][31]) === AS.QUOTE_TAG && String(built[1][6]) === AS.QUOTE_TAG && String(built[1][8]) === AS.QUOTE_TAG && String(built[1][31]) === AS.QUOTE_TAG, 'builder: Job Assignments, Update Status, and Payment Status are CUSTOM QUOTE REQUIRED on both rows');
+  ok(/CUSTOM QUOTE REQUIRED/.test(String(built[0][36])) && !built[1][36], 'builder: journey on the first row only leads with CUSTOM QUOTE REQUIRED');
 
   const seed = JSON.parse(fs.readFileSync('/workspace/fixtures/schedule-2026.json', 'utf8'));
   const bridge = await startBridge({ seed: seed.map((r) => r.slice()) });
@@ -82,12 +82,12 @@ function findJob(sf, id) {
     const notes = String((rows[0] && rows[0].row[9]) || '');
     const pay = String((rows[0] && rows[0].row[31]) || '');
     const items = String((rows[0] && rows[0].row[12]) || '');
-    ok(/QUOTE REQUESTED – team to provide custom quote/.test(notes) && pay === AS.QUOTE_TAG, 'status/tag reads QUOTE REQUESTED – team to provide custom quote');
+    ok(notes.startsWith(AS.QUOTE_TAG) && pay === AS.QUOTE_TAG && String(rows[0].row[6]) === AS.QUOTE_TAG && String(rows[0].row[8]) === AS.QUOTE_TAG && String(rows[1].row[6]) === AS.QUOTE_TAG && String(rows[1].row[8]) === AS.QUOTE_TAG && String(rows[1].row[31]) === AS.QUOTE_TAG, 'status/tag reads CUSTOM QUOTE REQUIRED on both visible and payment columns');
     const r0 = (rows[0] && rows[0].row) || [];
     ok(/Test Quote/.test(notes) && /415-555-0142|4155550142|\(415\) 555-0142/.test(notes + String(r0[16] || '') + String(r0[23] || '')) && /quote\.flow\.test@example\.com/.test(notes), 'row has client name, phone and email');
     ok(/94121/.test(String(r0[13] || '')) && /96161/.test(String(r0[20] || '')) && /San Francisco/.test(String(r0[13] || '')) && /Truckee/.test(String(r0[20] || '')), 'row has addresses and ZIPs');
     ok(/84/.test(items) && /75/.test(items) && /40,000|40000/.test(items), 'row has piece dimensions, weight and value');
-    ok(/QUOTE REQUESTED/.test(notes) && (/customer requested a quote|quote/i.test(notes)), 'row says why it is a quote');
+    ok(/CUSTOM QUOTE REQUIRED/.test(notes) && (/customer requested a quote|quote/i.test(notes)), 'row says why it is a quote');
     if (!(/Preferred dates: none/.test(notes) && notes.includes('Order ID ' + id) && /Draft ID /.test(notes))) {
       console.log('   NOTES:', JSON.stringify(notes));
     }
@@ -96,8 +96,9 @@ function findJob(sf, id) {
     ok(JSON.stringify(bridge.sheet('SCHEDULE 2026').cells) === snap26, 'SCHEDULE 2026 is unchanged (no pending quote row)');
 
     console.log('\n[2] Team email asks for a custom quote and has no admin path');
-    const team = bridge.mails.find((m) => /QUOTE REQUEST/.test(m.subject) && m.subject.includes(id));
+    const team = bridge.mails.find((m) => /CUSTOM QUOTE REQUIRED/.test(m.subject) && m.subject.includes(id));
     ok(!!team, `team quote-request alert was sent through the mock mail path: ${team && team.subject}`);
+    ok(team && /CUSTOM QUOTE REQUIRED:/.test(team.subject) && /(?:^|\n)CUSTOM QUOTE REQUIRED(?:\n|$)/.test(team.body), 'email subject and body lead with CUSTOM QUOTE REQUIRED');
     ok(team && /contact@californiaartdelivery\.com/i.test(team.to), `recipients include contact@ (${team && team.to})`);
     ok(team && /Please provide a custom quote to the client/.test(team.body), 'email asks the team to provide a custom quote');
     ok(team && /ABANDONED CARTS \(Schedule Format\)/.test(team.body), 'email says the details are on the ABANDONED CARTS (Schedule Format) tab');
@@ -125,9 +126,9 @@ function findJob(sf, id) {
       const kid = r.j && r.j.id;
       let kr = [];
       for (let i = 0; i < 20; i++) { kr = findJob(sf, kid); if (kr.length) break; await sleep(150); }
-      ok(kr.length >= 1 && /QUOTE REQUESTED/.test(String(kr[0].row[9])), `${k.name}: tagged QUOTE REQUESTED on the abandoned-carts tab`);
+      ok(kr.length >= 1 && String(kr[0].row[9]).startsWith(AS.QUOTE_TAG), `${k.name}: flagged CUSTOM QUOTE REQUIRED on the abandoned-carts tab`);
       ok(!bridge.sheet('SCHEDULE 2026').cells.some((row) => String(row[9] || '').includes(kid)), `${k.name}: not written to SCHEDULE 2026`);
-      const tm = bridge.mails.find((m) => /QUOTE REQUEST/.test(m.subject) && kid && m.subject.includes(kid));
+      const tm = bridge.mails.find((m) => /CUSTOM QUOTE REQUIRED/.test(m.subject) && kid && m.subject.includes(kid));
       ok(tm && /custom quote/.test(tm.body) && !/\/admin/.test(tm.body), `${k.name}: team email asks for a custom quote and has no /admin link`);
     }
 
@@ -153,7 +154,7 @@ function findJob(sf, id) {
     const after = findJob(sf, DID);
     const alsoOrder = findJob(sf, fromDraft.j.id).filter((x) => !String(x.row[9] || '').includes('Draft ID ' + DID));
     ok(after.length === before.length && after[0].n === before[0].n, 'same draft rows updated in place, no duplicate job');
-    ok(/QUOTE REQUESTED/.test(String(after[0].row[9])) && String(after[0].row[9]).includes(fromDraft.j.id), 'updated rows now carry the QUOTE REQUESTED tag and order id');
+    ok(String(after[0].row[9]).startsWith(AS.QUOTE_TAG) && String(after[0].row[9]).includes(fromDraft.j.id), 'updated rows now carry the CUSTOM QUOTE REQUIRED flag and order id');
     ok(alsoOrder.length === 0, 'no second job was appended under the order id');
 
     console.log('\n[6] Admin approve still works (Botschild payment-link path)');

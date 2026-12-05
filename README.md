@@ -32,7 +32,7 @@ Every booking captures on-site details in the flow — no chasing after the fact
 Standard orders auto-confirm at checkout as soon as the customer pays (including ACH). There is no human confirmation step. Only rush and dedicated-trip quotes go to Samantha to set a price before payment.
 
 ## Rush and dedicated trips
-These are a “request a quote” path, not auto-confirmed. The customer sees an estimated range of 1.5× to 2× the regular rate. The request is written to the **ABANDONED CARTS (Schedule Format)** tab (tagged “QUOTE REQUESTED – team to provide custom quote”) and the team is emailed to provide a custom quote; it does not go on SCHEDULE 2026 until it is confirmed and paid. The `/admin` page still works for Botschild to set an approved price and write a payment-link email to `outbox/` (never sent). Dedicated trips must not displace existing scheduled jobs.
+These are a “request a quote” path, not auto-confirmed. The customer sees an estimated range of 1.5× to 2× the regular rate. The request is written to the **ABANDONED CARTS (Schedule Format)** tab (flagged “CUSTOM QUOTE REQUIRED” in ALL CAPS) and the team is emailed to provide a custom quote; it does not go on SCHEDULE 2026 until it is confirmed and paid. The `/admin` page still works for Botschild to set an approved price and write a payment-link email to `outbox/` (never sent). Dedicated trips must not displace existing scheduled jobs.
 
 ## Files
 - `config.js` — 2025 published rates (from the Notes/Info tab of the CAD SCHEDULE sheet), payment policy, route-week anchor (Nov 16 = NorCal), zone-based route days, blackout dates, time windows.

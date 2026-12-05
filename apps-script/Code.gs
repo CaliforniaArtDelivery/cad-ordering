@@ -254,6 +254,36 @@ function keepCheckedMark_(existing, next) {
   if (/ · Outcome: /.test(next)) return next.replace(/ · Outcome: /, ' · ' + mark + ' · Outcome: ');
   return next + ' · ' + mark;
 }
+var CUSTOM_QUOTE_TAG = 'CUSTOM QUOTE REQUIRED';
+function isCustomQuoteRows_(rows) {
+  return (rows || []).some(function (r) {
+    var cells = r || [];
+    return [cells[6], cells[8], cells[9], cells[31], cells[36]].some(function (v) {
+      return String(v == null ? '' : v).indexOf(CUSTOM_QUOTE_TAG) >= 0;
+    });
+  });
+}
+// Stamp the ALL-CAPS flag in Job Assignments, Update Status, Payment Status, and (with red fill + white bold text)
+// also the first column and the PU/DE client-name columns, on every leg. Validation is cleared on the flag
+// cells so a reject-invalid dropdown cannot blank the write.
+function applyCustomQuoteFlag_(sh, rows, start, n) {
+  if (!isCustomQuoteRows_(rows) || !sh || !start || !n) return;
+  var red = '#CC0000', white = '#ffffff';
+  for (var i = 0; i < n; i++) {
+    var rr = start + i;
+    var flagCells = [7, 9, 32]; // G Job Assignments, I Update Status, AF Payment Status
+    flagCells.forEach(function (c) {
+      var cell = sh.getRange(rr, c);
+      cell.clearDataValidations();
+      cell.setValue(CUSTOM_QUOTE_TAG);
+    });
+    // A (first column / checkbox), G, I, P (PU contact), W (DE contact), AF
+    [1, 7, 9, 16, 23, 32].forEach(function (c) {
+      sh.getRange(rr, c).setFontWeight('bold').setFontColor(white).setBackground(red);
+    });
+  }
+}
+
 function handleAbandonedSchedule_(b) {
   var p = props_();
   var id = String(p.getProperty('ABANDONED_SPREADSHEET_ID') || LIVE_SCHEDULE_ID).trim() || LIVE_SCHEDULE_ID;
@@ -291,12 +321,15 @@ function handleAbandonedSchedule_(b) {
         // Update in place. A PU/DEL job that was written as 1 row and now needs 2 (or the reverse) is left with its row count:
         // rows are never inserted inside or deleted from a job the team may have edited; the journey says so.
         var n = Math.min(blk.rows, rows.length);
-        for (var i = 0; i < n; i++) SITE_COLS_SCHED_.forEach(function (c) {
+        var cols = isCustomQuoteRows_(rows) ? SITE_COLS_SCHED_.concat([7, 9]) : SITE_COLS_SCHED_;
+        for (var i = 0; i < n; i++) cols.forEach(function (c) {
           var v = rows[i][c - 1];
           if (c === 2 && blank_(v)) return; // never blank a date the team may have filled in
           if (c === 10) v = keepCheckedMark_(vals[blk.start + i - 1][9], v);
+          if (isCustomQuoteRows_(rows) && (c === 7 || c === 9 || c === 32)) return; // stamped after validation clear
           sh.getRange(blk.start + i, c).setValue(v == null ? '' : v);
         });
+        applyCustomQuoteFlag_(sh, rows, blk.start, n);
         written.push({ id: jid, rows: [blk.start, blk.start + blk.rows - 1], isNew: false, rowCountMismatch: blk.rows !== rows.length });
         return;
       }
@@ -308,8 +341,12 @@ function handleAbandonedSchedule_(b) {
         if (rr > SCHED_FIRST_ROW) sh.getRange(rr - 1, 1, 1, SCHED_JOURNEY_COL).copyTo(sh.getRange(rr, 1, 1, SCHED_JOURNEY_COL), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
         if (rr > SCHED_FIRST_ROW) sh.getRange(rr - 1, 1, 1, SCHED_JOURNEY_COL).copyTo(sh.getRange(rr, 1, 1, SCHED_JOURNEY_COL), SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
         var out = rows[q].slice(); out[0] = false; // Job Completion checkbox unticked
+        // Payment Status / Job Assignments / Update Status may have reject-invalid dropdowns. Write a valid
+        // AF first, then stamp CUSTOM QUOTE REQUIRED after clearing validation so the rest of the row is not blanked.
+        if (isCustomQuoteRows_(rows)) out[31] = 'Pending Job'; // AF stamped after validation clear
         sh.getRange(rr, 1, 1, SCHED_JOURNEY_COL).setValues([out]);
       }
+      applyCustomQuoteFlag_(sh, rows, start, need);
       blocks.push({ id: jid, start: start, end: start + need - 1, rows: need });
       lastContent = start + need - 1;
       written.push({ id: jid, rows: [start, start + need - 1], isNew: true });
