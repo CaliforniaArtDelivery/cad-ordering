@@ -126,6 +126,8 @@ days.start();
   process.env.DATE_GUARD = 'legacy';
   const seed = JSON.parse(fs.readFileSync('/workspace/fixtures/schedule-2026.json', 'utf8'));
   const bridge = await startBridge({ seed });
+  const sfSeed = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'abandoned-schedfmt-seed.json'), 'utf8'));
+  bridge.book._mk('ABANDONED CARTS (Schedule Format)', sfSeed.slice(0, 2), 200, 37);
   const PORT = 4400 + Math.floor(Math.random() * 80);
   const BASE = `http://127.0.0.1:${PORT}`;
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-sam28-'));
@@ -177,7 +179,19 @@ days.start();
     ok(team && /St\. Hellena|St\. Helena/i.test(team.body) && /Menifee/i.test(team.body), 'alert names pickup and delivery cities');
     ok(team && /unverified address/i.test(team.body), "alert says why it's a quote (unverified address)");
     ok(team && /Large stairwell canvas|Canvas/i.test(team.body), 'alert lists the items');
-    ok(team && /ONLINE ORDER/.test(team.body) && /\/admin/.test(team.body), 'alert links the pending / admin row');
+    ok(team && /ABANDONED CARTS \(Schedule Format\)/.test(team.body) && /QUOTE REQUESTED/.test(team.body) && /custom quote/.test(team.body), 'alert points at the abandoned-carts tab and asks for a custom quote');
+    ok(team && !/\/admin/.test(team.body) && !/admin key/i.test(team.body) && !/approve it so the client/.test(team.body) && !/PENDING row on SCHEDULE/.test(team.body), 'alert has no admin link, admin key, approve-in-admin, or SCHEDULE pending instructions');
+    // Give the abandoned-carts write a moment, then confirm the quote landed there — not on SCHEDULE 2026.
+    let qRows = [];
+    for (let i = 0; i < 20; i++) {
+      const sh = bridge.sheet('ABANDONED CARTS (Schedule Format)');
+      qRows = sh.cells.map((row, n) => ({ row, n: n + 1 })).filter((x) => String(x.row[9] || '').includes(id));
+      if (qRows.length) break;
+      await sleep(150);
+    }
+    ok(qRows.length === 2 && qRows[0].row[5] === 'PU' && qRows[1].row[5] === 'DEL' && qRows[1].n === qRows[0].n + 1, 'quote request is a PU row directly above a DEL row on ABANDONED CARTS (Schedule Format)');
+    ok(qRows.length && /QUOTE REQUESTED – team to provide custom quote/.test(String(qRows[0].row[9])) && /QUOTE REQUESTED – team to provide custom quote/.test(String(qRows[0].row[31])), 'row is tagged QUOTE REQUESTED');
+    ok(!bridge.sheet('SCHEDULE 2026').cells.some((row) => String(row[9] || '').includes(id)), 'quote request does not write a PENDING row to SCHEDULE 2026');
     ok(team && /LEVEL 2 \(Max must go with Alex\)/.test(team.body), 'team alert tags Level 2 (Max must go with Alex)');
     const clientMail = bridge.mails.filter((m) => /samantha\.flow\.test@example\.com/i.test(m.to));
     ok(clientMail.every((m) => !/Max must go with Alex/i.test(m.subject + m.body) && !/\bAlex\b/.test(m.body)), 'customer-facing mail does not name Max or Alex');

@@ -415,26 +415,55 @@ const reviewAlert = (o) => {
   const cities = [pu.city && ('pickup ' + pu.city), de.city && ('delivery ' + de.city)].filter(Boolean).join(' → ') || 'cities not given';
   const why = quoteAlertWhy(o);
   const level2 = require('./lib/level2').tag(o);
-  const admin = (BASE_URL || '').replace(/\/$/, '') + '/admin';
+  const addr = (a) => (a && (a.street || a.city || a.zip) ? [a.street, a.unit, a.city, a.state, a.zip].filter(Boolean).join(', ') : '');
   const subject = `QUOTE REQUEST: ${o.id} (${((o.review || {}).kinds || []).join(', ') || why[0] || 'quote'})`;
   const body = [
-    `Order ${o.id} is a pending quote request, not a confirmed job. Nothing has been charged.`,
+    `Order ${o.id} is a quote request, not a confirmed job. Nothing has been charged.`,
+    'Please provide a custom quote to the client.',
+    'The details are on the ABANDONED CARTS (Schedule Format) tab, tagged QUOTE REQUESTED – team to provide custom quote.',
     `Pickup / delivery: ${cities}`,
+    addr(pu) ? `Pickup address: ${addr(pu)}` : '',
+    addr(de) ? `Delivery address: ${addr(de)}` : '',
     (pu.zip || de.zip) ? `ZIPs: ${[pu.zip, de.zip].filter(Boolean).join(' → ')}` : '',
     `Client: ${(o.contact || {}).name || ''} ${(o.contact || {}).phone || ''} ${(o.contact || {}).email || ''}`,
+    `Service: ${o.serviceLabel || o.service || ''}`,
     `Preferred date(s): ${(o.schedule || {}).date || 'none'}${(o.schedule || {}).deliveryDate ? ' / delivery ' + o.schedule.deliveryDate : ''}`,
     `Why it's a quote: ${why.join('; ')}`,
     level2 ? `Install level: ${level2.note}` : '',
+    `Estimate: ${require('./lib/abandoned-sched').estimateText(o)}`,
     'Pieces:',
     ...piecesOf(o).map((it, i) => '  ' + require('./lib/itemtypes').pieceDetail(it, i)),
     o.needsManualReview ? `NEEDS MANUAL REVIEW: ${o.manualReviewReason}` : '',
     o.discountCode ? `Discount code: ${o.discountCode}${(o.quote && o.quote.discount && o.quote.discount.amount) ? ' (−$' + o.quote.discount.amount.toFixed(2) + ' at the regular price)' : ''}` : '',
     o.protectionDeclined ? 'Customer DECLINED declared value protection.' : '',
-    `It will land as a PENDING row on SCHEDULE 2026, tagged ONLINE ORDER ${o.id}.`,
-    `Open the admin page to review the pending row: ${admin}`,
-    'Confirm within 1 business day, then approve it so the client gets the payment link.',
   ].filter((line) => line !== '').join('\n');
   return teamAlert(subject, body, o);
+};
+
+// Quote / pencil-in requests (Chad t2694u): team email + ABANDONED CARTS (Schedule Format) tab. No /admin
+// link and no PENDING row on SCHEDULE 2026 — confirmed/paid orders stay on the SCHEDULE; quotes do not.
+async function acceptQuoteRequest(order, b) {
+  draftSubmitted(order, b);
+  await reviewAlert(order);
+  const tagged = { ...order, captureId: b && typeof b.captureId === 'string' ? b.captureId : (order.captureId || '') };
+  try {
+    const r = await DRAFTS.pushQuoteRequest(tagged, { why: quoteAlertWhy(order) });
+    if (order && order.id) {
+      try { update(order.id, (x) => { x.quoteSheet = { ok: !!(r && r.ok), at: new Date().toISOString(), error: (r && r.error) || '', tab: 'ABANDONED CARTS (Schedule Format)', draftId: (r && r.draftId) || '', rows: (r && r.written) || null }; }); } catch (_) {}
+    }
+    if (!(r && r.ok)) {
+      await teamAlert(
+        `ALERT: quote request ${order.id} is NOT on the ABANDONED CARTS tab yet`,
+        `Order ${order.id} could not be written to the ABANDONED CARTS (Schedule Format) tab.\nLast error: ${(r && r.error) || 'not ok'}\nThe server will keep retrying. If it does not appear, please add it by hand on that tab (not on SCHEDULE 2026 until it is confirmed and paid).\n\nClient: ${(order.contact || {}).name || ''} | ${(order.contact || {}).phone || ''} | ${(order.contact || {}).email || ''}\nWhy it's a quote: ${quoteAlertWhy(order).join('; ')}`,
+        order
+      );
+    }
+    return r;
+  } catch (e) {
+    try { update(order.id, (x) => { x.quoteSheet = { ok: false, at: new Date().toISOString(), error: e.message, tab: 'ABANDONED CARTS (Schedule Format)' }; }); } catch (_) {}
+    await teamAlert(`ALERT: quote request ${order.id} is NOT on the ABANDONED CARTS tab yet`, `Order ${order.id} could not be written to the ABANDONED CARTS (Schedule Format) tab.\nLast error: ${e.message}`, order);
+    return { ok: false, error: e.message };
+  }
 };
 
 // Short "Missing: ..." phrases for an address that fails the shared checks (public/validate.js). The street-required case is
@@ -726,10 +755,9 @@ app.post('/api/orders', async (req, res) => {
   if (order.needsManualReview) teamAlert(`NEEDS MANUAL REVIEW: order ${order.id} was submitted with an old quantity entry`, `Order ${order.id}: ${order.manualReviewReason}\nPieces:\n${piecesOf(order).map((it, i) => '  ' + require('./lib/itemtypes').pieceDetail(it, i)).join('\n')}`);
   // Normal orders hold their date while the client pays. Review orders (pencil-in, helper, Monday OC) hold it while the team decides.
   if (!special || (rv.needed && !order.rush)) { const held = holdSlots(order, special); if (!held.ok) return res.status(409).json({ error: 'That date just filled up. Please pick another date.', full: held.full, timeConflict: true, pickAgain: true }); }
-  const all = load(); all.unshift(order); save(all); draftSubmitted(order, b);
+  const all = load(); all.unshift(order); save(all);
   if (special) {
-    await reviewAlert(order);
-    sheetSync.enqueue(order.id, 'quote_request'); // PENDING rows on SCHEDULE 2026 (PENDINGJOB / Pending Job) until approved and paid
+    await acceptQuoteRequest(order, b);
     const sent = email.send('quote_received', order);
     update(order.id, (x) => x.emails.push(sent));
     const pc = payerCopy(order);
@@ -744,6 +772,8 @@ app.post('/api/orders', async (req, res) => {
     };
     if (/\S+@\S+\.\S+/.test((order.contact && order.contact.email) || '') && !(order.partnerOrder && isPartnerAddress(order.contact.email))) deliverReq(String(order.contact.email).trim(), false).catch(() => {});
     if (pc) deliverReq(pc.to, true).catch(() => {});
+  } else {
+    draftSubmitted(order, b);
   }
   res.json({ id: order.id, quote: order.quote, status: order.status, order: findOrder(order.id) });
 });
@@ -1316,9 +1346,8 @@ app.post('/api/palomas/orders', async (req, res) => {
       schedule: { date: '', region: 'Shipping', deliveryLater: false, deliveryDate: '', timePref: 'none', timeNote: '', deliveryTimePref: 'none', deliveryTimeNote: '' },
     };
     order.quote = quote({ ...order, memberCode: PAL.PARTNER_CODE });
-    const all = load(); all.unshift(order); save(all); draftSubmitted(order, b);
-    sheetSync.enqueue(order.id, 'quote_request');
-    await reviewAlert(order);
+    const all = load(); all.unshift(order); save(all);
+    await acceptQuoteRequest(order, b);
     const sent = email.send('quote_received', order);
     update(order.id, (x) => x.emails.push(sent));
     return res.json({ id: order.id, status: order.status, quote: { special: true }, order: findOrder(order.id) });
@@ -1342,8 +1371,7 @@ app.post('/api/palomas/orders', async (req, res) => {
       reviewOnly: true, quoteNote: 'We’ll schedule it and confirm the date with you before anything is charged.',
     };
     const allC = load(); allC.unshift(order); save(allC);
-    sheetSync.enqueue(order.id, 'quote_request');
-    await reviewAlert(order);
+    await acceptQuoteRequest(order, b);
     const sentC = email.send('quote_received', order);
     update(order.id, (x) => x.emails.push(sentC));
     return res.json({ id: order.id, status: order.status, quote: { total: q.total, dueNow: 0, review: true, customDate: true }, order: findOrder(order.id) });
@@ -1367,8 +1395,7 @@ app.post('/api/palomas/orders', async (req, res) => {
       reviewOnly: true, quoteNote: 'We’ll confirm the address and dates with you. Nothing is charged until approved.',
     };
     const allQ = load(); allQ.unshift(order); save(allQ);
-    sheetSync.enqueue(order.id, 'quote_request');
-    await reviewAlert(order);
+    await acceptQuoteRequest(order, b);
     const sentQ = email.send('quote_received', order);
     update(order.id, (x) => x.emails.push(sentQ));
     return res.json({ id: order.id, status: order.status, quote: { total: q.total, dueNow: 0, review: true, quoteRequest: true }, order: findOrder(order.id) });

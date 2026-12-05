@@ -33,7 +33,8 @@
     "test:paylater": "node scripts/palomas-paylater-test.js",
     "test:paylater-ui": "node scripts/run-with-local-server.js scripts/palomas-paylater-ui.js",
     "test:abandoned": "node scripts/abandoned-cart-test.js",
-    "test:abandoned-ui": "node scripts/run-with-local-server.js scripts/abandoned-cart-ui-test.js"
+    "test:abandoned-ui": "node scripts/run-with-local-server.js scripts/abandoned-cart-ui-test.js",
+    "test:quote-tab": "node scripts/quote-request-tab-test.js"
   },
   "keywords": [],
   "author": "",
