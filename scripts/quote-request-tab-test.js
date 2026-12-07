@@ -134,7 +134,7 @@ function findJob(sf, id) {
 
     console.log('\n[5] Updating a draft already on the tab does not duplicate');
     const DID = 'dQuoteTabDraft1';
-    await post('/api/drafts', { id: DID, flow: 'cad', name: 'Drafty Client', phone: '415-222-0166', email: 'drafty.quote@not-a-test-domain.com', city: 'San Francisco to Truckee', step: 'Review', rank: 800, pieces: '1 piece: Large painting already crated' });
+    await post('/api/drafts', { id: DID, flow: 'cad', name: 'Test Drafty', phone: '415-555-0166', email: 'drafty.quote@not-a-test-domain.com', city: 'San Francisco to Truckee', step: 'Review', rank: 800, pieces: '1 piece: Large painting already crated' });
     // Force it onto the tab as an abandoned draft (status stays open until we submit).
     const djPath = path.join(storage, 'data', 'drafts.json');
     const dj = JSON.parse(fs.readFileSync(djPath, 'utf8'));
@@ -145,7 +145,7 @@ function findJob(sf, id) {
     ok(before.length >= 1, `pre-existing draft is on the tab (${before.length} rows)`);
     const fromDraft = await post('/api/orders', {
       service: 'pickup_delivery', pickup: SF, dropoff: TRUCKEE,
-      contact: { name: 'Drafty Client', email: 'drafty.quote@not-a-test-domain.com', phone: '415-222-0166' },
+      contact: { name: 'Test Drafty', email: 'drafty.quote@not-a-test-domain.com', phone: '415-555-0166' },
       payer: 'me', items: [paint()], quoteOnly: true, captureId: DID,
       schedule: { date: '', deliveryDate: '', timePref: 'none', deliveryTimePref: 'none' },
     });

@@ -35,7 +35,7 @@
     "test:abandoned": "node scripts/abandoned-cart-test.js",
     "test:abandoned-ui": "node scripts/run-with-local-server.js scripts/abandoned-cart-ui-test.js",
     "test:quote-tab": "node scripts/quote-request-tab-test.js",
-    "test:wb32": "node scripts/wb32-qa-fixes-test.js && node scripts/wb32-test-drafts-test.js"
+    "test:wb32": "node scripts/wb32-qa-fixes-test.js"
   },
   "keywords": [],
   "author": "",

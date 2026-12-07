@@ -40,15 +40,15 @@ const TAB = 'ABANDONED CARTS (Schedule Format)';
     console.log('\n[1] Step timeline stored from the pages (CAD and Paloma\'s)');
     const t = Date.now();
     const C1 = 'd' + RUN + 'cadtimeline';
-    let r = await post('/api/drafts', { id: C1, flow: 'cad', name: 'Casey Client', phone: '(415) 222-0142', email: 'casey.' + RUN + '@clientmail.com', city: 'Oakland to San Jose', step: 'Where: pickup address', rank: 102, pieces: '1 piece: Mirror 40×30', src: 'instagram',
+    let r = await post('/api/drafts', { id: C1, flow: 'cad', name: 'Casey TEST ORDER', phone: '(415) 555-0142', email: 'casey.' + RUN + '@example.com', city: 'Oakland to San Jose', step: 'Where: pickup address', rank: 102, pieces: '1 piece: Mirror 40×30', src: 'instagram',
       steps: [{ s: 'Start', t: t - 200000 }, { s: 'What', t: t - 195000 }, { s: 'Where: your details', t: t - 150000 }, { s: 'Where: pickup address', t: t - 90000 }], clientNow: t }, { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' });
     ok(r.status === 200, 'CAD draft with timeline saved');
     const P1 = 'p' + RUN + 'paltimeline';
-    r = await post('/api/drafts', { id: P1, flow: 'palomas', placedBy: 'Arnie', name: 'Paloma Client', phone: '(831) 624-0177', city: 'Carmel-by-the-Sea', step: 'Dates', rank: 500, pieces: '1 × Big Sur Copper Dining Table (54")',
+    r = await post('/api/drafts', { id: P1, flow: 'palomas', placedBy: 'Arnie', name: 'Paloma TEST ORDER', phone: '(831) 555-0177', city: 'Carmel-by-the-Sea', step: 'Dates', rank: 500, pieces: '1 × Big Sur Copper Dining Table (54")',
       steps: [{ s: 'Start', t: t - 400000 }, { s: 'Items', t: t - 380000 }, { s: 'Client details', t: t - 300000 }, { s: 'Dates', t: t - 200000 }], clientNow: t }, { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36' });
     ok(r.status === 200, "Paloma's draft with timeline saved");
     // going back to an earlier screen does not add a duplicate
-    r = await post('/api/drafts', { id: C1, flow: 'cad', name: 'Casey Client', phone: '(415) 222-0142', email: 'casey.' + RUN + '@clientmail.com', city: 'Oakland to San Jose', step: 'When', rank: 200, pieces: '1 piece: Mirror 40×30',
+    r = await post('/api/drafts', { id: C1, flow: 'cad', name: 'Casey TEST ORDER', phone: '(415) 555-0142', email: 'casey.' + RUN + '@example.com', city: 'Oakland to San Jose', step: 'When', rank: 200, pieces: '1 piece: Mirror 40×30',
       steps: [{ s: 'Start', t: t - 200000 }, { s: 'What', t: t - 195000 }, { s: 'Where: your details', t: t - 150000 }, { s: 'Where: pickup address', t: t - 90000 }, { s: 'When', t: t - 20000 }], clientNow: t });
     ok(r.status === 200, 'CAD draft updated at When');
 
@@ -76,18 +76,18 @@ const TAB = 'ABANDONED CARTS (Schedule Format)';
     const jc = c1.length ? String(c1[0].row[36]) : '', jp = p1.length ? String(p1[0].row[36]) : '';
     console.log('   CAD journey:      ' + jc);
     console.log("   Paloma's journey: " + jp);
-    ok(jc.startsWith('Site: CAD') && !jc.startsWith('Site: CAD (TEST)'), 'CAD Checkout Journey starts "Site: CAD" (real client draft)');
-    ok(jp.startsWith("Site: Paloma's") && !jp.startsWith("Site: Paloma's (TEST)"), "Paloma's Checkout Journey starts \"Site: Paloma's\" (real client draft)");
+    ok(jc.startsWith('Site: CAD (TEST)'), 'CAD Checkout Journey starts "Site: CAD (TEST)"');
+    ok(jp.startsWith("Site: Paloma's (TEST)"), "Paloma's Checkout Journey starts \"Site: Paloma's (TEST)\"");
     ok(/Steps: Start 0:00 > What 0:05 > Where: your details 0:50 > Where: pickup address 1:50 > When 3:00/.test(jc), 'CAD per-step elapsed times from the page-open "Start"');
     ok(/Steps: Start 0:00 > Items 0:20 > Client details 1:40 > Dates 3:20/.test(jp), "Paloma's per-step elapsed times");
     ok(/Device: Mobile, iOS Safari/.test(jc) && /Device: Desktop, Windows Chrome/.test(jp), 'coarse device recorded from the browser');
-    ok(c1.length && /Site: CAD\b/.test(String(c1[1].row[9])) && !/Site: CAD \(TEST\)/.test(String(c1[1].row[9])) && p1.length && /Site: Paloma's\b/.test(String(p1[0].row[9])) && !/Site: Paloma's \(TEST\)/.test(String(p1[0].row[9])), 'Update Notes (J) also says which site (real client drafts, no TEST tag)');
+    ok(c1.length && /Site: CAD \(TEST\)/.test(String(c1[1].row[9])) && p1.length && /Site: Paloma's \(TEST\)/.test(String(p1[0].row[9])), 'Update Notes (J) also says which site');
     ok(c1.length === 2 && c1[0].row[0] === false && c1[1].row[0] === false, 'Job Completion checkbox unticked on new rows');
     ok(c1.length === 2 && !c1[1].row[36] && !p1[1].row[36], 'Checkout Journey only on the first row of each job');
 
     console.log('\n[3] Install-only request = one INST ONLY row');
     const I1 = 'd' + RUN + 'installonly';
-    await post('/api/drafts', { id: I1, flow: 'cad', name: 'Ira Client', phone: '(415) 222-0166', city: 'Berkeley', step: 'When', rank: 200, pieces: '1 piece: Painting 24×36',
+    await post('/api/drafts', { id: I1, flow: 'cad', name: 'Ira TEST ORDER', phone: '(415) 555-0166', city: 'Berkeley', step: 'When', rank: 200, pieces: '1 piece: Painting 24×36',
       steps: [{ s: 'Start', t: t - 60000 }, { s: 'What', t: t - 55000 }, { s: 'When', t: t - 10000 }], clientNow: t });
     // quote snapshot with Service: Install only
     const dj = JSON.parse(fs.readFileSync(path.join(storage, 'data', 'drafts.json'), 'utf8'));
