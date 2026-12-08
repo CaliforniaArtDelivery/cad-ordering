@@ -264,7 +264,7 @@ app.post('/api/availability', async (req, res) => {
   // leg=dropoff: delivery dates for the delivery address, on or after the pickup date (same-day only when both zones are served that day).
   if (o.leg === 'dropoff' && o.dropoff && o.schedule && o.schedule.date) {
     const pu = o.pickup || {};
-    const days = sched.availableDeliveryDays(o.dropoff, pu, o.schedule.date, o, config.scheduling.showDays);
+    const days = sched.availableDeliveryDays(o.dropoff, pu, o.schedule.date, o, config.scheduling.browseCount);
     return res.json(verifyMeta({ region: sched.regionFor(o.dropoff), zone: sched.zoneFor(o.dropoff), area: sched.customerAreaName(sched.zoneFor(o.dropoff), sched.regionFor(o.dropoff)), days, rush: [] }));
   }
   const first = svc.needsPickup ? o.pickup : o.dropoff;
@@ -275,24 +275,23 @@ app.post('/api/availability', async (req, res) => {
   // list above, and the delivery days valid for a pickup P are exactly what leg=dropoff returns for P (and what scheduleErrors
   // accepts): route days for the delivery address on or after P. `pairs` lists them per pickup, so either date can be picked first.
   if (o.leg === 'pairs' && svc.needsPickup && svc.needsDropoff && o.dropoff) {
-    const puDays = sched.availablePickupDays(addr, o.dropoff, { order: o });
+    const puDays = sched.availablePickupDays(addr, o.dropoff, { order: o, count: config.scheduling.browseCount });
     const rush = (config.scheduling.rushEnabled ? sched.rushDays(addr, new Date(), 7, o) : []).filter((d) => sched.canPairPickupDelivery(d.date, addr, o.dropoff, o));
     const all = [...puDays, ...rush].map((d) => d.date).sort();
     const dRegion = sched.regionFor(o.dropoff), dZone = sched.zoneFor(o.dropoff);
     const out = { region, zone, area: sched.customerAreaName(zone, region), days: puDays, rush, delivery: { region: dRegion, zone: dZone, area: sched.customerAreaName(dZone, dRegion), days: [] }, pairs: {} };
     // Dedicated on one side (Chad, Nov 25 2026): the other side picks from its plain route days (scheduleErrors checks the same lists).
-    out.pickupAny = sched.availableDays(addr, { order: o, count: 40 });
-    out.deliveryAny = sched.availableDays(o.dropoff, { order: o, count: 40 });
+    out.pickupAny = sched.availableDays(addr, { order: o, count: config.scheduling.browseCount });
+    out.deliveryAny = sched.availableDays(o.dropoff, { order: o, count: config.scheduling.browseCount });
     Object.assign(out, dedicatedView(addr, o.dropoff));
-    if (!all.length) { out.delivery.days = out.deliveryAny.slice(0, config.scheduling.showDays); return res.json(verifyMeta(out)); }
-    const delFrom = (iso) => sched.availableDeliveryDays(o.dropoff, addr, iso, o, 400);
+    if (!all.length) { out.delivery.days = out.deliveryAny; return res.json(verifyMeta(out)); }
+    // One scan of the delivery address's route days from the first pickup; each later pickup starts further down the same list.
+    const baseDel = sched.availableDays(o.dropoff, { from: new Date(all[0] + 'T12:00:00Z'), leadTime: 0, count: config.scheduling.browseCount, order: o });
+    const delFrom = (iso) => sched.availableDeliveryDays(o.dropoff, addr, iso, o, config.scheduling.browseCount, { base: baseDel });
     const fromFirst = delFrom(all[0]);
-    // The column runs from the first pickup to showDays delivery days after the last pickup (each pickup keeps the same
+    // The column runs from the first pickup through every delivery day in the browse range (each pickup keeps the same
     // choices leg=dropoff would show it).
-    const last = all[all.length - 1];
-    const startLast = fromFirst.findIndex((d) => d.date >= last);
-    const end = startLast < 0 ? fromFirst.length : Math.min(fromFirst.length, startLast + config.scheduling.showDays);
-    out.delivery.days = fromFirst.slice(0, end);
+    out.delivery.days = fromFirst;
     const col = new Set(out.delivery.days.map((d) => d.date));
     all.forEach((p) => { out.pairs[p] = delFrom(p).map((d) => d.date).filter((d) => col.has(d)); });
     return res.json(verifyMeta(out));
@@ -300,7 +299,7 @@ app.post('/api/availability', async (req, res) => {
   const pairWith = svc.needsPickup && svc.needsDropoff ? o.dropoff : null;
   res.json(verifyMeta({
     region, zone, area: sched.customerAreaName(zone, region),
-    days: pairWith ? sched.availablePickupDays(addr, pairWith, { order: o }) : sched.availableDays(addr, { order: o }),
+    days: pairWith ? sched.availablePickupDays(addr, pairWith, { order: o, count: config.scheduling.browseCount }) : sched.availableDays(addr, { order: o, count: config.scheduling.browseCount }),
     rush: (config.scheduling.rushEnabled ? sched.rushDays(addr, new Date(), 7, o) : []).filter((d) => !pairWith || sched.canPairPickupDelivery(d.date, addr, pairWith, o)),
     ...(svc.needsPickup ? dedicatedView(addr, o.dropoff) : dedicatedView(null, addr)),
   }));

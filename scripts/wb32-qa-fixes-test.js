@@ -47,6 +47,21 @@ const fails = []; const ok = (c, m, extra) => { if (!c) fails.push(m); console.l
   ok(V.dimState({ type: 'painting', w: '-5' }, 'w') === 'invalid', '-5 is invalid');
   ok(/over 1000/.test(V.dimMessage({ type: 'painting', d: '99999' }, 'd') || ''), '99999 has its own message');
   ok(V.dimMessage({ type: 'painting', w: '24' }, 'w') === null, 'a good side has no message');
+  console.log('\n[D] browse range: every pair reaches 6+ months (Chad, Dec 7 2026)');
+  const cfg = require('../config').scheduling; const SAC = A('1315 10th St', 'Sacramento', '95814');
+  const REG = { SD: SDg, OC, LA, Carmel: carmel, SF, Sac: SAC };
+  const SIX = '2027-06-07';
+  const gapDays = (l0) => gapOf(l0.filter((x) => x <= '2027-07-07')); // first 6-7 months: no skipped month (Nov 2027 holidays leave a longer gap later)
+  const gapOf = (l) => l.slice(1).reduce((m, d, i) => Math.max(m, (Date.parse(d) - Date.parse(l[i])) / 864e5), 0);
+  for (const [pn, p] of Object.entries(REG)) for (const [dn, d] of Object.entries(REG)) {
+    const o = { service: 'pickup_delivery', pickup: p, dropoff: d, items };
+    const puL = S.availablePickupDays(p, d, { from, order: o, count: cfg.browseCount }).map((x) => x.date);
+    const delL = S.availableDeliveryDays(d, p, puL[0], o, cfg.browseCount).map((x) => x.date);
+    const lastPair = S.availableDeliveryDays(d, p, puL[puL.length - 1], o, cfg.browseCount).length;
+    const sorted = (l) => l.every((x, i) => !i || l[i - 1] < x);
+    ok(puL.length > cfg.showDays && puL[puL.length - 1] >= SIX && sorted(puL) && gapDays(puL) <= 35, `${pn} -> ${dn} pickups: ${puL.length} dates, nearest ${puL[0]}, last ${puL[puL.length - 1]}, longest gap ${gapDays(puL)} d`, puL);
+    ok(delL.length > cfg.showDays && delL[delL.length - 1] >= SIX && sorted(delL) && gapDays(delL) <= 35 && lastPair >= 1, `${pn} -> ${dn} deliveries (after first pickup): ${delL.length} dates, last ${delL[delL.length - 1]}; last pickup still pairs`, delL);
+  }
   console.log(fails.length ? `\n${fails.length} FAILED` : '\nall WB-32 checks passed');
   process.exit(fails.length ? 1 : 0);
 })();

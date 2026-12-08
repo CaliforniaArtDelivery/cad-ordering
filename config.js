@@ -396,6 +396,10 @@ module.exports = {
       installProxy: { hangWhere: ['high', 'stairwell', 'other'], quoteHangKinds: ['Chandelier', 'Sconces'] },
     },
     showDays: 12,
+    // Date picker browse range (Chad, Dec 7 2026): nearest dates first, then browse as far out as the schedule goes. No small cap:
+    // every route day inside horizonDays (the CAD SCHEDULE tabs run through Dec 2027) is offered, up to browseCount dates.
+    horizonDays: 365,
+    browseCount: 400,
     // En-route stops: places the van passes on a route day, bookable only in set windows and capped per date. They never replace a
     // regular route day, and they need the live sheet to have that route on that date.
     //  thu-eastbay (Chad t2096u): the Sacramento run leaves the East San Jose (Evergreen) hub and drives up through the East Bay
