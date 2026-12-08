@@ -315,6 +315,25 @@ function applyCustomQuoteFlag_(sh, rows, start, n) {
   }
 }
 
+// WB-43 (Dec 7 2026): where a NEW job (1 row, or a PU/DEL pair) goes on "ABANDONED CARTS (Schedule Format)": the first run of
+// `need` consecutive rows from row 3 down in which every row is truly empty. A row is empty when every column except the
+// Job Completion checkbox (A) is blank, so a checkbox, formatting or data validation never makes a row occupied, and a row the
+// team filled in (even without a Draft ID) is never overwritten. Gaps between jobs are filled before going further down, and a
+// stray job far down the tab no longer pushes new jobs below it.
+function firstEmptyRunSched_(vals, maxR, need) {
+  var run = 0;
+  for (var r = SCHED_FIRST_ROW; r <= maxR; r++) {
+    if (schedRowEmpty_(vals[r - 1]) && !schedOccupied_[r]) run++; else run = 0;
+    if (run >= need) return r - need + 1;
+  }
+  return maxR + 1 - run; // append past the grid (the caller inserts rows), reusing empty tail rows
+}
+var schedOccupied_ = {};
+function schedRowEmpty_(v) {
+  if (!v) return true;
+  for (var c = 1; c < SCHED_JOURNEY_COL; c++) { var x = v[c]; if (x !== '' && x != null && !(typeof x === 'boolean') && String(x).trim() !== '') return false; }
+  return true;
+}
 function handleAbandonedSchedule_(b) {
   var p = props_();
   var id = String(p.getProperty('ABANDONED_SPREADSHEET_ID') || LIVE_SCHEDULE_ID).trim() || LIVE_SCHEDULE_ID;
@@ -331,11 +350,10 @@ function handleAbandonedSchedule_(b) {
     var vals = sh.getRange(1, 1, maxR, SCHED_JOURNEY_COL).getValues();
     // Jobs on the tab, in order: a job starts on a row whose Update Notes (J) has a Draft ID; the next row belongs to it when it
     // repeats the same Draft ID and has no journey of its own.
-    var blocks = [], lastContent = SCHED_FIRST_ROW - 1;
+    var blocks = []; schedOccupied_ = {};
     for (var r = SCHED_FIRST_ROW; r <= maxR; r++) {
       var did = draftIdIn_(vals[r - 1][9]);
       if (!did) continue;
-      lastContent = r;
       var prev = blocks[blocks.length - 1];
       if (prev && prev.id === did && prev.end === r - 1 && blank_(vals[r - 1][SCHED_JOURNEY_COL - 1]) && prev.rows < 2) { prev.end = r; prev.rows++; continue; }
       blocks.push({ id: did, start: r, end: r, rows: 1 });
@@ -364,7 +382,8 @@ function handleAbandonedSchedule_(b) {
         written.push({ id: jid, rows: [blk.start, blk.start + blk.rows - 1], isNew: false, rowCountMismatch: blk.rows !== rows.length });
         return;
       }
-      var start = lastContent + 1, need = rows.length;
+      var need = rows.length;
+      var start = firstEmptyRunSched_(vals, maxR, need);
       if (start + need - 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), start + need - 1 - sh.getMaxRows());
       for (var q = 0; q < need; q++) {
         var rr = start + q;
@@ -379,7 +398,7 @@ function handleAbandonedSchedule_(b) {
       }
       applyCustomQuoteFlag_(sh, rows, start, need);
       blocks.push({ id: jid, start: start, end: start + need - 1, rows: need });
-      lastContent = start + need - 1;
+      for (var mk = 0; mk < need; mk++) schedOccupied_[start + mk] = true;
       written.push({ id: jid, rows: [start, start + need - 1], isNew: true });
     });
     return { ok: true, tab: TAB_ABANDONED_SCHED, written: written };
