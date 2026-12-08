@@ -227,8 +227,36 @@ function handleAbandoned_(b) {
   if (idCol < 0 || !cols.length) return { ok: false, error: 'columns must include Draft ID' };
   var lock = LockService.getScriptLock(); lock.waitLock(30000);
   try {
+    // Test rows (test name / email / phone, "(TEST)" flow) go to the same tab in the TEST copy, never to the live file.
+    var oldTest = function (row) {
+      var c = function (n) { var i = cols.indexOf(n); return i < 0 ? '' : (row || [])[i]; };
+      if (testName_(c('Name')) || testEmail_(c('Email')) || testPhone_(c('Phone'))) return true;
+      return /\(TEST\)/.test(String(c('Flow') || ''));
+    };
+    var tRows = rows.filter(oldTest), lRows = rows.filter(function (r) { return !oldTest(r); });
+    var written = [], problems = [], testCopy = null;
+    if (lRows.length || !tRows.length) {
+      var rl = abandonedOldInto_(id, cols, lRows, idCol, teamCol, false);
+      if (!rl.ok) return rl;
+      written = written.concat(rl.written);
+    }
+    if (tRows.length) {
+      var tid = testCopyForAbandoned_(id);
+      if (!tid) problems.push(abandonedTestTabError_(TAB_ABANDONED));
+      else {
+        var rt = abandonedOldInto_(tid, cols, tRows, idCol, teamCol, true, id);
+        if (!rt.ok) problems.push(rt.error); else { written = written.concat(rt.written); testCopy = tid; }
+      }
+    }
+    if (problems.length) return { ok: false, error: problems.join('; '), written: written };
+    return { ok: true, tab: TAB_ABANDONED, written: written, testCopy: testCopy || undefined };
+  } finally { lock.releaseLock(); }
+}
+function abandonedOldInto_(id, cols, rows, idCol, teamCol, isTestCopy, liveId) {
+  try {
     var ss = SpreadsheetApp.openById(id);
-    var sh = ss.getSheetByName(TAB_ABANDONED);
+    var sh = isTestCopy ? abandonedTestSheet_(id, liveId, TAB_ABANDONED, 1) : ss.getSheetByName(TAB_ABANDONED);
+    if (!sh && isTestCopy) return { ok: false, error: 'no "' + TAB_ABANDONED + '" tab in the TEST copy' };
     if (!sh) {
       var after = ss.getSheetByName(TAB_ABANDONED_AFTER);
       if (!after) return { ok: false, error: 'no "' + TAB_ABANDONED_AFTER + '" tab in this file, so ABANDONED CART was not created' };
@@ -299,8 +327,56 @@ function handleAbandoned_(b) {
       written.push({ id: did, row: r, isNew: isNew });
     });
     return { ok: true, tab: TAB_ABANDONED, written: written };
-  } finally { lock.releaseLock(); }
+  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }
+
+// ---------- QA / test drafts go to the TEST copy (Dec 7 2026) ----------
+// Orders (WB-44) already go to the TEST copy when they carry a test marker. Abandoned-cart and quote-request captures did not: the
+// handlers below always opened the live SCHEDULE file, so QA drafts (QA TEST / example.com / 555 phones) landed on the live
+// "ABANDONED CARTS (Schedule Format)" tab. Now a job that carries a test marker (job.test, the "(TEST)" tag the site writes into its
+// notes / journey, a test email, a 555 / repeated-digit phone, or the word "test" in a contact name) is written to the SAME tab in the
+// TEST copy (TARGET_SPREADSHEET_ID). If that tab does not exist there yet it is created as a copy of the live tab (formatting,
+// checkboxes, dropdowns) with only the two header rows kept. A test job is NEVER written to the live file: when the TEST copy is not
+// configured or is the live file itself, the job is refused (ok:false) and the site keeps it queued for a retry.
+function abandonedJobTest_(job) {
+  if (!job) return false;
+  if (job.test === true) return true;
+  var rows = Array.isArray(job.rows) ? job.rows : (Array.isArray(job) ? [job] : []);
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || [];
+    if (/\(TEST\)/.test(String(r[9] == null ? '' : r[9])) || /\(TEST\)/.test(String(r[36] == null ? '' : r[36]))) return true;
+    if (testName_(r[15]) || testName_(r[22])) return true;             // PU / DE contact name
+    if (testPhone_(r[16]) || testPhone_(r[23])) return true;           // PU / DE contact phone
+  }
+  var m = String(job.email || '').trim();
+  if (m && testEmail_(m)) return true;
+  var blob = rows.map(function (r) { return (r || []).map(function (x) { return x == null ? '' : String(x); }).join(' '); }).join(' ');
+  var em = blob.match(/[\w.+-]+@[\w-]+\.[\w.-]+/g) || [];
+  for (var k = 0; k < em.length; k++) if (testEmail_(em[k])) return true;
+  return false;
+}
+// The TEST copy spreadsheet for abandoned carts, or null when it is not usable (unset, or the same file as the live one).
+function testCopyForAbandoned_(liveId) {
+  var t = String(props_().getProperty('TARGET_SPREADSHEET_ID') || '').trim();
+  if (!t || t === String(liveId)) return null;
+  return t;
+}
+// The abandoned tab in the TEST copy; created (empty, with the live tab's two header rows) when missing.
+function abandonedTestSheet_(testId, liveId, tabName, headerRows) {
+  var tss = SpreadsheetApp.openById(testId);
+  var sh = tss.getSheetByName(tabName);
+  if (sh) return sh;
+  sh = tss.insertSheet(tabName);
+  var src = SpreadsheetApp.openById(liveId).getSheetByName(tabName);
+  if (src) {
+    var w = Math.max(src.getMaxColumns(), 1);
+    if (sh.getMaxColumns() < w) sh.insertColumnsAfter(sh.getMaxColumns(), w - sh.getMaxColumns());
+    sh.getRange(1, 1, headerRows, w).setValues(src.getRange(1, 1, headerRows, w).getValues());
+    sh.setFrozenRows(headerRows);
+  }
+  return sh;
+}
+function abandonedTestTabError_(tabName) { return 'TEST copy not configured (TARGET_SPREADSHEET_ID missing or equal to the live file): test abandoned cart not written to "' + tabName + '"'; }
 
 // ---------- ABANDONED CARTS (Schedule Format) (Chad t2601u / t2603u / t2605u, Dec 4 2026) ----------
 // New abandoned carts from BOTH ordering sites (CAD and Paloma's) in the same layout as SCHEDULE 2026, on the NEW tab
@@ -380,8 +456,32 @@ function handleAbandonedSchedule_(b) {
   var jobs = Array.isArray(b.jobs) ? b.jobs : [];
   var lock = LockService.getScriptLock(); lock.waitLock(30000);
   try {
+    // Test jobs go to the same tab in the TEST copy; never to the live file.
+    var testJobs = [], liveJobs = [];
+    jobs.forEach(function (j) { (abandonedJobTest_(j) ? testJobs : liveJobs).push(j); });
+    var written = [], routed = {}, problems = [];
+    if (liveJobs.length || !testJobs.length) {
+      var rl = abandonedScheduleInto_(id, liveJobs, false);
+      if (!rl.ok) return rl;
+      written = written.concat(rl.written);
+    }
+    if (testJobs.length) {
+      var tid = testCopyForAbandoned_(id);
+      if (!tid) problems.push(abandonedTestTabError_(TAB_ABANDONED_SCHED));
+      else {
+        var rt = abandonedScheduleInto_(tid, testJobs, true, id);
+        if (!rt.ok) problems.push(rt.error); else { written = written.concat(rt.written); routed.testCopy = tid; }
+      }
+    }
+    if (problems.length) return { ok: false, error: problems.join('; '), written: written };
+    return { ok: true, tab: TAB_ABANDONED_SCHED, written: written, testCopy: routed.testCopy || undefined };
+  } finally { lock.releaseLock(); }
+}
+// Writes `jobs` into TAB_ABANDONED_SCHED of spreadsheet `id`. isTestCopy: the tab may be created there (from the live tab's headers).
+function abandonedScheduleInto_(id, jobs, isTestCopy, liveId) {
+  try {
     var ss = SpreadsheetApp.openById(id);
-    var sh = ss.getSheetByName(TAB_ABANDONED_SCHED);
+    var sh = isTestCopy ? abandonedTestSheet_(id, liveId, TAB_ABANDONED_SCHED, 2) : ss.getSheetByName(TAB_ABANDONED_SCHED);
     if (!sh) return { ok: false, error: 'no "' + TAB_ABANDONED_SCHED + '" tab in this file (it is never created here)' };
     if (sh.getMaxColumns() < SCHED_JOURNEY_COL) return { ok: false, error: 'the schedule-format tab has no Checkout Journey column AK' };
     var h2 = sh.getRange(2, SCHED_JOURNEY_COL).getValues()[0][0];
@@ -442,7 +542,7 @@ function handleAbandonedSchedule_(b) {
       written.push({ id: jid, rows: [start, start + need - 1], isNew: true });
     });
     return { ok: true, tab: TAB_ABANDONED_SCHED, written: written };
-  } finally { lock.releaseLock(); }
+  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }
 
 // ---------- helpers ----------
