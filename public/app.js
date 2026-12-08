@@ -138,8 +138,10 @@ let orderId = null, orderSig = null;   // order created at the moment of payment
 let existing = null;                    // an order opened from a payment link (?order=…)
 let payCanceled = false;                // back from Stripe without paying (?canceled=1)
 // First dates shown, then a Show more dates button (Dot, Nov 18).
-const FIRST_DAYS = 3; const moreDays = { pu: false, del: false };
-const dayWindow = (days, sel, key) => { const hide = !moreDays[key] && days.length > FIRST_DAYS && !days.slice(FIRST_DAYS).some((d) => d.date === sel); return { list: hide ? days.slice(0, FIRST_DAYS) : days, btn: hide ? `<button type="button" class="linkbtn show-more-dates" data-moredays="${key}">Show more dates (${days.length - FIRST_DAYS} more)</button>` : '' }; };
+const moreDays = { pu: 0, del: 0 }; // extra months revealed by "See more dates" (1 month shows first, up to ~6 months out)
+const ptTodayISO = () => { try { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); } catch (_) { return new Date().toISOString().slice(0, 10); } };
+const seeMoreBtn = (key) => `<button type="button" class="linkbtn show-more-dates" data-moredays="${key}">See more dates</button>`;
+const dayWindow = (days, sel, key) => { const w = V.monthWindow(days, { today: ptTodayISO(), extraMonths: moreDays[key], stateOf: (d) => (d.date === sel ? 'on' : '') }); return { list: w.list, btn: w.more ? seeMoreBtn(key) : '' }; };
 let quoteData = null, avail = null, confirmed = null, delAvail = null;
 let payMethod = 'card';
 let payPicked = false; // the customer tapped a payment method (otherwise larger orders start on Pay by bank)
@@ -1290,19 +1292,10 @@ const delState = (d) => {
   if (!pu && !dedOn('pickup') && pairs && !Object.values(pairs).some((l) => l.includes(d.date))) return 'off';
   return sel ? 'dim' : '';
 };
-// Each column shows its first few days, always including the chosen one and at least three that can still be picked.
-const PAIR_FIRST = 6;
+// Each column shows the next month of days (nearest first), always including the chosen one and at least one that can still be picked; "See more dates" adds a month, up to ~6 months.
 const pairWindow = (days, stateOf, key) => {
-  if (moreDays[key] || days.length <= PAIR_FIRST) return { list: days, btn: '' };
-  const usable = days.filter((d) => stateOf(d) !== 'off').length;
-  let shown = 0, open = 0; const list = [];
-  for (const d of days) {
-    const st = stateOf(d);
-    if (shown >= PAIR_FIRST && open >= Math.min(3, usable) && !days.slice(list.length).some((x) => stateOf(x) === 'on')) break;
-    list.push(d); shown++; if (st !== 'off') open++;
-  }
-  const rest = days.length - list.length;
-  return { list, btn: rest > 0 ? `<button type="button" class="linkbtn show-more-dates" data-moredays="${key}">More dates (${rest})</button>` : '' };
+  const w = V.monthWindow(days, { today: ptTodayISO(), extraMonths: moreDays[key], stateOf });
+  return { list: w.list, btn: w.more ? seeMoreBtn(key) : '' };
 };
 const offWhy = (kind, d) => {
   if (kind === 'pu') {
@@ -3033,7 +3026,7 @@ app.addEventListener('click', async (e) => {
     set(chips.dataset.chips, on.length ? CADAccess.TIME_PREFS.map(([k]) => k).filter((k) => on.includes(k)).join(',') : 'none'); render(); return;
   }
   if (chips) { set(chips.dataset.chips, t.dataset.v); render(); return; }
-  if (t.dataset.moredays) { moreDays[t.dataset.moredays] = true; render(); return; }
+  if (t.dataset.moredays) { moreDays[t.dataset.moredays] = Math.min(V.MONTHS_MAX - V.MONTHS_FIRST, (moreDays[t.dataset.moredays] || 0) + 1); render(); return; }
   if (t.dataset.clear) {
     if (t.dataset.clear === 'pu') { S.schedule.date = ''; S.rush = false; S.schedule.timePref = 'none'; S.schedule.timeNote = ''; }
     else { S.schedule.deliveryDate = ''; S.schedule.deliveryTimePref = 'none'; S.schedule.deliveryTimeNote = ''; }

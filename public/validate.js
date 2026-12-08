@@ -248,5 +248,28 @@
     return 'large';
   }
 
-  return { MIN_DIM, TYPE_MIN, FURNITURE_MIN, minDimsFor, REVIEW_DIM, MAX_DIM, num, parseDim, dimState, dimMessage, dimProblem, optionalDimProblem, belowMinWarning, hasSizeClassOnly, dimFilledCount, largestSide, isOversized, sizeClassFromDims, zipOk, cityOk, streetHasNumber, noStreetNumberOk, needsAddressReview, isUS, addressProblems, addressOk, emailProblem, typoEmail, EMAIL_RX };
+  // Date picker window (Chad, Dec 7 2026): show the next month of dates, nearest first; each "See more dates" tap adds one more month, up
+  // to MONTHS_MAX (about 6 months out), then the button goes away. The chosen date stays visible, and at least one pickable date is
+  // shown even when the next ones are further out. stateOf(day) returns 'off' for a day that can't be picked with the other side.
+  const MONTHS_FIRST = 1, MONTHS_MAX = 6;
+  function addMonthsISO(iso, n) {
+    const [y, m, d] = String(iso).split('-').map(Number);
+    const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
+  }
+  function monthWindow(days, opts) {
+    const o = opts || {}, today = o.today, extra = Math.max(0, Math.min(MONTHS_MAX - MONTHS_FIRST, o.extraMonths || 0));
+    const stateOf = o.stateOf || (() => '');
+    const cap = addMonthsISO(today, MONTHS_MAX), cut = addMonthsISO(today, MONTHS_FIRST + extra);
+    const inRange = (days || []).filter((d) => d.date <= cap);
+    const usable = inRange.filter((d) => stateOf(d) !== 'off').length, need = Math.min(1, usable);
+    let open = 0, end = -1;
+    inRange.forEach((d, i) => { if (d.date <= cut || stateOf(d) === 'on') { end = i; } });
+    for (let i = 0; i <= end; i++) if (stateOf(inRange[i]) !== 'off') open++;
+    while (open < need && end + 1 < inRange.length) { end++; if (stateOf(inRange[end]) !== 'off') open++; }
+    const list = inRange.slice(0, end + 1);
+    return { list, more: list.length < inRange.length && extra < MONTHS_MAX - MONTHS_FIRST, hidden: inRange.length - list.length, cap, cut };
+  }
+
+  return { MONTHS_FIRST, MONTHS_MAX, addMonthsISO, monthWindow, MIN_DIM, TYPE_MIN, FURNITURE_MIN, minDimsFor, REVIEW_DIM, MAX_DIM, num, parseDim, dimState, dimMessage, dimProblem, optionalDimProblem, belowMinWarning, hasSizeClassOnly, dimFilledCount, largestSide, isOversized, sizeClassFromDims, zipOk, cityOk, streetHasNumber, noStreetNumberOk, needsAddressReview, isUS, addressProblems, addressOk, emailProblem, typoEmail, EMAIL_RX };
 });

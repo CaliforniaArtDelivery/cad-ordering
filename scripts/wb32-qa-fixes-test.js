@@ -62,6 +62,22 @@ const fails = []; const ok = (c, m, extra) => { if (!c) fails.push(m); console.l
     ok(puL.length > cfg.showDays && puL[puL.length - 1] >= SIX && sorted(puL) && gapDays(puL) <= 35, `${pn} -> ${dn} pickups: ${puL.length} dates, nearest ${puL[0]}, last ${puL[puL.length - 1]}, longest gap ${gapDays(puL)} d`, puL);
     ok(delL.length > cfg.showDays && delL[delL.length - 1] >= SIX && sorted(delL) && gapDays(delL) <= 35 && lastPair >= 1, `${pn} -> ${dn} deliveries (after first pickup): ${delL.length} dates, last ${delL[delL.length - 1]}; last pickup still pairs`, delL);
   }
+  console.log('\n[E] date picker window: 1 month by default, +1 month per "See more dates", stops at ~6 months (Chad, Dec 7 2026 6:53 PM PT)');
+  const VW = require('../public/validate');
+  ok(VW.addMonthsISO('2026-12-07', 1) === '2027-01-07' && VW.addMonthsISO('2026-12-07', 6) === '2027-06-07' && VW.addMonthsISO('2026-08-31', 6) === '2027-02-28', 'addMonthsISO (incl. month-end clamp)');
+  for (const [pn, p] of Object.entries(REG)) for (const [dn, d] of Object.entries(REG)) {
+    const o = { service: 'pickup_delivery', pickup: p, dropoff: d, items };
+    const puL = S.availablePickupDays(p, d, { from, order: o, count: cfg.browseCount });
+    const delL = S.availableDeliveryDays(d, p, puL[0].date, o, cfg.browseCount);
+    for (const [col, list] of [['pickup', puL], ['delivery', delL]]) {
+      const steps = [0, 1, 2, 3, 4, 5].map((x) => VW.monthWindow(list, { today: '2026-12-07', extraMonths: x }));
+      const first = steps[0].list.map((x) => x.date), lastSix = steps[5].list.map((x) => x.date);
+      const nearestFirst = first.every((x, i) => !i || first[i - 1] < x) && first[0] === list[0].date;
+      const within = first.filter((x) => x > '2027-01-07').length; // only the "at least 3 pickable" fill may pass the month
+      const grows = steps.every((w, i) => !i || w.list.length >= steps[i - 1].list.length) && steps.slice(1).some((w, i) => w.list.length > steps[i].list.length);
+      ok(nearestFirst && first.length >= 1 && (within === 0 || first.filter((x) => x <= '2027-01-07').length < 1) && lastSix[lastSix.length - 1] <= '2027-06-07' && lastSix[lastSix.length - 1] >= '2027-05-07' && !steps[5].more && steps[0].more && grows, `${pn} -> ${dn} ${col}: ${first.length} dates by default (to ${first[first.length - 1]}), ${lastSix.length} at the cap (to ${lastSix[lastSix.length - 1]}), button gone at the cap`, { first, lastSix: lastSix.slice(-3) });
+    }
+  }
   console.log(fails.length ? `\n${fails.length} FAILED` : '\nall WB-32 checks passed');
   process.exit(fails.length ? 1 : 0);
 })();
