@@ -46,8 +46,8 @@ const A = (street, city, zip, x = {}) => ({ street, city, zip, state: 'CA', cont
   const call = async (b) => (await fetch(bridge.url, { method: 'POST', body: JSON.stringify({ secret: bridge.secret, ...b }) })).json();
   const rowsOf = (book, tab, id) => { const sh = book.getSheetByName(tab); return sh ? sh.cells.map((r, i) => ({ r, n: i + 1 })).filter(({ r }) => String(r[9] || '').includes(`ONLINE ORDER ${id} `)) : []; };
   const SS = require('../lib/sheets-sync'), SCH = require('../lib/schedule');
-  const order = (id, date) => ({ id, createdAt: '2026-11-29T20:00:00Z', service: 'pickup_delivery', contact: { name: 'Pat Sample', email: 'pat@example.com', phone: '(916) 555 0100', clientType: 'Collector' },
-    pickup: A('1 Capitol Mall', 'Sacramento', '95814', { sameAsMe: true, contactName: 'Pat Sample', contactPhone: '9165550100' }), dropoff: A('500 J St', 'Sacramento', '95814', { contactName: 'Ray Recipient', contactPhone: '9165550101' }),
+  const order = (id, date) => ({ id, createdAt: '2026-11-29T20:00:00Z', service: 'pickup_delivery', contact: { name: 'Pat Sample', email: 'pat.sample@gmail.com', phone: '(916) 441 0100', clientType: 'Collector' },
+    pickup: A('1 Capitol Mall', 'Sacramento', '95814', { sameAsMe: true, contactName: 'Pat Sample', contactPhone: '9164410100' }), dropoff: A('500 J St', 'Sacramento', '95814', { contactName: 'Ray Recipient', contactPhone: '9164410101' }),
     items: [{ type: 'painting', w: 30, h: 40, d: 2, value: 2000, weight: 20 }], schedule: { date, deliveryDate: date, timePref: 'late_morning' },
     payer: 'me', quote: { total: 300, dueNow: 300, paymentPlan: 'full' }, payment: { status: 'paid', amount: 300, method: 'stripe_card' }, emails: [] });
   let j = await call({ ...SS.payloadFor(order('CAD-Y27', '2027-01-07'), 'confirmed'), test: false, live: true });

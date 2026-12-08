@@ -146,12 +146,52 @@ function doGet(e) {
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
 
+// WB-44 (Dec 7 2026, CAD-CHXS4Y): defense in depth. The site decides test/real, and this file re-checks the order itself: a
+// payload that looks like a test (flagged test, qa flag, example.com / QA / staff-typo emails, 555 or repeated-digit phones,
+// a name with the word "test", "TEST ORDER" / "not a real job" notes) is written to the TEST copy, never the live SCHEDULE,
+// even if the server said live:true. Optional script property LIVE_ALLOWED_ORIGIN: when set, live writes also need the same
+// origin from the site (b.origin); a script posting from anywhere else with the shared secret only reaches the TEST copy.
+function testEmail_(e) {
+  var s = String(e == null ? '' : e).trim().toLowerCase(); if (!s) return false;
+  return /@example\.(com|org|net)$/.test(s) || /@(californiaartdelivery|calforniaartdelivery)\.co$/.test(s) || s === 'chadsbotchild@mail.grokbot.com' || s === 'name@mail.com' ||
+    /^(qa[-.]|smoke[-.]|bugs002\.|dot-qa)/.test(s) || /^(test|testing|tester)([._+\d-]|@)/.test(s);
+}
+function testPhone_(p) {
+  var d = String(p == null ? '' : p).replace(/\D/g, ''); if (d.length < 10) return false; d = d.slice(-10);
+  return /555\d{4}$/.test(d) || /^(\d)\1{9}$/.test(d) || d === '1234567890';
+}
+function testName_(n) { return /\btest\b/i.test(String(n == null ? '' : n)); }
+function looksTest_(b) {
+  if (!b || (b.action !== 'order' && b.action !== 'photo')) return false;
+  if (b.test === true) return true;
+  var o = null; try { o = b.raw ? JSON.parse(b.raw) : null; } catch (x) { o = null; }
+  if (!o) return false;
+  // A mock payment alone is NOT a test marker here: while LIVE_PAYMENTS is off a real client on the test checkout is a real job
+  // (Chad, Nov 29 2026; the site sends test:true for mock payments once live payments are on).
+  if (o.qa === true || o.qaMarked === true) return true;
+  var c = o.contact || {}, c2 = o.contact2 || {}, pu = o.pickup || {}, dr = o.dropoff || {}, dl = o.delivery || {}, pi = o.partnerInfo || {};
+  var emails = [c.email, c2.email, pu.contactEmail, dr.contactEmail, dl.email, pi.email];
+  var phones = [c.phone, c2.phone, pu.contactPhone, dr.contactPhone, dl.phone];
+  var names = [c.name, c2.name, pu.contactName, dr.contactName, dl.name];
+  var i;
+  for (i = 0; i < emails.length; i++) if (testEmail_(emails[i])) return true;
+  for (i = 0; i < phones.length; i++) if (testPhone_(phones[i])) return true;
+  for (i = 0; i < names.length; i++) if (testName_(names[i])) return true;
+  var blob = [o.notes, c.name, o.customDate && o.customDate.note, dl.notes].filter(function (x) { return typeof x === 'string'; }).join('\n');
+  return /\bnot a real job\b/i.test(blob) || /\bTEST ORDER\b/i.test(blob);
+}
+function originOk_(b) {
+  var want = String(props_().getProperty('LIVE_ALLOWED_ORIGIN') || '').trim().replace(/\/+$/, '').toLowerCase();
+  if (!want) return true;
+  return String(b.origin || '').trim().replace(/\/+$/, '').toLowerCase() === want;
+}
+
 function doPost(e) {
   var b = {};
   try {
     b = JSON.parse(e.postData.contents);
     if (!authOk_(b.secret)) return json_({ ok: false, error: 'unauthorized' });
-    CTX.live = b.live === true && !b.test;
+    CTX.live = b.live === true && !b.test && !looksTest_(b) && originOk_(b); // WB-44: never the live file for a test or a non-production origin
     if (b.action === 'order') return json_(handleOrder_(b));
     if (b.action === 'photo') return json_(handlePhoto_(b));
     if (b.action === 'abandoned') return json_(handleAbandoned_(b));

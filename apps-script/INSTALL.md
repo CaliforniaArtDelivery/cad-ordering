@@ -69,3 +69,10 @@ Done by the CAD Google account in the "CAD online orders bridge" project:
 2. Deploy > Manage deployments > pencil (Edit) > Version: New version > Deploy (same /exec URL).
 Until then the site keeps every abandoned draft and retries every 5 minutes (the old bridge answers "unknown action"; no alerts).
 Optional script property: `ABANDONED_SPREADSHEET_ID` (defaults to the SCHEDULE file above).
+
+## WB-44 (Dec 7 2026, CAD-CHXS4Y): test orders never reach the live SCHEDULE
+Code.gs now re-checks every `order` / `photo` post itself (looksTest_): a test-looking order (test flag, qa flag, example.com / QA / test@ emails,
+555 or repeated-digit phones such as 333-333-3333, a name with the word "test", "TEST ORDER" / "not a real job") goes to the TEST copy even if the
+server sent live:true. Optional script property `LIVE_ALLOWED_ORIGIN` (e.g. `https://cad-ordering-test.onrender.com`): when set, live writes also need the
+site's `origin`; a post from anywhere else only reaches the TEST copy. The server only sends live:true from Render (or a local mock bridge).
+Update: replace Code.gs > Save > Deploy > Manage deployments > Edit > New version.
