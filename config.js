@@ -398,7 +398,7 @@ module.exports = {
     showDays: 12,
     // Date picker browse range (Chad, Dec 7 2026): nearest dates first, then browse as far out as the schedule goes. No small cap:
     // every route day inside horizonDays (the CAD SCHEDULE tabs run through Dec 2027) is offered, up to browseCount dates.
-    horizonDays: 365,
+    horizonDays: 200, // ~6.5 months: the picker shows up to 6; more only slows the page down
     browseCount: 400,
     // En-route stops: places the van passes on a route day, bookable only in set windows and capped per date. They never replace a
     // regular route day, and they need the live sheet to have that route on that date.

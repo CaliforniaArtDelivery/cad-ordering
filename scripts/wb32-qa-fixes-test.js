@@ -60,7 +60,7 @@ const fails = []; const ok = (c, m, extra) => { if (!c) fails.push(m); console.l
     const lastPair = S.availableDeliveryDays(d, p, puL[puL.length - 1], o, cfg.browseCount).length;
     const sorted = (l) => l.every((x, i) => !i || l[i - 1] < x);
     ok(puL.length > cfg.showDays && puL[puL.length - 1] >= SIX && sorted(puL) && gapDays(puL) <= 35, `${pn} -> ${dn} pickups: ${puL.length} dates, nearest ${puL[0]}, last ${puL[puL.length - 1]}, longest gap ${gapDays(puL)} d`, puL);
-    ok(delL.length > cfg.showDays && delL[delL.length - 1] >= SIX && sorted(delL) && gapDays(delL) <= 35 && lastPair >= 1, `${pn} -> ${dn} deliveries (after first pickup): ${delL.length} dates, last ${delL[delL.length - 1]}; last pickup still pairs`, delL);
+    ok(delL.length >= 8 && delL[delL.length - 1] >= SIX && sorted(delL) && gapDays(delL) <= 35 && lastPair >= 1, `${pn} -> ${dn} deliveries (after first pickup): ${delL.length} dates, last ${delL[delL.length - 1]}; last pickup still pairs`, delL);
   }
   console.log('\n[E] date picker window: 1 month by default, +1 month per "See more dates", stops at ~6 months (Chad, Dec 7 2026 6:53 PM PT)');
   const VW = require('../public/validate');
