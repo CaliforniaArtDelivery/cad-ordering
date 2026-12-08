@@ -212,13 +212,44 @@ function handleAbandoned_(b) {
       head = sh.getRange(1, 1, 1, Math.max(startCol + missing.length - 1, sh.getLastColumn() || 1)).getValues()[0].map(function (x) { return String(x); });
       map = cols.map(function (c) { var i = head.indexOf(c); return i >= 0 ? i + 1 : 0; });
     }
-    var last = sh.getLastRow(), ids = {};
-    if (last >= 2) sh.getRange(2, map[idCol], last - 1, 1).getValues().forEach(function (r, i) { if (r[0] !== '' && r[0] != null) ids[String(r[0])] = i + 2; });
+    // WB-42 (Dec 7 2026): column A of this tab holds a checkbox on every row down to the bottom of the grid (row 998), so
+    // getLastRow() returns ~998 and "last + 1" put new carts near row 996. A new cart now goes into the first row under the
+    // header whose key data columns (Name, Phone, Email, Started) are blank. Checkboxes, formatting, data validation and the
+    // team's "Follow-up status" column do not make a row occupied. De-dupe by Draft ID still scans the whole grid, so a
+    // draft already on the tab (even a stray one far down) is updated in place and never duplicated.
+    var gridRows = Math.max(sh.getMaxRows(), sh.getLastRow());
+    var width = Math.max(head.length, sh.getLastColumn() || 1);
+    var grid = gridRows >= 2 ? sh.getRange(1, 1, gridRows, width).getValues() : [[]];
+    var ids = {};
+    for (var gi = 1; gi < grid.length; gi++) { var dv = grid[gi][map[idCol] - 1]; if (dv !== '' && dv != null) ids[String(dv)] = gi + 1; }
+    var keyCols = [];
+    ['Name', 'Phone', 'Email', 'Started'].forEach(function (k) { var ki = head.indexOf(k); if (ki >= 0) keyCols.push(ki); });
+    if (!keyCols.length) for (var kc = 0; kc < head.length; kc++) { // headers renamed: every text column except the checkbox and the team column
+      var hn = String(head[kc]).trim();
+      if (hn === '' || hn === 'false' || hn === 'true' || hn === ABANDONED_TEAM_COL) continue;
+      keyCols.push(kc);
+    }
+    var occupied = {}; // rows filled by new carts earlier in this same request
+    function rowHasData_(r) {
+      if (occupied[r]) return true;
+      var v = grid[r - 1] || [];
+      for (var q = 0; q < keyCols.length; q++) { var x = v[keyCols[q]]; if (x !== '' && x != null && String(x).trim() !== '') return true; }
+      var d2 = v[map[idCol] - 1]; if (d2 !== '' && d2 != null && String(d2).trim() !== '') return true;
+      return false;
+    }
+    function firstEmptyRow_() {
+      for (var r = 2; r <= gridRows; r++) if (!rowHasData_(r)) return r;
+      return gridRows + 1;
+    }
     var written = [];
     rows.forEach(function (row) {
       var did = String(row[idCol] || ''); if (!did) return;
       var r = ids[did], isNew = !r;
-      if (isNew) { last = Math.max(last, 1) + 1; r = last; ids[did] = r; }
+      if (isNew) {
+        r = firstEmptyRow_();
+        if (r > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), r - sh.getMaxRows());
+        occupied[r] = true; ids[did] = r;
+      }
       var vals = cols.map(function (c, j) { return row[j] == null ? '' : String(row[j]); });
       var ident = map.every(function (m, j) { return m === j + 1; });
       // The team's "Follow-up status" column is never written (a new row leaves it blank).
