@@ -447,8 +447,12 @@ const framingText = (it) => {
 };
 const hasHanging = () => hasInstall() && S.items.some(isHung);
 const isPlaced = (it) => !isHung(it);
-const longDate = (iso) => (iso ? new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }) : '');
-const shortDate = (iso) => (iso ? new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '');
+// WB-32: a date outside the current (Pacific) year shows its year, so "Wed Jun 2" can never be read as this year.
+const thisYearPT = () => { try { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }).slice(0, 4); } catch (_) { return String(new Date().getFullYear()); } };
+const otherYear = (iso) => (iso && String(iso).slice(0, 4) !== thisYearPT() ? String(iso).slice(0, 4) : '');
+const longDate = (iso) => (iso ? new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', ...(otherYear(iso) ? { year: 'numeric' } : {}), timeZone: 'UTC' }) : '');
+const shortDate = (iso) => (iso ? new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(otherYear(iso) ? { year: 'numeric' } : {}), timeZone: 'UTC' }) : '');
+const yearTag = (iso) => (otherYear(iso) ? `<div class="dy">${otherYear(iso)}</div>` : '');
 const TIME_PREF_OPTS = CADAccess.TIME_PREFS;
 const timePrefSummary = (pref, note) => [CADAccess.timePrefText(pref), String(note || '').trim()].filter(Boolean).join(' — ');
 const windowText = (w) => (w || '').replace('Flexible / all day', 'flexible, all day');
@@ -770,7 +774,7 @@ const installAddedCard = () => {
   const wall = String((S.dropoff && S.dropoff.wallType) || '').trim();
   const hang = S.items.map((it, i) => {
     if (!isHung(it)) return '';
-    return `<div class="sum-row"><span>${esc(pieceName(i))}</span><span>${esc(hangSummary(it, i))}${it.hardware ? ' · ' + esc(hardwareText(it.hardware)) : ''}</span></div>`;
+    return `<div class="sum-row"><span>${esc(pieceName(i))}</span><span>${esc(hangSummary(it, i).replace(pieceName(i) + ': ', ''))}${it.hardware ? ' · ' + esc(hardwareText(it.hardware)) : ''}</span></div>`;
   }).join('');
   const wallHtml = wall ? `<div class="sum-row"><span>Wall type</span><span>${esc(wall)}</span></div>` : '';
   return `<div class="card install-added" data-install-added>
@@ -1200,6 +1204,9 @@ async function loadWindows() {
   if (STEPS[step] === 'When') renderWhenIdle();
 }
 const timePrefBlock = (prefPath, notePath, { showReassure = false, explain = true } = {}) => {
+  // WB-32: pickup and delivery each get their own name (two identical "Timing notes" labels were ambiguous to screen readers).
+  const noteLabel = notePath === 'schedule.deliveryTimeNote' ? (S.service === 'install_only' ? 'Install timing notes (optional)' : 'Delivery timing notes (optional)')
+    : needsTwoDates() ? 'Pickup timing notes (optional)' : 'Timing notes (optional)';
   const on = CADAccess.timePrefList(get(prefPath));
   const offs = TIME_PREF_OPTS.filter(([v]) => v !== 'none' && twOff(prefPath, v));
   const byWhy = {}; offs.forEach(([v, l]) => { const w = twOff(prefPath, v); (byWhy[w] = byWhy[w] || []).push(l); });
@@ -1213,7 +1220,7 @@ const timePrefBlock = (prefPath, notePath, { showReassure = false, explain = tru
     <p class="mini" style="margin:-4px 0 8px">Select all that work.</p>
     <div class="chips" data-chips="${prefPath}" data-multi>${TIME_PREF_OPTS.filter(([v]) => !twHidden(prefPath, v)).map(chip).join('')}</div>
     ${whyHtml}
-    ${input(notePath, 'Timing notes (optional)', { ph: 'Anything we should know about timing' })}
+    ${input(notePath, noteLabel, { ph: 'Anything we should know about timing' })}
     ${explain ? `<p class="mini">We’ll do our best but can’t promise an exact time. As your date gets closer, and on the day, we’ll keep sending you narrower ETA windows. We serve clients all over the state, so a little flexibility helps us help everyone.</p>` : ''}
     ${showReassure ? timeReassure : ''}`;
 };
@@ -1234,7 +1241,7 @@ const promiseCard = (sub, extraStyle = '', editTarget = '') => {
 };
 function deliveryBlock() {
   if (!needsTwoDates() || !S.schedule.date) return '';
-  const card = (d) => { const [w, m, n] = d.label.replace(',', '').split(' '); return `<button type="button" class="day ${S.schedule.deliveryDate === d.date ? 'on' : ''}" data-deldate="${d.date}"><div class="dw">${w}</div><div class="dd">${m} ${n}</div><div class="rg">${esc(d.shortLabel || d.routeLabel || d.region)}</div></button>`; };
+  const card = (d) => { const [w, m, n] = d.label.replace(',', '').split(' '); return `<button type="button" class="day ${S.schedule.deliveryDate === d.date ? 'on' : ''}" data-deldate="${d.date}"><div class="dw">${w}</div><div class="dd">${m} ${n}</div>${yearTag(d.date)}<div class="rg">${esc(d.shortLabel || d.routeLabel || d.region)}</div></button>`; };
   const sel = delAvail && (delAvail.days || []).find((d) => d.date === S.schedule.deliveryDate);
   const days = !delAvail ? '<p class="mini">Finding delivery days…</p>'
     : `<div class="days" data-reqblock="deldate">${dayWindow(delAvail.days, S.schedule.deliveryDate, 'del').list.map(card).join('')}</div>${dayWindow(delAvail.days, S.schedule.deliveryDate, 'del').btn}
@@ -1318,7 +1325,7 @@ const pairCard = (d, kind) => {
   const [w, m, n] = d.label.replace(',', '').split(' ');
   const attr = kind === 'pu' ? `data-date="${d.date}" data-rush="${d.rush ? 1 : ''}"` : `data-deldate="${d.date}"`;
   const why = st === 'off' ? offWhy(kind, d) : '';
-  return `<button type="button" class="day ${st} ${d.rush ? 'rush' : ''}" ${attr} ${st === 'off' ? `aria-disabled="true" data-off="1" title="${esc(why)}"` : ''} aria-pressed="${st === 'on'}"><div class="dw">${w}</div><div class="dd">${m} ${n}</div><div class="rg">${d.rush ? 'Rush quote' : esc(d.shortLabel || d.routeLabel || d.region)}</div>${why ? `<div class="off-why">${esc(why)}</div>` : ''}</button>`;
+  return `<button type="button" class="day ${st} ${d.rush ? 'rush' : ''}" ${attr} ${st === 'off' ? `aria-disabled="true" data-off="1" title="${esc(why)}"` : ''} aria-pressed="${st === 'on'}"><div class="dw">${w}</div><div class="dd">${m} ${n}</div>${yearTag(d.date)}<div class="rg">${d.rush ? 'Rush quote' : esc(d.shortLabel || d.routeLabel || d.region)}</div>${why ? `<div class="off-why">${esc(why)}</div>` : ''}</button>`;
 };
 // Nothing on the live schedule fits this address (Dot, CAD-ROUTE-REGIONS-001 #2): say so plainly and keep the order for review.
 const NO_ROUTE_MSG = 'No confirmed route dates for this address.';
@@ -1471,7 +1478,7 @@ const weightField = (item, i, { required = false, approx = false } = {}) => {
 const shipExtras = (item, i) => {
   const p = `items.${i}`;
   return `<label class="f">Size in inches (W × H × D)${req}</label>
-    <div class="row3">${input(`${p}.w`, '', { type: 'number', ph: 'W', attrs: dimAttrs('w', 'Width') })}${input(`${p}.h`, '', { type: 'number', ph: 'H', attrs: dimAttrs('h', 'Height') })}${input(`${p}.d`, '', { type: 'number', ph: 'D', attrs: dimAttrs('d', 'Depth') })}</div>
+    <div class="row3">${input(`${p}.w`, 'Width', { type: 'number', ph: 'W', attrs: dimAttrs('w', 'Width (inches)') })}${input(`${p}.h`, 'Height', { type: 'number', ph: 'H', attrs: dimAttrs('h', 'Height (inches)') })}${input(`${p}.d`, 'Depth', { type: 'number', ph: 'D', attrs: dimAttrs('d', 'Depth (inches)') })}</div>
 
     ${weightField(item, i, { required: true })}
     ${input(`${p}.value`, 'Declared value ($)', { ph: 'e.g. 12,000', attrs: 'inputmode="numeric"', req: true })}
@@ -1501,7 +1508,7 @@ const dimsBlock = (i) => {
   const it = S.items[i], p = `items.${i}`;
   const warn = V.belowMinWarning && V.belowMinWarning(it);
   return `<label class="f">Size in inches (W × H × D)${req}</label>
-        <div class="row3">${input(`${p}.w`, '', { type: 'number', ph: 'W', attrs: dimAttrs('w', 'Width') })}${input(`${p}.h`, '', { type: 'number', ph: 'H', attrs: dimAttrs('h', 'Height') })}${input(`${p}.d`, '', { type: 'number', ph: 'D', attrs: dimAttrs('d', 'Depth') })}</div>
+        <div class="row3">${input(`${p}.w`, 'Width', { type: 'number', ph: 'W', attrs: dimAttrs('w', 'Width (inches)') })}${input(`${p}.h`, 'Height', { type: 'number', ph: 'H', attrs: dimAttrs('h', 'Height (inches)') })}${input(`${p}.d`, 'Depth', { type: 'number', ph: 'D', attrs: dimAttrs('d', 'Depth (inches)') })}</div>
         ${warn ? `<p class="mini warn-line" data-sizewarn="${i}">${esc(warn.message)}</p>${toggle('sizeCheckQuote', 'Request a quote for this size (manual review)', 'We won’t book a date until the team checks the size.', true)}` : ''}`;
 };
 const pieceHasSize = (it, ship) => ship || needsDims(it);
@@ -1607,7 +1614,7 @@ const quickEditBlock = () => {
       <summary><b>${esc(pieceTitle0(it, i))}</b><span class="muted">${esc(pieceFacts(it))}</span>${it.checkValue ? '<span class="tag warn">Check value</span>' : ''}</summary>
       <div class="qbody">
         ${input(`${p}.description`, 'Description', { ...ip })}
-        ${dimsOn ? `<label class="f">Size in inches (W × H × D)</label><div class="row3">${['w', 'h', 'd'].map((k, n2) => input(`${p}.${k}`, '', { ...ip, type: 'number', ph: 'WHD'[n2], attrs: dimAttrs(k, ['Width', 'Height', 'Depth'][n2]) })).join('')}</div>` : ''}
+        ${dimsOn ? `<label class="f">Size in inches (W × H × D)</label><div class="row3">${['w', 'h', 'd'].map((k, n2) => input(`${p}.${k}`, ['Width', 'Height', 'Depth'][n2], { ...ip, type: 'number', ph: 'WHD'[n2], attrs: dimAttrs(k, ['Width (inches)', 'Height (inches)', 'Depth (inches)'][n2]) })).join('')}</div>` : ''}
         ${FRAMING_TYPES.includes(it.type || 'painting') ? `<div class="field"><label class="f">Framed?</label>${seg(`${p}.framed`, [['yes', 'Yes'], ['no', 'No']])}</div>` : ''}
         ${needsFrameType(it) ? frameTypeField(it, i) : ''}
         ${it.type !== 'custom' ? input(`${p}.value`, 'Declared value ($)', { ...ip, ph: 'e.g. 12,000', attrs: 'inputmode="numeric"' }) : ''}
@@ -1646,9 +1653,9 @@ const yourPieces = (o) => {
   }).join('')}</div></details>`;
 };
 // Description helper (Chad, Nov 21 2026): examples of what helps, not "just the medium".
-const descHint = (type) => (['furniture', 'decor'].includes(type) ? 'For example: material or style, maker or designer, etc.'
-  : ['sculpture', 'other'].includes(type) ? 'For example: material (bronze, marble, glass?), artist or maker, etc.'
-  : 'For example: medium (oil, acrylic?), relief or heavy texture?, artist name, etc.');
+const descHint = (type) => (['furniture', 'decor'].includes(type) ? 'For example: material or style, maker or designer.'
+  : ['sculpture', 'other'].includes(type) ? 'For example: material (bronze, marble, glass), artist or maker.'
+  : 'For example: medium (oil, acrylic), relief or heavy texture, artist name.');
 // ---------- views ----------
 const contactSideWord = (key) => (key === 'pickup' ? 'Pickup' : S.service === 'install_only' ? 'Install' : shipService() ? 'Destination' : 'Delivery');
 const contactLabel = (key) => contactSideWord(key) + ' contact';
@@ -1871,7 +1878,7 @@ const views = {
         ${input('shipping.customs.email', 'Email', { type: 'email', attrs: 'autocapitalize="off"' })}</div>`));
     }
     if (hasHanging() && !isShip()) {
-      out.push(panel('hang', `<h1>About the walls</h1><p class="sub">For hanging.</p><div class="card">
+      out.push(panel('hang', `<h1>About the walls</h1><p class="sub">A few details so we can hang it right.</p><div class="card">
         ${select('dropoff.wallType', 'Wall type (optional)', ['Not sure', 'Drywall', 'Plaster', 'Concrete / brick', 'Wood', 'Tile / stone', 'Glass'], { placeholder: 'Please choose one' })}
         ${S.items.map((it, i) => (isHung(it) ? hardwareField(it, i) : '')).join('')}</div>`));
       S.items.forEach((it, i) => { if (isHung(it)) out.push(panel(`hang-p${i}`, `<h1>How high should we hang it?</h1><div class="card">${hangPieceBlock(it, i)}</div>`)); });
@@ -1896,7 +1903,7 @@ const views = {
     }
     if (quoteHold && offered.length && !S.quoteOnly) { S.quoteOnly = true; persist(); }
     const region = avail.region || 'your area';
-    const card = (d) => { const [w, m, n] = d.label.replace(',', '').split(' '); return `<button type="button" class="day ${S.schedule.date === d.date && !!S.rush === !!d.rush ? 'on' : ''} ${d.rush ? 'rush' : ''}" data-date="${d.date}" data-rush="${d.rush ? 1 : ''}"><div class="dw">${w}</div><div class="dd">${m} ${n}</div><div class="rg">${d.rush ? 'Rush quote' : esc(d.shortLabel || d.routeLabel || d.region)}</div></button>`; };
+    const card = (d) => { const [w, m, n] = d.label.replace(',', '').split(' '); return `<button type="button" class="day ${S.schedule.date === d.date && !!S.rush === !!d.rush ? 'on' : ''} ${d.rush ? 'rush' : ''}" data-date="${d.date}" data-rush="${d.rush ? 1 : ''}"><div class="dw">${w}</div><div class="dd">${m} ${n}</div>${yearTag(d.date)}<div class="rg">${d.rush ? 'Rush quote' : esc(d.shortLabel || d.routeLabel || d.region)}</div></button>`; };
     const simpleOc = (avail.days || []).some((d) => d.simpleStop);
     const intro = simpleOc
       ? 'A small Orange County job (1–2 standard pieces) can go on a Monday. Larger Orange County jobs go on the Thursday of a Southern California week.'
@@ -2153,7 +2160,8 @@ function itemGapList(it, i, name) {
       if (!weightOk(it)) add(`[data-weight="${i}"]`, `Weight — ${p}`, 'Please enter the weight, or tap Not sure.');
     }
     if (!shipService() && wallTooHeavy(it)) add(`[data-heavywall="${i}"]`, `Weight — ${p}`, `Pieces this heavy need a custom quote. Wall pieces over ${wallWeightCfg().maxLb} lb can’t be booked online.`);
-    if (needsDims(it)) { const dp = V.dimProblem(it); if (dp) add(`#f-items.${i}.${dp.key}`, `Size — ${p}`, dp.message); }
+    // WB-32: flag every bad side (not only the first), so a bad Height or Depth never shows the green "filled" cue.
+    if (needsDims(it)) { const dp = V.dimProblem(it); if (dp) { add(`#f-items.${i}.${dp.key}`, `Size — ${p}`, dp.message); ['w', 'h', 'd'].forEach((k) => { const msg = k !== dp.key && V.dimMessage && V.dimMessage(it, k); if (msg) add(`#f-items.${i}.${k}`, `Size — ${p}`, msg); }); } }
     else { const op = V.optionalDimProblem && V.optionalDimProblem(it); if (op) add(`#f-items.${i}.${op.key}`, `Size — ${p}`, op.message); }
 
     if (FRAMING_TYPES.includes(it.type || 'painting')) {
@@ -2176,7 +2184,7 @@ function missingFields(name = STEPS[step]) {
   if (name === 'Where') {
     if (!String(S.contact.name || '').trim()) add('#f-contact.name', 'Full name', 'Please enter your full name.');
     { const em = V.emailProblem(S.contact.email); if (em) add('#f-contact.email', 'Email', em); }
-    if (String(S.contact.phone || '').replace(/\D/g, '').length < 7) add('#f-contact.phone', 'Mobile', 'Please enter a mobile number.');
+    { const pd = String(S.contact.phone || '').replace(/\D/g, '').length; if (pd < 7) add('#f-contact.phone', 'Mobile', pd ? 'Please enter the full mobile number, with area code.' : 'Please enter a mobile number.'); }
     if (!String(S.contact.clientType || '').trim()) add('#f-contact.clientType', 'I am a…', 'Please choose one.');
     if (!S.heard || !['yes', 'no'].includes(S.heard.repeatAnswer)) add('[data-seg="heard.repeatAnswer"]', 'I’ve ordered with CAD before?', 'Please tell us if you’ve ordered with CAD before.');
     else if (S.heard.repeatAnswer !== 'yes') {
@@ -2335,6 +2343,10 @@ function paintRequired() {
       hintedSels.add(m.sel);
       const w = wrapFor(m);
       if (!w) return;
+      // WB-32: a value that was typed and left but is not valid (bad email, short mobile, 0 / 99999 inches) shows its message
+      // right away instead of waiting for Next. Blank fields keep the soft glow (no red before interaction).
+      const el = reqEl(m.sel);
+      if (touchedSels.has(m.sel) && el && el.tagName === 'INPUT' && String(el.value || '').trim() && m.msg) { w.classList.add('need'); setReqMsg(w, m.msg); return; }
       w.classList.add('req-glow');
       setReqMsg(w, '');
     });
@@ -2372,7 +2384,7 @@ function paintRequired() {
     const here = STEPS[step] === 'Done' ? [] : missingNow();
     if (!here.length || STEPS[step] === 'Done') { line.hidden = true; line.textContent = ''; }
     else {
-      const names = here.map((m) => m.label);
+      const names = [...new Set(here.map((m) => m.label))];
       const n = names.length;
       const listed = names.slice(0, 3).join(', ') + (n > 3 ? '…' : '');
       line.hidden = false;
@@ -2398,6 +2410,9 @@ function revealFirstMissing() {
   setTimeout(() => wrap.classList.remove('pulse-need'), 900);
 }
 let keepAttempt = false;
+// WB-32: a returning visitor sees that their progress was restored, with a way to start over (clears this browser's draft only).
+let resumed = false;
+const resumeNote = () => (resumed && STEPS[step] !== 'Done' ? '<p class="mini resume-note" data-resume>We saved your progress from your last visit. <button type="button" class="linkbtn" data-startover>Start over</button></p>' : '');
 
 // ---------- estimate (dock) ----------
 let qTimer, qSeq = 0, quotePending = false;
@@ -2576,7 +2591,8 @@ function render() {
   // Keep the caret / selection and textarea scroll, so typing after a re-render continues where it was (Dot, Nov 16).
   let sel = null;
   if (focusId) { try { sel = { s: ae.selectionStart, e: ae.selectionEnd, d: ae.selectionDirection, top: ae.scrollTop }; } catch (_) { sel = null; } }
-  app.innerHTML = `<div class="view${stepChanged ? ' enter' : ''}">${html}</div>`;
+  if (stepChanged && lastStep !== -1) resumed = false;
+  app.innerHTML = `<div class="view${stepChanged ? ' enter' : ''}">${resumeNote()}${html}</div>`;
   if (stepChanged) { const de = $('#dockErr'); if (de) { de.hidden = true; de.textContent = ''; } }
   if (wantMissing && ids.length) { const m = missingFields()[0]; const pid = m && panelOfMissing(m); if (pid) sub = pid; }
   applyPanel();
@@ -3039,6 +3055,11 @@ app.addEventListener('click', async (e) => {
   if (t.dataset.level) { S.shipping.serviceLevel = t.dataset.level; persist(); render(); return; }
   if (t.dataset.deldate) { S.schedule.deliveryDate = t.dataset.deldate; if (S.schedule.date && !dedOn('pickup') && !pairOk(S.schedule.date, S.schedule.deliveryDate)) { S.schedule.date = ''; S.rush = false; } installFitMsg = ''; persist(); render(); return; }
   if (t.id === 'newOrder') { sessionStorage.clear(); draftStore.clear(); location.href = '/'; }
+  if (t.dataset.startover != null) {
+    if (!window.confirm('Start over? This clears what you entered on this device.')) return;
+    try { DRAFT_KEYS.forEach((k) => sessionStorage.removeItem(k)); sessionStorage.removeItem('cad-done'); } catch (_) { /* ignore */ }
+    draftStore.clear(); capture.reset(); location.href = '/';
+  }
 });
 
 app.addEventListener('toggle', (e) => {
@@ -3273,6 +3294,7 @@ app.addEventListener('keydown', (e) => {
     // Returning mid-booking: land on the step they were on (never past one that still needs answers).
     try { const u = JSON.parse(draftStore.getItem('cad-ui') || 'null'); if (u) { UI.showContact = Array.isArray(u.showContact) ? u.showContact.filter((k) => k === 'pickup' || k === 'dropoff') : []; UI.showPayer = !!u.showPayer; UI.showList = !!u.showList; returnToReview = !!u.rtr; if (u.installUpsell === 'ask' || u.installUpsell === 'no' || u.installUpsell === 'done') UI.installUpsell = u.installUpsell; } } catch (_) { /* ignore */ }
     const saved = Math.min(Math.max(0, parseInt(draftStore.getItem('cad-step'), 10) || 0), STEPS.indexOf('Pay'));
+    resumed = true;
     if (saved >= STEPS.indexOf('When') && !isShip()) {
       const r = await fetchAvailability(payload());
       avail = r.ok ? r.j : null;

@@ -67,7 +67,7 @@
     const raw = (it || {})[k];
     if (raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim())) return 'missing';
     const n = parseDim(raw);
-    if (n === null) return 'invalid';
+    if (n === null || n <= 0) return 'invalid'; // WB-32: 0 in. is not a size (it used to pass as a soft "below minimum")
     const min = minDimsFor(it)[k];
     if (n < min) return 'small';
     if (n > MAX_DIM) return 'huge';
@@ -79,6 +79,11 @@
     small: (k, it) => `Please double-check: ${DIM_NAME[k]} is below the usual minimum of ${minDimsFor(it)[k]} in. You can still request a quote so we can review the size.`,
     huge: (k) => `Please check the ${DIM_NAME[k]}: that is over ${MAX_DIM} in.`,
   };
+  // Message for one side's own hard problem ('invalid' | 'huge'), or null. Used to flag every bad side, not just the first.
+  function dimMessage(it, k) {
+    const st = dimState(it, k);
+    return st === 'invalid' || st === 'huge' ? DIM_MESSAGES[st](k, it) : null;
+  }
   // First problem with a piece's W x H x D, or null. { key, state, message }
   function hasSizeClassOnly(it) {
     return !!(it && (it.sizeClassOnly || it.sizeOnly) && String((it && it.sizeClass) || '').trim());
@@ -243,5 +248,5 @@
     return 'large';
   }
 
-  return { MIN_DIM, TYPE_MIN, FURNITURE_MIN, minDimsFor, REVIEW_DIM, MAX_DIM, num, parseDim, dimState, dimProblem, optionalDimProblem, belowMinWarning, hasSizeClassOnly, dimFilledCount, largestSide, isOversized, sizeClassFromDims, zipOk, cityOk, streetHasNumber, noStreetNumberOk, needsAddressReview, isUS, addressProblems, addressOk, emailProblem, typoEmail, EMAIL_RX };
+  return { MIN_DIM, TYPE_MIN, FURNITURE_MIN, minDimsFor, REVIEW_DIM, MAX_DIM, num, parseDim, dimState, dimMessage, dimProblem, optionalDimProblem, belowMinWarning, hasSizeClassOnly, dimFilledCount, largestSide, isOversized, sizeClassFromDims, zipOk, cityOk, streetHasNumber, noStreetNumberOk, needsAddressReview, isUS, addressProblems, addressOk, emailProblem, typoEmail, EMAIL_RX };
 });
