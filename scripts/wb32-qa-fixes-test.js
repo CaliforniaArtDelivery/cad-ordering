@@ -27,6 +27,16 @@ const fails = []; const ok = (c, m, extra) => { if (!c) fails.push(m); console.l
   ok(pu(OC, LA).length >= 6 && pu(OC, LA)[0] === '2026-12-10', 'OC -> LA: Thu Dec 10 and later OC days offered', pu(OC, LA));
   ok(pu(OC, SDg).length >= 6, 'OC -> SD: OC days offered (was none)', pu(OC, SDg));
   ok(pu(SF, SF)[0] === '2026-12-16', 'SF -> SF unchanged');
+  // The ordering page sends a full order (service + items), and a standard 1-piece Pickup + Delivery counts as a "quick stop" on
+  // Friday SF; that last-resort stop must not count as a later pickup day (live SF -> LA still offered only Jun 2 2027).
+  const items = [{ type: 'painting', w: 24, h: 36, d: 2 }];
+  for (const svc of ['pickup_delivery', 'delivery_install']) {
+    const o = { service: svc, pickup: SF, dropoff: LA, items };
+    const pd = S.availablePickupDays(SF, LA, { from, order: o }).map((x) => x.date);
+    ok(pd[0] === '2026-12-16' && pd.length >= 6, `${svc} with a full order: SF -> LA offers Dec 16 and later SF days`, pd);
+    const o2 = { service: svc, pickup: OC, dropoff: SDg, items };
+    ok(S.availablePickupDays(OC, SDg, { from, order: o2 }).length >= 6, `${svc} with a full order: OC -> SD offered`);
+  }
   console.log('\n[B] Samantha rule kept');
   ok(!pu(carmel, emery).includes('2026-12-19'), 'Sat Dec 19 Carmel not paired with Emeryville (a Tue Carmel pickup fits the same delivery)', pu(carmel, emery));
   ok(pu(carmel, emery).includes('2026-12-15'), 'Tue Dec 15 Carmel offered for Emeryville');
