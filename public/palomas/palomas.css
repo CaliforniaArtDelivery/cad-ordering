@@ -422,3 +422,10 @@ body.upsell-open{scroll-padding-bottom:160px}
 .btn.ghost.pl-book{font-size:14px;font-weight:500;min-height:38px;padding:8px 14px;margin-top:4px}
 .pl-help{margin:6px 0 0}
 .pl-linkrow{margin:0}.pl-sendlink{padding:4px 0;text-align:left}.pl-linknote{text-align:left;margin:0 0 10px}
+
+/* multi-item check on the custom item name (Dec 9 2026) */
+#cMulti:empty{display:none}
+.multi-note{margin:4px 0 12px;padding:10px 12px;border-radius:12px;font-size:14px;line-height:1.4;color:#5a4300;background:#fff6dc;border:1px solid #edd9a0}
+.multi-note.nudge{border-color:#c79a2b;box-shadow:0 0 0 3px rgba(199,154,43,.25)}
+.multi-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.multi-btns .btn.ghost{flex:1 1 auto;margin-top:0;min-height:44px;padding:8px 14px;font-size:15px;white-space:normal;text-align:center}
