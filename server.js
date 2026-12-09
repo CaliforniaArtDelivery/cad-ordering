@@ -747,6 +747,8 @@ app.post('/api/orders', async (req, res) => {
       ? { ...b.schedule, timePref: ACCESS.timePrefList(b.schedule.timePref).join(',') || 'none', deliveryTimePref: ACCESS.timePrefList(b.schedule.deliveryTimePref).join(',') || 'none', region: sched.regionForDate(new Date(b.schedule.date + 'T12:00:00Z')) }
       : { date: '', region: 'Quote', deliveryLater: false, deliveryDate: '', timePref: 'none', timeNote: '', deliveryTimePref: 'none', deliveryTimeNote: '' },
     notes: b.notes || '',
+    // Multi-item check (Dec 9 2026): the description named several items and the customer chose "It's just one piece".
+    ...(b.multi_item_dismissed === true ? { multiItemCheck: { dismissed: true, text: String(b.multi_item_text || '').replace(/[\r\n]+/g, ' ').slice(0, 300) } } : {}),
     ...((rv.kinds.length || sizeWarn.length) ? { review: sizeWarn.length ? { needed: true, kinds: [...(rv.kinds || []), 'size_check'], reasons: [...(rv.reasons || []), { kind: 'size_check', text: sizeWarn[0].message }] } : rv } : {}),
     emails: [],
   };

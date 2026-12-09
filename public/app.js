@@ -283,6 +283,15 @@ const payload = () => {
   if (isShipState()) { o.schedule = { date: '', window: '', timePref: 'none', timeNote: '', deliveryLater: false, deliveryDate: '', deliveryTimePref: 'none', deliveryTimeNote: '' }; o.rush = false; o.dedicated = false; o.dedicatedPickup = false; o.dedicatedDelivery = false; o.crating = false; clearInstall(o.dropoff); if (!intlDest(o.dropoff)) o.shipping.customs = { name: '', phone: '', email: '' }; }
   else delete o.shipping;
   o.items.forEach((it) => { cleanFraming(it); delete it.framedGlass; tidyItemWeight(it); });
+  try {
+    o.items.forEach((it) => { delete it.multiCheck; delete it.multiFirstValue; });
+    const mc = multiChecks();
+    if (mc.length) {
+      o.multi_item_checks = mc;
+      const one = mc.filter((c) => c.choice === 'one');
+      if (one.length) { o.multi_item_dismissed = true; o.multi_item_text = one.map((c) => `Piece ${c.piece}: ${c.text}`).join('; '); }
+    }
+  } catch (_) { /* ignore */ }
   syncHeardPayload(o);
   // No member rate (Chad, Nov 19 2026). Protection is included unless the customer explicitly removed it; the discount code is the applied one only.
   ['member', 'memberCode', 'memberVerified', 'memberCompany', 'memberError', 'discountInput', 'discountMsg'].forEach((k) => delete o[k]);
@@ -1750,6 +1759,7 @@ const views = {
         ${input(`${p}.description`, type === 'custom' ? 'Your request' : 'Description of this piece', { ph, req: true })}
         ${type === 'custom' ? '<p class="mini" style="margin:0 0 6px">Tell us what you need in the description. CAD reviews it and sends a custom quote; nothing is charged until you authorize payment.</p>'
           : `<p class="mini desc-hint" data-deschint style="margin:-4px 0 10px">${descHint(type)}</p>`}
+        <div data-multichk="${i}">${(() => { try { return multiNotice(i); } catch (_) { return ''; } })()}</div>
       </div>`;
     };
     const pieceTitle = (i) => (S.items.length > 1 ? `Piece ${i + 1}: what is it?` : `What are we ${svcVerb()}?`);
@@ -1771,6 +1781,7 @@ const views = {
         <div class="card pc-list" data-pclist>${S.items.map((it, i) => pieceListRow(it, i)).join('')}</div>
         <button type="button" class="add" id="addItem">＋ Add another piece</button>
         ${quickEditBlock()}
+        ${ship ? '' : `<p class="mini" data-perpiece>${MULTI_NOTE_PER_PIECE}</p>`}
         ${ship ? '<p class="mini">Shipping is custom quoted. We’ll email your price before anything is charged.</p>' : ''}`));
       if (S.items.length === 1 && ship) panels[panels.length - 1] = panels[panels.length - 1].replace('</section>', '<p class="mini">Shipping is custom quoted. We’ll email your price before anything is charged.</p></section>');
     }
@@ -2017,6 +2028,7 @@ const views = {
       ${siteReview(S.service === 'install_only' ? 'Installation details' : 'Delivery details', S.dropoff, '1:dropoff-access')}
       <h2>Price</h2>
       ${priceCard(q, true)}
+      <p class="mini" data-perpiece>${MULTI_NOTE_PER_PIECE}</p>
       ${q && q.notes && q.notes.filter((n) => n !== CADAccess.PRICE_NOTE && n !== CADAccess.WEIGHT_NOTE).length ? `<p class="mini">${q.notes.filter((n) => n !== CADAccess.PRICE_NOTE && n !== CADAccess.WEIGHT_NOTE).map((n) => esc(n)).join(' ')}</p>` : ''}
       ${discountBlock()}
       ${sp ? '<div class="err" id="err"></div>' : `<h2>Payment</h2>${paymentBlock(q)}`}
@@ -2769,6 +2781,7 @@ app.addEventListener('input', (e) => {
   }
   // Editing a piece in Quick edit: keep the list above it (titles, facts, "Needs details") in step. The quick-edit fields themselves are not re-rendered, so typing keeps its focus.
   if (/^items\.\d+\./.test(p) && e.target.closest('[data-quick]')) { const L = app.querySelector('[data-pclist]'); if (L) L.innerHTML = S.items.map((it, i) => pieceListRow(it, i)).join(''); const sm = app.querySelector('[data-pcsummary]'); if (sm) sm.outerHTML = listSummary(); }
+  try { const dm = p.match(/^items\.(\d+)\.description$/); if (dm && !e.target.closest('[data-quick]')) paintMulti(+dm[1]); } catch (_) { /* ignore */ }
   updateNext(); refreshQuote();
   const dim = p.match(/^items\.(\d+)\.(w|h)$/);
   if (dim) syncFrameType(+dim[1]);
@@ -2912,6 +2925,82 @@ function createCopies(srcId) {
   const first = app.querySelector(`[data-piece-id="${copies[0].id}"]`); if (first) first.scrollIntoView({ block: 'center' });
   uploadToast(`${n} piece${n === 1 ? '' : 's'} added. Check each copy’s size and value.`);
 }
+// ---------- multi-item check (Dec 9 2026) ----------
+// One piece's description that names several items ("15 oil paintings") gets a soft prompt to split it, so every piece is priced
+// and protected on its own. Everything here is wrapped: if it fails, the form behaves exactly as before (never blocks booking).
+const MULTI_NOTE_PER_PIECE = 'Prices are per piece. If the number or size of pieces differs on site, we’ll re-quote before work starts.';
+const multiNudged = new Set(); // UI only: piece ids whose Next was already held once for the notice
+const multiFor = (it) => {
+  try {
+    if (!it || it.type === 'custom' || !window.CADMulti) return null;
+    const desc = String(it.description || '').trim();
+    if (!desc) return null;
+    const mc = it.multiCheck;
+    if (mc && mc.desc === desc && mc.choice) return null; // already answered for this exact text
+    const skipSets = (it.type === 'furniture' || it.type === 'decor');
+    const r = window.CADMulti.detect(desc, { skipSets });
+    if (!r) return null;
+    if (r.n != null && /\(set of (\d+)\)/i.test(String(it.furnitureKind || '')) && it.type === 'furniture') return null;
+    return r;
+  } catch (_) { return null; }
+};
+const multiTarget = (it, r) => (r && r.n ? Math.min(r.n, MAX_PIECES - S.items.length + 1) : null);
+const multiNotice = (i) => {
+  try {
+    const it = S.items[i]; const r = multiFor(it); if (!r) return '';
+    const n = multiTarget(it, r);
+    const head = n && n > 1 ? `Looks like this may be ${n} pieces.` : 'Looks like this may be more than one piece.';
+    const go = n && n > 1 ? `Make this ${n} pieces` : 'Add the other pieces';
+    return `<div class="note multi-note${multiNudged.has(it.id) ? ' nudge' : ''}" role="status" data-multinote="${esc(it.id)}"><b>${esc(head)}</b> Each piece needs its own entry so we can price and protect it correctly.
+      <span class="multi-btns"><button type="button" class="pill-btn" data-multisplit="${esc(it.id)}">${esc(go)}</button><button type="button" class="pill-btn" data-multione="${esc(it.id)}">It’s just one piece</button></span></div>`;
+  } catch (_) { return ''; }
+};
+const paintMulti = (i) => { try { const box = app.querySelector(`[data-multichk="${i}"]`); if (box) box.innerHTML = multiNotice(i); } catch (_) { /* ignore */ } };
+// Summary for the order: what was flagged and what the customer chose (dismissals let the team check the piece count).
+const multiChecks = () => {
+  try {
+    const seen = new Set();
+    return S.items.map((it, i) => {
+      const mc = it.multiCheck; if (!mc || !mc.choice) return null;
+      const k = `${mc.choice}|${mc.desc}`; if (mc.choice === 'split' && seen.has(k)) return null; seen.add(k); // a split's copies share one entry
+      return { piece: i + 1, text: mc.text, n: mc.n, choice: mc.choice, description: mc.desc };
+    }).filter(Boolean);
+  } catch (_) { return []; }
+};
+function multiSplit(id) {
+  const idx = S.items.findIndex((x) => x.id === id); if (idx < 0) return;
+  const it = S.items[idx]; const r = multiFor(it); if (!r) { render(); return; }
+  const desc = String(it.description || '').trim();
+  const n = multiTarget(it, r);
+  it.multiCheck = { desc, text: r.text, n: r.n, choice: 'split' };
+  multiNudged.delete(id);
+  if (!n || n < 2) {
+    // Count unclear: open the Duplicate control so they choose how many.
+    UI.showList = true; saveUi(); dupAsk = id; dupCount = 1; dupPhotos = false; removeAskId = ''; persist(); sub = 'pieces-more'; render();
+    const box = $('#dup-n'); if (box) { box.scrollIntoView({ block: 'center' }); box.focus(); box.select(); }
+    return;
+  }
+  // Split the declared value evenly (whole dollars, remainder on the first piece); copies get the usual "Check value" tag.
+  const v = num(it.value);
+  if (v > 0) { const each = Math.floor(v / n); const first = v - each * (n - 1); it.value = String(each); it.multiFirstValue = String(first); }
+  UI.showList = true; saveUi(); dupCount = n - 1; dupPhotos = false;
+  createCopies(id);
+  if (v > 0) { const src = S.items.find((x) => x.id === id); if (src) { src.value = src.multiFirstValue; delete src.multiFirstValue; src.checkValue = true; } S.items.forEach((x) => { delete x.multiFirstValue; }); persist(); render(); }
+  else S.items.forEach((x) => { delete x.multiFirstValue; });
+}
+function multiOne(id) {
+  const it = S.items.find((x) => x.id === id); if (!it) return;
+  const r = multiFor(it);
+  if (r) it.multiCheck = { desc: String(it.description || '').trim(), text: r.text, n: r.n, choice: 'one' };
+  multiNudged.delete(id); persist();
+  const box = app.querySelector(`[data-multinote="${id}"]`); if (box) box.remove();
+}
+app.addEventListener('click', (e) => {
+  try {
+    const t = e.target.closest && e.target.closest('[data-multisplit],[data-multione]'); if (!t) return;
+    if (t.dataset.multisplit) multiSplit(t.dataset.multisplit); else multiOne(t.dataset.multione);
+  } catch (_) { /* fall back to the normal form */ }
+});
 const itemKey = () => S.items.map((i) => itemPhotoReason(i) + (num(i.value) > 50000 ? 2 : num(i.value) > 0 ? 1 : 0)).join('|');
 const shipKey = () => `${isShip()}|${intlDest(S.dropoff)}`;
 let lastShipKey = '', lastPhotoKey = '';
@@ -3233,6 +3322,15 @@ async function goNext() {
   const ids = panelIds(); const idx = ids.indexOf(sub); const last = ids.length < 2 || idx >= ids.length - 1;
   if (name === 'Pay' && last && quotePending) return;
   if (missingNow().length) { revealFirstMissing(); return; }
+  try {
+    const pm = name === 'What' && String(sub || '').match(/^p(\d+)a$/);
+    const it = pm && S.items[+pm[1]];
+    if (it && multiFor(it) && !multiNudged.has(it.id)) {
+      multiNudged.add(it.id); paintMulti(+pm[1]);
+      const box = app.querySelector(`[data-multinote="${it.id}"]`);
+      if (box) { box.scrollIntoView({ block: 'center', behavior: 'smooth' }); const b = box.querySelector('button'); if (b) b.focus({ preventScroll: true }); return; }
+    }
+  } catch (_) { /* never block Next on a bug here */ }
   if (name === 'Pay' && last && UI.installUpsell === 'ask') return confirmInstallUpsell();
   if (returnToReview && name !== 'Pay') return backToReview();
   if (returnToList && step === 0 && /^p\d+c$/.test(sub)) { returnToList = false; sub = 'pieces-more'; render(); return; }
