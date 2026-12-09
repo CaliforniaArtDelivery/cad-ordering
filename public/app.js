@@ -2982,7 +2982,7 @@ function multiSplit(id) {
   }
   // Split the declared value evenly (whole dollars, remainder on the first piece); copies get the usual "Check value" tag.
   const v = num(it.value);
-  if (v > 0) { const each = Math.floor(v / n); const first = v - each * (n - 1); it.value = String(each); it.multiFirstValue = String(first); }
+  if (v > 0) { const each = Math.floor(v / n); const first = Math.round((v - each * (n - 1)) * 100) / 100; it.value = String(each); it.multiFirstValue = String(first); }
   UI.showList = true; saveUi(); dupCount = n - 1; dupPhotos = false;
   createCopies(id);
   if (v > 0) { const src = S.items.find((x) => x.id === id); if (src) { src.value = src.multiFirstValue; delete src.multiFirstValue; src.checkValue = true; } S.items.forEach((x) => { delete x.multiFirstValue; }); persist(); render(); }
@@ -3328,7 +3328,8 @@ async function goNext() {
     if (it && multiFor(it) && !multiNudged.has(it.id)) {
       multiNudged.add(it.id); paintMulti(+pm[1]);
       const box = app.querySelector(`[data-multinote="${it.id}"]`);
-      if (box) { box.scrollIntoView({ block: 'center', behavior: 'smooth' }); const b = box.querySelector('button'); if (b) b.focus({ preventScroll: true }); return; }
+      // Leave focus in the field. Enter means Next on this form; focusing "Make this N pieces" would split the piece on the next Enter.
+      if (box) { box.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     }
   } catch (_) { /* never block Next on a bug here */ }
   if (name === 'Pay' && last && UI.installUpsell === 'ask') return confirmInstallUpsell();
