@@ -208,9 +208,11 @@ function renderItems() {
         ${isMirror(i.kind) ? `<p class="mini">Mirrors and works on panel are often heavier than they look.</p>` : ''}
         <div class="rmrow"><button type="button" class="rm" data-rm="1" aria-label="Remove ${esc(i.name)}"><span aria-hidden="true">✕</span> Remove</button></div>
       </div></div>`;
-  }).join('') + `<div data-multiholds>${multiHoldHtml()}</div>`;
+  }).join('') + `<div data-multiholds>${itemsStepHolds()}</div>`;
 }
-const refreshHolds = () => { try { const h = document.querySelector('#items [data-multiholds]'); if (h) h.innerHTML = multiHoldHtml(); } catch (_) { /* ignore */ } };
+// Round 3d: the hold cards live in the Items step; on Review & pay the same cards are drawn above the button, so the (hidden) Items copy is left empty there. Two copies of one card would answer to the same buttons.
+const itemsStepHolds = () => { try { return visibleSteps()[stepI] === 'review' ? '' : multiHoldHtml(); } catch (_) { return multiHoldHtml(); } };
+const refreshHolds = () => { try { const h = document.querySelector('#items [data-multiholds]'); if (h) h.innerHTML = itemsStepHolds(); } catch (_) { /* ignore */ } };
 function itemsChanged(rerenderRows) {
   if (rerenderRows) renderItems();
   renderCatalog();
@@ -900,6 +902,7 @@ function showStep(i, { push = true } = {}) {
   const goingBack = palLastIndex >= 0 && i < palLastIndex;
   stepI = i; stepReady = true;
   const id = visibleSteps()[i], isLast = id === 'review';
+  refreshHolds(); // the Items step shows its hold cards, Review & pay shows its own (never both)
   document.querySelectorAll('[data-step]').forEach((el) => { el.hidden = el.dataset.step !== id; });
   $('#main').classList.toggle('single', !isLast);
   document.body.classList.toggle('compact', i > 0);
