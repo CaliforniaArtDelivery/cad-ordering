@@ -47,6 +47,7 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
   const RUN = Date.now().toString(36);
   async function palToReview(page, n, opts = {}) {
     await page.goto(BASE + '/palomas'); await page.evaluate(() => sessionStorage.clear()); await page.goto(BASE + '/palomas' + (opts.staff ? '?fresh=1#staffTest=' + encodeURIComponent(opts.staff) : ''));
+    if (opts.after) await opts.after(page);
     await page.waitForSelector('#placedBy'); await page.selectOption('#placedBy', 'Arnie');
     const next = async () => { await page.click('#nextBtn'); await page.waitForTimeout(300); };
     await page.waitForTimeout(1200);
@@ -186,6 +187,75 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
     await page.waitForFunction(() => { const b = document.querySelector('[data-staff-test-banner]'); return b && b.dataset.state === 'invalid'; }, null, { timeout: 8000 });
     const r = await page.evaluate(async () => { const x = await fetch('/api/palomas/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffTestToken: '' }) }); return { status: x.status, j: await x.json() }; });
     ok(r.status === 403 && r.j.staffTestInvalid === true && !r.j.id, "Paloma's page: from a blocked tab the server refuses the order (403, no order)", r);
+    await ctx.close();
+  }
+
+  // QA B1: a staff link pasted into a tab ALREADY on the page (same-document fragment change) and mangled staff fragments must never
+  // become a silent real session: the page is re-parsed (reload on hashchange / pageshow) and any "#staff…" fragment that is not exactly
+  // #staffTest=<non-empty, decodable> blocks. Every case of the QA's edge2.js plus the mangled list.
+  const stateOf = (page) => page.evaluate(() => { const b = document.querySelector('[data-staff-test-banner]'); return { banner: b ? b.dataset.state : 'none', url: location.pathname + location.search + location.hash, appInert: !!(document.querySelector('#app, main, .wrap') || {}).inert }; });
+  const settle = (page) => page.waitForFunction(() => { const b = document.querySelector('[data-staff-test-banner]'); return b && b.dataset.state !== 'checking'; }, null, { timeout: 8000 }).catch(() => {});
+  for (const [open, link, want] of [
+    ['/palomas/', '/palomas/#staffTest=' + encodeURIComponent(UITOK), 'valid'], ['/palomas', '/palomas#staffTest=' + encodeURIComponent(UITOK), 'valid'],
+    ['/', '/#staffTest=' + encodeURIComponent(UITOK), 'valid'], ['/?x=1', '/#staffTest=' + encodeURIComponent(UITOK), 'valid'],
+    ['/', '/#staffTest=wrong-token-0123456789abcdefgh', 'invalid'], ['/palomas/', '/palomas/#staffTest=wrong-token-0123456789abcdefgh', 'invalid'],
+    ['/', '/#staffTest=', 'invalid'], ['/palomas/', '/palomas/#stafftest=' + encodeURIComponent(UITOK), 'invalid'],
+  ]) {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+    await page.goto(BASE + open); await page.waitForTimeout(700);
+    await page.goto(BASE + link); await page.waitForTimeout(400); await settle(page);
+    const st = await stateOf(page);
+    ok(st.banner === want && !/#/.test(st.url) && !st.url.includes(UITOK), `B1: tab already on ${open}, then ${link.replace(UITOK, '<valid>').slice(0, 40)} pasted => ${want} (fragment cleared)`, st);
+    await ctx.close();
+  }
+  for (const pth of ['/', '/palomas/']) {
+    for (const frag of ['#staffTest=', '#staffTest', '#stafftest=' + encodeURIComponent(UITOK), '#STAFFTEST=' + encodeURIComponent(UITOK), '#staffTest=%E0%A4%A', '#staffTest=%20%20', '#staff', '#Staff-test=' + encodeURIComponent(UITOK)]) {
+      const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+      const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+      const checks = []; page.on('request', (r) => { if (/staff-test\/check/.test(r.url())) checks.push(r.postData()); });
+      await page.goto(BASE + pth + frag); await page.waitForTimeout(700);
+      const st = await stateOf(page);
+      ok(st.banner === 'invalid' && !/#/.test(st.url) && checks.length === 0, `B1: mangled staff fragment ${pth}${frag.replace(encodeURIComponent(UITOK), '<valid>')} => invalid block, fragment cleared, nothing sent`, [st, checks.length]);
+      await ctx.close();
+    }
+  }
+  {
+    // A non-staff fragment is left alone (normal shopper, no block).
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+    await page.goto(BASE + '/'); await page.waitForTimeout(500); await page.goto(BASE + '/#top'); await page.waitForTimeout(700);
+    const st = await stateOf(page);
+    ok(st.banner === 'none', 'a non-staff fragment (#top) is a normal page, no block', st);
+    await ctx.close();
+  }
+  for (const pth of ['/', '/palomas/']) {
+    // N14: the block is modal: focus starts on its button and Tab never reaches the page behind it (the rest is inert).
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+    await page.goto(BASE + pth + '#staffTest=wrong-token-0123456789abcdefgh'); await settle(page); await page.waitForTimeout(300);
+    const inside = [];
+    for (let i = 0; i < 8; i++) { inside.push(await page.evaluate(() => { const b = document.querySelector('[data-staff-test-banner]'); const a = document.activeElement; return !a || a === document.body || b.contains(a); })); await page.keyboard.press('Tab'); }
+    const inertAll = await page.evaluate(() => [...document.body.children].filter((c) => !c.hasAttribute('data-staff-test-banner') && c.tagName !== 'SCRIPT').every((c) => c.inert));
+    const first = await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-staff-real'));
+    ok(inside.every(Boolean) && inertAll && first, `N14 ${pth}: focus starts on "Start a real booking instead", Tab never leaves the block, everything behind it is inert`, [inside, inertAll, first]);
+    await ctx.close();
+  }
+  {
+    // N13: Paloma's with the block removed by hand (DevTools): "Pay & lock in delivery" shows the block message and puts the block back; no order call.
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+    let posts = 0; page.on('request', (r) => { if (/\/api\/palomas\/orders/.test(r.url()) && r.method() === 'POST') posts++; });
+    await palToReview(page, ++pn, { staff: 'wrong-token-0123456789abcdefgh', after: async (pg) => {
+      await pg.waitForFunction(() => { const b = document.querySelector('[data-staff-test-banner]'); return b && b.dataset.state === 'invalid'; }, null, { timeout: 8000 });
+      await pg.evaluate(() => document.querySelector('[data-staff-test-banner]').remove()); await pg.waitForTimeout(100);
+      await pg.evaluate(() => { for (const c of document.body.children) { c.inert = false; c.removeAttribute('aria-hidden'); } });
+    } });
+    await page.evaluate(() => { for (const c of document.body.children) { c.inert = false; c.removeAttribute('aria-hidden'); } });
+    await page.click('#place'); await page.waitForTimeout(800);
+    const t = ((await page.textContent('#sumBody')) || '').replace(/\s+/g, ' ');
+    const back = await page.evaluate(() => { const b = document.querySelector('[data-staff-test-banner]'); return b && b.dataset.state === 'invalid'; });
+    ok(/Test link invalid or expired\. No order was placed\./.test(t) && back && posts === 0, "N13 Paloma's: with the block removed by hand, the Pay button shows the block message and the block returns; no order call", [back, posts, t.slice(0, 120)]);
     await ctx.close();
   }
   ok(/STAFF\.valid \? \['Book test \(nothing charged\)', 'Book test'\]/.test(fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8')), 'main page: with a valid staff link the Pay button reads "Book test (nothing charged)" (same label rule as Paloma\'s)');
