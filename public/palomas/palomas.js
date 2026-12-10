@@ -46,15 +46,15 @@ const multiChecks = () => {
     const out = []; const groups = new Map();
     S.items.forEach((i, k) => {
       const mc0 = i.multiCheck; if (!mc0) return;
-      const mc = mc0.choice === 'ignored' && (i.qty || 1) > 1 ? { ...mc0, choice: 'split' } : mc0; // the customer raised the Qty themselves: counted
+      const qn = Math.max(1, Number(i.qty) || 1); const mc = mc0.choice === 'ignored' && qn > 1 ? { ...mc0, choice: 'split' } : mc0; // the customer raised the Qty themselves: counted
       if (mc.choice === 'split') {
         let g = groups.get(mc.gid);
         if (!g) { g = { id: mc.gid, piece: k + 1, pieces: 0, choice: 'split', kind: mc.kind || '', n: mc.n, min: mc.min, cap: MULTI_LINE_MAX, included: 0, partial: !!mc.partial, desc: mc.desc, valueTbc: [] }; groups.set(mc.gid, g); out.push(g); }
-        g.pieces++; g.included += i.qty || 1; return;
+        g.pieces++; g.included += qn; return;
       }
-      out.push({ id: mc.gid, piece: k + 1, pieces: 1, choice: mc.choice, kind: mc.kind || '', n: mc.n, min: mc.min, included: i.qty || 1, cap: MULTI_LINE_MAX, desc: mc.desc, valueTbc: [] });
+      out.push({ id: mc.gid, piece: k + 1, pieces: 1, choice: mc.choice, kind: mc.kind || '', n: mc.n, min: mc.min, included: qn, cap: MULTI_LINE_MAX, desc: mc.desc, valueTbc: [] });
     });
-    return window.CADMulti ? window.CADMulti.normalize(out, S.items.reduce((a, it) => a + (it.qty || 1), 0)) : out; // what the order holds decides: fewer pieces than the text says, or an unclear count with one piece, waits for the team
+    return window.CADMulti ? window.CADMulti.normalize(out, null, { perLine: true }) : out; // 99 is a per-line Qty limit (customers add lines), so the order's total Qty is never compared to it // what the order holds decides: fewer pieces than the text says, or an unclear count with one piece, waits for the team
   } catch (_) { return []; }
 };
 const multiHold = () => { try { return !!(window.CADMulti && window.CADMulti.needsHold(multiChecks())); } catch (_) { return false; } };
@@ -77,9 +77,17 @@ const multiHoldHtml = () => {
         <span class="multi-btns"><button type="button" class="btn ghost" data-pmultione="${esc(c.id)}">It’s just one item</button>${canQty ? `<button type="button" class="btn ghost" data-pmultiqty="${esc(c.id)}" data-n="${c.n}">Set Qty to ${c.n}</button>` : ''}<button type="button" class="btn ghost" data-pmultiedit="${esc(c.id)}">Edit this item</button></span></div>`;
     }).join('');
     // Fewer pieces than the description says (Qty lowered, or lines removed): held until the customer adds them back or books only those on purpose.
-    h += cs.filter((c) => c.choice !== 'ignored' && c.over > 0 && !c.partial && c.short).map((c) => `<div class="multi-note multi-hold" role="status" data-pmultihold="${esc(c.id)}"><b>Your description says ${c.over} pieces, but this order has ${c.included}.</b> Item ${c.piece} says “${esc(String(c.desc).slice(0, 80))}”. We’ll send this as a quote request so our team can confirm all ${c.over} before anything is charged. You can also set the Qty to ${c.over}, or book just these ${c.included}.
-        <span class="multi-btns">${c.over <= MULTI_LINE_MAX ? `<button type="button" class="btn ghost" data-pmultiqty="${esc(c.id)}" data-n="${c.over}">Set Qty to ${c.over}</button>` : ''}<button type="button" class="btn ghost" data-pmultipartial="${esc(c.id)}">Book only these ${c.included}</button><button type="button" class="btn ghost" data-pmultiedit="${esc(c.id)}">Edit this item</button></span></div>`).join('');
-    h += cs.filter((c) => c.over > 0 && c.partial).map((c) => `<div class="multi-note" role="status" data-pmultipartialnote="${esc(c.id)}"><b>Booking ${c.included} of ${c.over} pieces.</b> The other ${c.over - c.included} aren’t included in this price. <button type="button" class="link" data-pmultiundo="${esc(c.id)}">Send all ${c.over} as a quote request instead</button></div>`).join('');
+    // 99 is the limit PER LINE, so the way to add more is a higher Qty (up to 99) or another line for the rest.
+    h += cs.filter((c) => c.choice !== 'ignored' && c.over > 0 && !c.partial && c.short).map((c) => {
+      const rest = c.over - c.included;
+      const fix = c.over <= MULTI_LINE_MAX ? `Raise the Qty to ${c.over} or add another line for the rest` : `One line holds up to ${MULTI_LINE_MAX}, so use a Qty of ${MULTI_LINE_MAX} and add another line for the rest`;
+      return `<div class="multi-note multi-hold" role="status" data-pmultihold="${esc(c.id)}"><b>Your description says ${c.over} pieces, but this order has ${c.included}.</b> Item ${c.piece} says “${esc(String(c.desc).slice(0, 80))}”. ${fix}, or book just ${c.included === 1 ? 'this one' : `these ${c.included}`}. Until then we’ll send this as a quote request so our team can confirm all ${c.over} before anything is charged.
+        <span class="multi-btns"><button type="button" class="btn ghost" data-pmultiqty="${esc(c.id)}" data-n="${c.over}">${c.over <= MULTI_LINE_MAX ? `Set Qty to ${c.over}` : `Make this ${c.over} pieces`}</button><button type="button" class="btn ghost" data-pmultipartial="${esc(c.id)}">Book only ${c.included === 1 ? 'this one' : `these ${c.included}`}</button><button type="button" class="btn ghost" data-pmultiedit="${esc(c.id)}">Edit this item</button></span></div>`;
+    }).join('');
+    // More pieces than the form can book online (not fixable here): always a quote request, so the order never sits held with no explanation.
+    h += cs.filter((c) => c.choice !== 'ignored' && c.over > 0 && !c.partial && !c.short).map((c) => `<div class="multi-note multi-hold" role="status" data-pmultihold="${esc(c.id)}"><b>${c.over} pieces is more than we can book online.</b> Item ${c.piece} says “${esc(String(c.desc).slice(0, 80))}”. We’ll send this as a quote request so our team can confirm the full count and the price. Nothing is charged until it’s confirmed. You can also book just ${c.included === 1 ? 'the one' : `the ${c.included}`} in this order.
+        <span class="multi-btns"><button type="button" class="btn ghost" data-pmultipartial="${esc(c.id)}">Book only ${c.included === 1 ? 'this one' : `these ${c.included}`}</button><button type="button" class="btn ghost" data-pmultiedit="${esc(c.id)}">Edit this item</button></span></div>`).join('');
+    h += cs.filter((c) => c.over > 0 && c.partial).map((c) => `<div class="multi-note" role="status" data-pmultipartialnote="${esc(c.id)}"><b>Booking ${c.included} of ${c.over} pieces.</b> The other ${c.over - c.included} ${c.over - c.included === 1 ? 'isn’t' : 'aren’t'} included in this price. <button type="button" class="link" data-pmultiundo="${esc(c.id)}">Send all ${c.over} as a quote request instead</button></div>`).join('');
     return h;
   } catch (_) { return ''; }
 };
@@ -405,8 +413,9 @@ function renderSummary() {
     if (S.installUpsell !== 'ask') html += `<div class="sl big rule"><span>${esc(q.totalLabel || 'Total')}</span><span class="a">${q.standard !== q.total ? `<s>${usd(q.standard)}</s>` : ''}${usd(q.total)}</span></div>`;
     html += staffBlock(q);
     if (q.notes && q.notes.length) html += q.notes.filter((n) => !/access/i.test(n)).map((n) => `<p class="mini">${esc(n)}</p>`).join('');
-    barTotal.textContent = S.quoteBusy ? 'Updating…' : usd(q.total);
+    barTotal.textContent = S.quoteBusy ? 'Updating…' : isQuoteRequest() ? usd(0) : usd(q.total); // a quote request charges nothing now: the bar says $0 due now, not the estimate
   }
+  { const bl = $('#barTot .bar-l'); if (bl) bl.textContent = !q.special && isQuoteRequest() ? 'Due now' : 'Total'; }
   $('#barTot').hidden = false;
   const errs = S.showErrors ? problems() : [];
   if (errs.length) html += `<div class="errs" role="alert"><b>Still needed:</b>${errs.map((e) => esc(e.msg)).join(' · ')}</div>`;
@@ -1243,7 +1252,16 @@ function bind() {
       const it = S.items.find((x) => x.multiCheck && x.multiCheck.gid === id); if (!it) return;
       if (b.dataset.pmultione) { it.multiCheck.choice = 'one'; renderItems(); scheduleQuote(); return; }
       if (b.dataset.pmultipartial || b.dataset.pmultiundo) { it.multiCheck.partial = !!b.dataset.pmultipartial; renderItems(); scheduleQuote(); return; }
-      if (b.dataset.pmultiqty) { it.qty = Math.min(MULTI_LINE_MAX, Math.max(1, Number(b.dataset.n) || 1)); it.multiCheck.choice = 'split'; itemsChanged(true); return; }
+      if (b.dataset.pmultiqty) {
+        // Add the missing pieces: raise the Qty on the lines of this item (up to 99 each), then add extra lines for the rest (same details). Never removes anything.
+        const want = Math.max(1, Number(b.dataset.n) || 1); it.multiCheck.choice = 'split';
+        const grp = S.items.filter((x) => x.multiCheck && x.multiCheck.gid === id);
+        let need = want - grp.reduce((a, x) => a + Math.max(1, Number(x.qty) || 1), 0);
+        grp.forEach((x) => { const q = Math.max(1, Number(x.qty) || 1); const add = Math.max(0, Math.min(MULTI_LINE_MAX - q, need)); x.qty = q + add; need -= add; syncPanelValue(x); });
+        const lastG = grp[grp.length - 1]; let at = S.items.indexOf(lastG);
+        while (need > 0 && S.items.length < 60) { const q = Math.min(MULTI_LINE_MAX, need); need -= q; S.items.splice(++at, 0, { ...lastG, uid: uid++, qty: q, catalogId: 'custom-' + uid }); }
+        itemsChanged(true); return;
+      }
       S.items.splice(S.items.indexOf(it), 1); itemsChanged(true); const f = $('#cName'); if (f) { f.value = it.name; f.focus(); f.dispatchEvent(new Event('input')); f.scrollIntoView({ block: 'center' }); }
     } catch (_) { /* ignore */ }
   });
@@ -1268,7 +1286,7 @@ function bind() {
         multi.nudged = true; paintMulti(); const nb = $('#cMulti [data-multinote]'); if (nb) { nb.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
       }
       const gid = multiGid();
-      if (r && multi.plan) { mchk = { gid, desc: n.slice(0, 200), text: r.text, n: r.n, min: r.min, kind: r.kind, choice: multi.plan.hold ? 'ignored' : 'split' }; lines = multi.plan.lines; }
+      if (r && multi.plan) { mchk = { gid, desc: n.slice(0, 200), text: r.text, n: r.n, min: r.min, kind: r.kind, choice: 'split' }; lines = multi.plan.lines; }
       else if (r) mchk = { gid, desc: n.slice(0, 200), text: r.text, n: r.n, min: r.min, kind: r.kind, choice: 'ignored' }; // a second Add without answering: the order waits for the team
       else if (multi.choice && multi.desc === n) mchk = { gid, desc: n.slice(0, 200), text: n, n: multi.n, kind: multi.kind, choice: multi.choice };
     } catch (_) { mchk = null; lines = [1]; }
@@ -1310,7 +1328,7 @@ function bind() {
     if (f === 'qty') { it.qty = Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 1)); }
     else it[f] = e.target.value;
     if (f === 'valueTotal' || f === 'qty') syncPanelValue(it);
-    if (f === 'qty') refreshHolds();
+    if (f === 'qty') { refreshHolds(); $('#itemCount').textContent = S.items.length ? `(${S.items.reduce((s, i) => s + i.qty, 0)})` : ''; } // typed Qty: keep the "Your items (N)" count in step
     if (f === 'value' || f === 'valueTotal') { const vh = e.target.closest('.irow') && e.target.closest('.irow').querySelector('[data-valhint]'); if (vh) vh.textContent = f === 'valueTotal' ? panelHint(it) : valueHint(it); }
     scheduleQuote(); if (f === 'qty') scheduleAvail(); renderCatalog();
   });

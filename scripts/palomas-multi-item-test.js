@@ -84,6 +84,19 @@ const SHOTS = process.env.SHOTS || '';
   const cb = capBodies[capBodies.length - 1];
   const sp = cb && (cb.multi_item_checks || []).find((c) => c.choice === 'split' && c.n === 150);
   ok(sp && sp.included === 150 && sp.pieces === 2 && !sp.over, 'the 150-piece split is recorded once (2 lines, 150 included), no over-limit flag: ' + JSON.stringify(sp));
+  { // Round 3c: lower the last line (99 + 40 = 139 of 150): COUNT SHORT card, plain wording, no "insurance", and one tap restores all 150 on 99 + 51
+    await page.locator('#items [data-f="qty"]').last().fill('40'); await page.keyboard.press('Tab'); await page.waitForTimeout(500);
+    const card = (await page.locator('[data-pmultihold]').count()) ? (await page.locator('[data-pmultihold]').first().innerText()).replace(/\s+/g, ' ') : '';
+    ok(/says 150 pieces, but this order has 139/.test(card) && /One line holds up to 99/.test(card) && /add another line for the rest/.test(card) && /Make this 150 pieces/.test(card) && !/OVER LIMIT|insurance/i.test(card), 'short 99 + 40: COUNT SHORT card tells them to use Qty 99 and add a line: ' + card.slice(0, 260));
+    await page.click('[data-pmultiqty]'); await page.waitForTimeout(500);
+    it = await items(page); ok(it.slice(-2).map((x) => x.qty).join('+') === '99+51' && (await page.locator('[data-pmultihold]').count()) === 0, 'Make this 150 pieces raises the lines to 99 + 51 and clears the hold (got ' + it.slice(-2).map((x) => x.qty).join('+') + ')');
+    { const bar = (await page.locator('#barTot').innerText()).replace(/\s+/g, ' '); ok(/Total/i.test(bar) && !/Due now/i.test(bar), 'not held again: the bar is back to the order total: ' + bar); }
+    await page.fill('#cName', '1000 brass lamps'); await dims(page); await page.waitForTimeout(150);
+    t = await notice(page); ok(/may be 1000 pieces/.test(t) && /Send as a quote request/.test(t), '1000 pieces: notice offers a quote request: ' + t);
+    await page.click('[data-multisplit]'); await page.waitForTimeout(500);
+    const big = (await page.locator('[data-pmultihold]').count()) ? (await page.locator('[data-pmultihold]').last().innerText()).replace(/\s+/g, ' ') : '';
+    ok(/1000 pieces is more than we can book online/.test(big) && /quote request/.test(big) && /Nothing is charged/.test(big) && !/insurance/i.test(big), 'over the online limit: an OVER LIMIT hold card explains it (never a held order with no card): ' + big.slice(0, 260));
+    { const bar = (await page.locator('#barTot').innerText()).replace(/\s+/g, ' '); ok(/Due now/i.test(bar) && /\$0\b/.test(bar) && !/Total/i.test(bar), "a held (quote request) order: the sticky bar says Due now $0, not a total due: " + bar); } }
   await page.fill('#cName', '3 framed prints'); await page.selectOption('#cKind', { label: 'Wall Decor' }).catch(() => {}); await page.waitForTimeout(150);
   t = await notice(page); ok(/may be 3 pieces/.test(t), 'wall decor kind keeps "set of / N prints" detection');
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join('; ') : ''));
@@ -121,6 +134,33 @@ const SHOTS = process.env.SHOTS || '';
     const b2s = mk({ qty: 2 }, 'stale2'); delete b2s.multi_item_checks; delete b2s.multi_item_text; delete b2s.multi_item_dismissed; x = await send(b2s); ok(x.status === 200 && x.j.order && x.j.order.multiItemCheck && x.j.order.multiItemCheck.hold === true, 'server: no checks, name says 3, Qty 2: held');
     const b3s = mk({ qty: 3 }, 'stale3'); delete b3s.multi_item_checks; delete b3s.multi_item_text; delete b3s.multi_item_dismissed; x = await send(b3s); ok(x.status === 200 && x.j.order && x.j.order && !x.j.order.multiItemCheck, 'server: no checks, name says 3 and Qty is 3: nothing to flag');
     const b4 = { ...mk({}, 'lines61'), items: Array.from({ length: 61 }, (_, k) => ({ ...body.items[0], name: 'Bench ' + k })) }; x = await send(b4); ok(x.status === 400, 'server: 61 lines are refused (60-line cap) whatever the flags are'); }
+
+  // Round 3c: 99 is a per-LINE Qty limit; the order's total Qty is never compared to it. Server labels with and without a prefilled `over`, a stale short:true, and 99 + 51 pricing.
+  { const send = async (b) => { const x = await fetch(BASE + '/api/palomas/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return { status: x.status, j: await x.json().catch(() => ({})) }; };
+    const lab = (o) => { const t = (o && o.multiItemCheck && o.multiItemCheck.text) || ''; return /COUNT SHORT/.test(t) ? 'COUNT SHORT' : /OVER LIMIT/.test(t) ? 'OVER LIMIT' : /NOT ANSWERED/.test(t) ? 'NOT ANSWERED' : t ? 'other' : 'none'; };
+    let seqc = 0; const ln = (name, qty) => ({ ...body.items[0], name, qty, catalogId: 'custom-r3c' + (seqc++) });
+    const mkc = (items, c) => ({ ...body, multi_item_dismissed: undefined, multi_item_text: undefined, quoteOnly: true, items, delivery: { ...body.delivery, notes: 'r3c ' + (seqc++) + ' ' + Date.now() }, multi_item_checks: c ? [{ id: 'g' + seqc, piece: 1, pieces: 1, choice: 'split', kind: 'count', n: 3, included: 1, cap: 99, partial: false, desc: '3 copper benches', valueTbc: [], ...c }] : undefined });
+    const cases = [ // [other Qty on separate lines, check overrides, expected]
+      [0, {}, 'COUNT SHORT'], [97, {}, 'COUNT SHORT'], [98, {}, 'COUNT SHORT'], [99, {}, 'COUNT SHORT'], [0, { over: 3 }, 'COUNT SHORT'], [98, { over: 3 }, 'COUNT SHORT'], [99, { over: 3, short: true }, 'COUNT SHORT'],
+      [0, { n: 150, desc: '150 brass lamps' }, 'COUNT SHORT'], [0, { n: 150, over: 150, desc: '150 brass lamps' }, 'COUNT SHORT'], [0, { n: 1000, desc: '1000 brass lamps' }, 'OVER LIMIT'], [0, { n: 1000, over: 1000, short: true, desc: '1000 brass lamps' }, 'OVER LIMIT'] ];
+    for (const [others, over, want] of cases) {
+      const its = [ln(over.desc || '3 copper benches', 1), ...(others ? [ln('Other bench', others)] : [])];
+      const x = await send(mkc(its, over)); const o = x.j.order || {};
+      ok(x.status === 200 && lab(o) === want && o.multiItemCheck && o.multiItemCheck.hold === true, `server: ${over.desc || '3 benches'} Qty 1 + ${others} on other lines, ${JSON.stringify(over)} => ${want} (got ${lab(o)}), held`);
+    }
+    // 150 entered as 99 + 51: complete, not held, and priced as 150 pieces
+    const big = [ln('brass lamps', 99), ln('brass lamps', 51)].map((i) => ({ ...i, value: '1000' })); const ck = { n: 150, pieces: 2, included: 150, desc: '150 brass lamps' };
+    for (const withChecks of [true, false]) {
+      const b = { ...mkc(big, withChecks ? ck : null), quoteOnly: false }; if (!withChecks) { b.items[0].name = '150 brass lamps'; b.items[1].name = '150 brass lamps'; }
+      const q = await fetch(BASE + '/api/palomas/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()).catch(() => ({}));
+      const x = await send(b); const o = x.j.order || {};
+      ok(x.status === 200 && !(o.multiItemCheck && (o.multiItemCheck.hold || /NOT ANSWERED|COUNT SHORT|OVER LIMIT/.test(o.multiItemCheck.text || ''))), `server: 150 lamps as 99 + 51 ${withChecks ? 'with its check' : 'with no checks (stale client)'}: not held, no flag (status ${o.status}, ${lab(o)} ${JSON.stringify(o.multiItemCheck || null).slice(0, 300)})`);
+      const tot = q.total != null ? q.total : q.dueNow; const prot = JSON.stringify(q.protection || {});
+      ok(tot === 49500 && /150000/.test(prot), `quote: 150 as 99 + 51 prices all 150 (total ${tot}, protection ${prot.slice(0, 80)})`);
+    }
+    // one normal item: same price as before
+    const q1 = await fetch(BASE + '/api/palomas/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...mkc([{ ...ln('Copper bench', 1), value: '1200' }], null), quoteOnly: false }) }).then((r) => r.json()).catch(() => ({}));
+    ok(Number(q1.total) === 365, 'a normal single item checks out at the same price as 9ff6248 (total ' + q1.total + ', want 365)'); }
   const body2 = { ...body, items: body.items.map((i) => ({ ...i, name: 'Copper bench' })), delivery: { ...body.delivery, notes: 'multi-item test no flag ' + Date.now() } }; delete body2.multi_item_dismissed; delete body2.multi_item_text; delete body2.multi_item_checks;
   const r2 = await fetch(BASE + '/api/palomas/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body2) }); const j2 = await r2.json().catch(() => ({}));
   ok(r2.status === 200 && j2.order && !j2.order.multiItemCheck && !/CHECK PIECE COUNT/.test(JSON.stringify(require('../lib/schedule').rowsForOrder(j2.order))), 'an order without the dismissal has no flag (no false CHECK PIECE COUNT)');

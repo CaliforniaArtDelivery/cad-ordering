@@ -42,14 +42,14 @@ const multiChecksFrom = (b, label) => {
       desc: String(c.desc || '').replace(/[\r\n]+/g, ' ').slice(0, 200), valueTbc: (Array.isArray(c.valueTbc) ? c.valueTbc : []).map((x) => int(x, 99)).filter(Boolean).slice(0, 60),
     };
   });
-  checks = CADMulti.normalize(checks, items.length ? (pal ? items.reduce((a, it) => a + qtyOf(it), 0) : items.length) : null);
+  checks = CADMulti.normalize(checks, items.length ? items.length : null, pal ? { perLine: true } : undefined); // main: the 60-piece cap is for the whole order; Paloma's: 99 is a per-line Qty limit (customers add lines), so no order-wide total
   // Backstop: a piece whose description signals several pieces, and that no check covers, is an unanswered notice.
   try {
     items.slice(0, 100).forEach((it, i) => {
       if (checks.length >= 60) return;
       if (checks.some((c) => c.piece <= i + 1 && i + 1 < c.piece + c.pieces)) return;
       let desc, r;
-      if (pal) { if (!it.custom) return; desc = String(it.name || '').trim(); r = desc && CADMulti.detect(desc, { skipSets: !(['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mirror'].includes(it.kind) || /^(painting|photograph|print|drawing|canvas|poster|wall art)/i.test(String(it.kind || ''))) }); if (r && r.n && r.n === qtyOf(it) && r.kind !== 'panels' && r.kind !== 'list') return; }
+      if (pal) { if (!it.custom) return; desc = String(it.name || '').trim(); r = desc && CADMulti.detect(desc, { skipSets: !(['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mirror'].includes(it.kind) || /^(painting|photograph|print|drawing|canvas|poster|wall art)/i.test(String(it.kind || ''))) }); if (r && r.n && r.kind !== 'panels' && r.kind !== 'list' && (r.n === qtyOf(it) || r.n === items.filter((x) => x && x.custom && String(x.name || '').trim().toLowerCase() === desc.toLowerCase()).reduce((a, x) => a + qtyOf(x), 0))) return; } // a count above one line's Qty is covered when the lines of the same name add up to it (99 + 51 = 150)
       else { if (it.type === 'custom') return; desc = String(it.description || '').trim(); r = desc && CADMulti.detect(desc, { skipSets: it.type === 'furniture' || it.type === 'decor' }); if (r && r.n != null && /\(set of (\d+)\)/i.test(String(it.furnitureKind || '')) && it.type === 'furniture') r = null; }
       if (!r) return;
       checks.push({ id: 'srv' + (i + 1), piece: i + 1, pieces: 1, choice: 'ignored', kind: String(r.kind || '').slice(0, 12), n: r.n || null, min: r.min || null, over: 0, included: 1, cap: pal ? 99 : 60, partial: false, desc: desc.slice(0, 200), valueTbc: [], server: true });

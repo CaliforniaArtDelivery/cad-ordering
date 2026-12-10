@@ -2427,18 +2427,19 @@ let qTimer, qSeq = 0, quotePending = false;
 function paintEstimate() {
   const el = $('#estTotal'), lbl = $('#estLabel');
   const q = existing ? existing.quote : quoteData;
-  const name = STEPS[step];
+  const name = STEPS[step]; let quoteBar = false;
   { const pn = $('#estNote'); if (pn) pn.hidden = true; }
   if (!S.service && !existing) { el.textContent = '—'; lbl.textContent = 'Total'; return; }
   if ((!existing && isShip()) || (q && q.shipping && !q.approvedPrice)) { el.textContent = 'Quote'; lbl.textContent = 'Shipping'; paintButton(); return; }
   if (!q) return;
   if (isQuote(q) && !q.tripPremium) { el.textContent = 'Quote'; lbl.textContent = 'Priced by CAD'; }
   else if (isQuote(q) && q.quoteRange) { el.textContent = `${fmt(q.quoteRange.low)}–${fmt(q.quoteRange.high)}`; lbl.textContent = 'Price range'; }
+  else if (name === 'Pay' && isQuoteRequest()) { el.textContent = fmt(0); lbl.textContent = 'Due now'; quoteBar = true; } // a held order goes to the team as a quote request: nothing is charged now
   else if (name === 'Pay') { el.textContent = fmt(q.dueNow); lbl.textContent = accessTbc(q) ? 'Due today (base)' : q.paymentPlan === 'deposit' ? 'Due today (50%)' : 'Total due'; }
   else { el.textContent = fmt(q.total); lbl.textContent = name === 'What' ? 'Total so far' : accessTbc(q) ? 'Total (base)' : 'Total'; }
   el.classList.toggle('long', el.textContent.length > 9 && el.textContent.length <= 13); el.classList.toggle('xlong', el.textContent.length > 13);
   // The bar's price includes the protection charge (unless declined): say so under it.
-  const pn = $('#estNote'); if (pn) { const on = !!(q.protection && q.protection.amount > 0 && !isQuote(q)); pn.hidden = !on; pn.textContent = on ? PROTECTION_DOCK : ''; }
+  const pn = $('#estNote'); if (pn) { const on = !!(q.protection && q.protection.amount > 0 && !isQuote(q)) || quoteBar; pn.hidden = !on; pn.textContent = quoteBar ? `Quote request: nothing is charged until approved. Estimate ${fmt(q.total)}.` : on ? PROTECTION_DOCK : ''; }
   // Refresh the value hints on the pieces step once the live quote is in.
   if (name === 'What') S.items.forEach((_, i) => updateItemHints(i));
   paintButton();
@@ -3046,11 +3047,11 @@ function multiHoldCard() {
         const rest = c.over - c.included;
         const short = !!c.short; // fewer pieces than the description says (not an order-limit overflow)
         h += `<div class="card multi-hold" data-multihold="${esc(c.id)}"><h2>${short ? `Your description says ${c.over} pieces, but this order has ${c.included}` : `Only ${c.included} of your ${c.over} pieces fit in this online order`}</h2>
-          <p class="mini">${short ? `The other ${rest} aren’t included in this price. We’ll send this as a quote request so our team can confirm all ${c.over} pieces before anything is charged. You can also add the missing ${rest === 1 ? 'piece' : 'pieces'}, or book just these ${c.included} now.` : `The other ${rest} aren’t included in this price. We’ll send this as a quote request so our team can confirm all ${c.over} pieces before anything is charged. Or you can book just these ${c.included} now.`}</p>
-          <div class="multi-btns"><button type="button" class="pill-btn" data-multipartial="${esc(c.id)}">Book only these ${c.included}</button><button type="button" class="pill-btn" data-fixpiece="${idx}" data-fixpanel="pieces-more">Review pieces</button></div></div>`;
+          <p class="mini">${short ? `The other ${rest} ${rest === 1 ? 'isn’t' : 'aren’t'} included in this price. We’ll send this as a quote request so our team can confirm all ${c.over} pieces before anything is charged. You can also add the missing ${rest === 1 ? 'piece' : 'pieces'}, or book just ${c.included === 1 ? 'this one' : `these ${c.included}`} now.` : `The other ${rest} ${rest === 1 ? 'isn’t' : 'aren’t'} included in this price. We’ll send this as a quote request so our team can confirm all ${c.over} pieces before anything is charged. Or you can book just ${c.included === 1 ? 'this one' : `these ${c.included}`} now.`}</p>
+          <div class="multi-btns"><button type="button" class="pill-btn" data-multipartial="${esc(c.id)}">Book only ${c.included === 1 ? 'this one' : `these ${c.included}`}</button><button type="button" class="pill-btn" data-fixpiece="${idx}" data-fixpanel="pieces-more">Review pieces</button></div></div>`;
       }
     });
-    partial.forEach((c) => { h += `<div class="note multi-note" data-multipartialnote="${esc(c.id)}"><b>Booking ${c.included} of ${c.over} pieces.</b> The other ${c.over - c.included} aren’t included in this price. <button type="button" class="link" data-multiundopartial="${esc(c.id)}">Send all ${c.over} as a quote request instead</button></div>`; });
+    partial.forEach((c) => { h += `<div class="note multi-note" data-multipartialnote="${esc(c.id)}"><b>Booking ${c.included} of ${c.over} pieces.</b> The other ${c.over - c.included} ${c.over - c.included === 1 ? 'isn’t' : 'aren’t'} included in this price. <button type="button" class="link" data-multiundopartial="${esc(c.id)}">Send all ${c.over} as a quote request instead</button></div>`; });
     return h;
   } catch (_) { return ''; }
 }

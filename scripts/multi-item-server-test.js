@@ -105,5 +105,26 @@ const chk = (o = {}) => ({ id: 'g' + (seq++), piece: 1, pieces: 1, choice: 'igno
     ok(/OVER LIMIT/.test(t) && /40/.test(t) && /NOT ANSWERED/.test(t), 'the line keeps NOT ANSWERED and the OVER LIMIT for piece 40 (kind and piece number)', t);
     ok(row.includes('OVER LIMIT') && row.includes('NOT ANSWERED') && dg.includes('OVER LIMIT') && dg.includes('NOT ANSWERED'), 'Schedule row and team digest both carry them', [row.slice(0, 200)]);
     ok((o.multiItemCheck.checks || []).length === 40 && o.multiItemCheck.checks.some((c) => c.piece === 40 && c.over === 250), 'all 40 structured checks are saved on the order', (o.multiItemCheck.checks || []).length); }
+
+  console.log('\n[10. round 3c: the COUNT SHORT / OVER LIMIT label depends on the cap and the order total, with and without a prefilled `over`, and matches the client]');
+  { const CADMulti = require('../public/multi-item.js');
+    const itemsN = (group, others) => [...Array.from({ length: group }, (_, i) => art(1000, { description: `framed prints (${i + 1} of ${group})` })), ...Array.from({ length: others }, (_, i) => art(500, { description: 'other ' + i }))];
+    const lab = (o) => { const t = (o && o.multiItemCheck && o.multiItemCheck.text) || ''; return /COUNT SHORT/.test(t) ? 'COUNT SHORT' : /OVER LIMIT/.test(t) ? 'OVER LIMIT' : /NOT ANSWERED/.test(t) ? 'NOT ANSWERED' : t ? 'other' : 'none'; };
+    const cases = [ // [group pieces, other pieces, check overrides, expected label]
+      [2, 57, { n: 3 }, 'COUNT SHORT'], [2, 58, { n: 3 }, 'OVER LIMIT'], [2, 57, { n: 3, over: 3, short: true }, 'COUNT SHORT'], [2, 58, { n: 3, over: 3, short: true }, 'OVER LIMIT'],
+      [1, 0, { n: 100, pieces: 1, desc: '100 prints' }, 'OVER LIMIT'], [1, 0, { n: 100, over: 100, pieces: 1, desc: '100 prints' }, 'OVER LIMIT'], [1, 0, { n: 100, over: 100, short: true, pieces: 1 }, 'OVER LIMIT'],
+      [60, 0, { n: 61, pieces: 60, desc: '61 prints' }, 'OVER LIMIT'], [59, 0, { n: 60, pieces: 59, desc: '60 prints' }, 'COUNT SHORT'], [59, 1, { n: 60, pieces: 59, desc: '60 prints' }, 'OVER LIMIT'],
+      [2, 0, { n: 3 }, 'COUNT SHORT'] ]; // (an order of 61+ pieces is refused outright, section 8)
+    for (const [g, others, over, want] of cases) {
+      const c = chk({ choice: 'split', pieces: g, included: g, n: 3, ...over, desc: over.desc || '3 framed prints' });
+      r = await post('/api/orders', body(D, { items: itemsN(g, others), multi_item_checks: [c] })); o = (r.j && r.j.order) || {};
+      const clientLabel = (() => { const [n1] = CADMulti.normalize([{ ...c, included: g }], g + others); return /COUNT SHORT/.test(CADMulti.flagLine([n1])) ? 'COUNT SHORT' : /OVER LIMIT/.test(CADMulti.flagLine([n1])) ? 'OVER LIMIT' : 'none'; })();
+      ok(r.status === 200 && lab(o) === want && clientLabel === want && o.status === 'pending_approval', `main: group ${g} + ${others} other = ${g + others} pieces, ${JSON.stringify(over).slice(0, 60)} => ${want} (server ${lab(o)}, client ${clientLabel}), held`, [r.status, o.status, lab(o), clientLabel, (o.multiItemCheck || {}).text]);
+    }
+    // an unresolved shortfall can never be paid; a normal one-piece order is not held and keeps its price
+    r = await post('/api/orders', body(D, { quoteOnly: false, items: itemsN(2, 0), multi_item_checks: [chk({ choice: 'split', pieces: 2, included: 2, n: 3, desc: '3 framed prints' })] })); o = (r.j && r.j.order) || {};
+    const pay2 = await post('/api/orders/' + o.id + '/pay', {}); ok(o.status === 'pending_approval' && pay2.status === 400, 'an unresolved shortfall goes to a quote and cannot be paid', [o.status, pay2.status]);
+    r = await post('/api/orders', body(D, { quoteOnly: false })); o = (r.j && r.j.order) || {};
+    ok(r.status === 200 && o.status === 'awaiting_payment' && !o.multiItemCheck && o.quote && o.quote.total === 250, 'a normal one-piece order is not held and checks out at the same price as 9ff6248 (want 250, total ' + (o.quote && o.quote.total) + ')', [r.status, o.status]); }
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('CRASH', e); process.exit(2); });

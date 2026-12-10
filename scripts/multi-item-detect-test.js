@@ -1,5 +1,6 @@
 const { detect } = require('../public/multi-item.js');
 const multi = [
+ ['Three (3) framed prints',3],['3 (three) prints',3],['prints (3)',3],['3 framed print',3],['2 mirror',2],['3 piezas',3],['dos espejos',2],['tres cuadros',3],['5 retratos',5],['5 portraits',5],['2 pair of earrings',2],['3 pairs of shoes',3],['dos espejos y una lampara',3],['2 cuadros y 1 espejo',3],
  ['3 cuadros',3],['2 cuadros grandes',2],['Mirror, 2 candle holders, a vase',4],['2 candle holders',2],
  ['15 oil paintings for a gallery wall',15],['3 prints',3],['two mirrors',2],['Set of 3 framed prints',3],['pair of sconces',2],
  ['Several paintings, various sizes',null],['multiple framed photos',null],['various artworks',null],['Prints x3',3],['x 4 canvases',4],
@@ -18,6 +19,7 @@ const multi = [
  ['3 mirrors and a sculpture',4],['3 paintings and 2 mirrors',5],['2 mirrors and several chairs',null],['a mirror and several paintings',null],
 ];
 const single = [
+ 'pair of earrings','Mirror with two candleholders','2 drawer dresser','2-seater sofa','framed prints (1 of 3)','Print 2 of 3','Eames 670 lounge chair','Painting, 24 x 36 canvas','Cuadro, óleo sobre tela',
  'Pair of earrings','Mirror with 2 candle holders','Painting with 2 holders','Cuadro, óleo sobre tela',
  // round 2 false positives: pairs that are one item, attached parts, what the art shows
  'one pair of earrings in a shadow box','candelabra with 5 candlesticks','painting of 2 mirrors','oil painting depicting 5 chairs','Photo of 3 children',
@@ -67,10 +69,38 @@ for (const d of ['2-piece mirror set','6 piece wall art']) { const r = detect(d)
   const n4 = M.normalize([{ choice: 'split', n: 3, kind: 'count', pieces: 1, included: 2, partial: true }])[0]; if (M.needsHold([n4]) || !M.flagged([n4]).length) { bad++; console.log('NORMALIZE partial: not held but flagged', n4); }
   const n5 = M.normalize([{ choice: 'split', n: 3, kind: 'count', pieces: 3, included: 3 }])[0]; if (M.flagged([n5]).length) { bad++; console.log('NORMALIZE complete split is clean', n5); }
   const n6 = M.normalize([{ choice: 'split', n: 2, min: 2, kind: 'list', pieces: 1, included: 2 }])[0]; if (n6.over) { bad++; console.log('NORMALIZE n=2 included=2 clean', n6); }
-  const n7 = M.normalize([{ choice: 'split', n: 3, over: 3, cap: 60, kind: 'count', pieces: 2, included: 2 }], 2)[0]; if (!n7.short || !/COUNT SHORT/.test(M.flagLine([n7]))) { bad++; console.log('NORMALIZE client-set over below the cap is COUNT SHORT, not OVER LIMIT', n7); }
-  const n8 = M.normalize([{ choice: 'split', n: 50, over: 50, cap: 60, kind: 'count', pieces: 30, included: 30 }], 60)[0]; if (n8.short || !/OVER LIMIT/.test(M.flagLine([n8]))) { bad++; console.log('NORMALIZE cap-driven shortfall stays OVER LIMIT', n8); }
-  const n9 = M.normalize([{ choice: 'split', n: 100, over: 100, cap: 60, kind: 'count', pieces: 1, included: 1 }], 1)[0]; if (n9.short || !/OVER LIMIT/.test(M.flagLine([n9]))) { bad++; console.log('NORMALIZE count above the cap stays OVER LIMIT', n9); }
-  const n10 = M.normalize([{ choice: 'split', n: 3, over: 3, cap: 99, kind: 'count', pieces: 1, included: 2 }])[0]; if (!n10.short) { bad++; console.log('NORMALIZE no total: judged by count alone (COUNT SHORT)', n10); }
+  // Round 3c: the COUNT SHORT / OVER LIMIT label is derived fresh from (count, included, total, cap). Every boundary is tested BOTH ways: the shortfall inferred from n alone (no `over`,
+  // what the Paloma's client and a stale tab send) and prefilled (`over` set, what the main client sends), plus a stale `short:true` that must never survive.
+  const label = (c, total, opts) => { const [o] = M.normalize([c], total, opts); const t = M.flagLine([o], { label: 'Item' }); return /COUNT SHORT/.test(t) ? 'COUNT SHORT' : /OVER LIMIT/.test(t) ? 'OVER LIMIT' : /NOT ANSWERED/.test(t) ? 'NOT ANSWERED' : t ? 'other' : 'none'; };
+  const mk = (o) => ({ id: 'x', piece: 1, pieces: 1, choice: 'split', kind: 'count', n: 3, included: 1, cap: 60, partial: false, desc: 'x', valueTbc: [], ...o });
+  const expectL = (name, got, want) => { if (got !== want) { bad++; console.log('LABEL', name, '=> got', got, 'want', want); } };
+  for (const form of ['inferred', 'prefilled', 'stale-short', 'stale-short+prefilled']) {
+    const f = (o) => mk({ ...o, ...(form === 'prefilled' || form === 'stale-short+prefilled' ? { over: o.n } : {}), ...(form.startsWith('stale') ? { short: true } : {}) });
+    // main page: the 60 cap is for the whole order
+    for (const [t, want] of [[1, 'COUNT SHORT'], [58, 'COUNT SHORT'], [59, 'COUNT SHORT'], [60, 'OVER LIMIT'], [61, 'OVER LIMIT'], [null, 'COUNT SHORT'], [undefined, 'COUNT SHORT']]) {
+      expectL(`${form} main n=3 inc=1 total=${t}`, label(f({ n: 3 }), t), want);
+      expectL(`${form} main n=40 inc=1 total=${t}`, label(f({ n: 40 }), t), want);
+      expectL(`${form} main n=60 inc=59 total=${t}`, label(f({ n: 60, included: 59 }), t), want);
+    }
+    for (const [n, inc] of [[61, 60], [61, 1], [100, 1], [150, 1], [1000, 60]]) for (const t of [1, 60, null]) expectL(`${form} main n=${n} inc=${inc} total=${t} (count above the cap)`, label(f({ n, included: inc }), t), 'OVER LIMIT');
+    // Paloma's: 99 is a per-LINE Qty limit, so the order's total Qty is never compared to it (any total, any form)
+    const P = { perLine: true };
+    for (const t of [1, 98, 99, 100, 150, 500, null]) {
+      expectL(`${form} pal n=3 inc=1 total=${t}`, label(f({ n: 3, cap: 99 }), t, P), 'COUNT SHORT');
+      expectL(`${form} pal n=99 inc=98 total=${t}`, label(f({ n: 99, included: 98, cap: 99 }), t, P), 'COUNT SHORT');
+    }
+    for (const n of [100, 150, 999]) expectL(`${form} pal n=${n} inc=1 (add lines)`, label(f({ n, cap: 99 }), 1, P), 'COUNT SHORT');
+    for (const n of [1000, 1500]) expectL(`${form} pal n=${n} inc=1 (more than the form books online)`, label(f({ n, cap: 99 }), 1, P), 'OVER LIMIT');
+    expectL(`${form} pal 150 as 99+51 is complete`, label(f({ n: 150, included: 150, pieces: 2, cap: 99 }), 150, P), 'none');
+  }
+  { const [o] = M.normalize([mk({ n: 3, over: 3, short: true, included: 1 })], 60); if (o.short) { bad++; console.log('NORMALIZE stale short:true survived at the cap', o); } }
+  { const [o] = M.normalize([mk({ n: 3, included: 1 })], 5); if (!o.short || o.over !== 3) { bad++; console.log('NORMALIZE inferred below the cap sets short and over', o); } }
+  expectL('unknown count, 1 piece', label(mk({ n: null, min: 2, kind: 'vague', included: 1 }), 1), 'NOT ANSWERED');
+  expectL('unknown count, 1 piece, total 99 (per line)', label(mk({ n: null, min: 2, kind: 'vague', included: 1, cap: 99 }), 99, { perLine: true }), 'NOT ANSWERED');
+  expectL('unknown count, 2 pieces is answered', label(mk({ n: null, min: 2, kind: 'vague', included: 2 }), 2), 'none');
+  expectL('list n=4, 3 pieces', label(mk({ n: 4, min: 4, kind: 'list', included: 3 }), 3), 'COUNT SHORT');
+  expectL('null n, null total, 1 piece = not a count problem', label(mk({ n: null, min: null, kind: 'count', partial: false, included: 1 }), null), 'NOT ANSWERED');
+  { const [o] = M.normalize([mk({ n: 3, included: 1, partial: true })], 60); if (o.short || !(o.over === 3) || M.needsHold([o])) { bad++; console.log('NORMALIZE partial at the cap stays OVER LIMIT but bookable', o); } }
 }
 for (const [d, n] of multi) { const r = detect(d); const ok = r && r.n === n; if (!ok) { bad++; console.log('MISS ', JSON.stringify(d), '->', JSON.stringify(r), 'want', n); } }
 for (const d of single) { const r = detect(d); if (r) { bad++; console.log('FALSE', JSON.stringify(d), '->', JSON.stringify(r)); } }
