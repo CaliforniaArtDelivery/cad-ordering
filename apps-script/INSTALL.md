@@ -76,3 +76,13 @@ Code.gs now re-checks every `order` / `photo` post itself (looksTest_): a test-l
 server sent live:true. Optional script property `LIVE_ALLOWED_ORIGIN` (e.g. `https://cad-ordering-test.onrender.com`): when set, live writes also need the
 site's `origin`; a post from anywhere else only reaches the TEST copy. The server only sends live:true from Render (or a local mock bridge).
 Update: replace Code.gs > Save > Deploy > Manage deployments > Edit > New version.
+
+## Test capture (Dec 10 2026, CAD-HEIGZL): only the staff test link is a test
+Code.gs `looksTest_` now reroutes to the TEST copy only the test flag, the qa flag, or `staffTest` (set by the site only after the staff
+test link's STAFF_TEST_TOKEN checked out). Guessed markers (555 / repeated-digit phones, "test" names, example.com, a typed "TEST ORDER")
+no longer move an order, so a real client is never silently put on the TEST copy. Every answer now carries `codeGsVersion`
+(`CODE_GS_VERSION`), shown by the site at /api/sync-status → codeGs.
+Done by the CAD Google account (contact@californiaartdelivery.com) in the "CAD online orders bridge" project, BEFORE the site deploy:
+1. Replace all of Code.gs with `apps-script/Code.gs` > Save. (No new permissions, no new script properties.)
+2. Deploy > Manage deployments > pencil (Edit) > Version: New version > Deploy (same /exec URL, so Render's SHEETS_WEBHOOK_URL is unchanged).
+3. After the site deploy, /api/sync-status should show codeGs.upToDate: true.

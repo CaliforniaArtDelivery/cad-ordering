@@ -13,33 +13,51 @@
 
 Steps: push this folder to a GitHub repo → Render → New → Blueprint → pick the repo → Apply.
 
-## Test capture (Dec 10, 2026; CAD-HEIGZL; Dot's review)
-- **Guessed markers never switch a live order into test mode** (`lib/golive-guards.js guessedMarkerHits / staffTestHits / testMarkers`,
-  `lib/schedule.js isTestOrder`, `apps-script/Code.gs looksTest_`). A 555 or repeated-digit phone, the word "test" in a name, an
-  example.com address or notes text, on the payer or anyone else, only makes the order "suspicious": it stays a normal live order
-  (real Stripe checkout, real SCHEDULE). **Only the explicit staff signal flags a test**: the paying customer's email is a team / QA
-  address (californiaartdelivery.com, lockedinmethod.com, qa-, smoke., dot-qa, test@, example.com ...) AND their notes carry "TEST ORDER",
-  together. The staff team discount codes (`team free live`, `team live $1`) are separate explicit mechanisms and are unchanged.
-  With `LIVE_PAYMENTS` off (the test site) the payer's guessed markers still route to the TEST copy so staging keeps working.
-- **Inline phone check** (main page "Let's start with you", Paloma's client step): a payer / client phone that looks fake shows a soft
-  message and an "This is my real number" control; Next is held until the number is fixed or confirmed, then the order goes to the real
+## Test capture (Dec 10, 2026; CAD-HEIGZL; Dot's reviews #1 and #2)
+- **Only the staff test link switches an order into test mode** (no-charge checkout, TEST copy). Staff open
+  `https://<site>/?staffTest=<STAFF_TEST_TOKEN>` (main site) or `https://<site>/palomas?staffTest=<STAFF_TEST_TOKEN>` (Paloma's).
+  The page keeps the token for that browser tab only (sessionStorage `cad-staff-test`), removes it from the address bar, shows a
+  "Staff test link" strip at the top, and sends it with the order (`staffTestToken`, or header `x-cad-staff-test`). The server
+  (`server.js staffTestFrom`, `lib/golive-guards.js staffTokenOk`) compares it with the Render env var **`STAFF_TEST_TOKEN`**
+  (24+ characters; sha256 + constant-time compare) and only then stores `order.staffTest: true`. The token itself is never stored.
+  **Fails closed**: with `STAFF_TEST_TOKEN` unset, too short, or a wrong token, every order is a normal real order.
+  A client cannot set `staffTest` itself (any client-sent `staffTest` is dropped). Rotate the token by changing the env var.
+- **Typed details are never staff authentication**: a team / QA email, a "TEST ORDER" note, a 555 or repeated-digit phone, the word
+  "test" in a name or an example.com address only make an order "suspicious": it stays a normal live order (real Stripe checkout,
+  real SCHEDULE) and the team gets one alert, with a "Likely team test" line for team / QA addresses. The existing team discount codes
+  (`team free live`, `team live $1`) are unchanged and separate. With `LIVE_PAYMENTS` off (the test site) the payer's guessed markers
+  still route to the TEST copy so staging keeps working.
+- **Inline phone check** (main page "Let's start with you", Paloma's client step): a payer / client phone that looks fake shows one soft
+  message and a "This is my real number" control; Next is held until the number is fixed or confirmed, then the order goes to the real
   checkout. The confirmation is stored (`order.contact.phoneConfirmed`) and shown in the alert. A placeholder recipient or pickup phone
   never stops payment.
 - **One alert per flagged or suspicious order** (`lib/test-capture.js`, `server.js possibleRealClientAlert`): subject
-  "POSSIBLE REAL CLIENT – please call to verify: <order id>", with an ORDER REFERENCE (order id, /admin, how to find the schedule row),
-  sent once when the order is created (main page and Paloma's), retried only if the mail bridge fails (30 s, 2 min, 10 min, and on server
-  start). Team / QA addresses add a "Likely team test" line.
-- **Payment wording**: "Paid" / "Total paid" only for a verified payment (Stripe, or Zelle verified by CAD). Explicit tests say
-  "TEST – nothing charged"; an order marked paid without a verified payment says "Needs verification – nothing charged"
-  (`lib/payment-status.js payState`).
-- **List the orders that went down the test path**: `node scripts/list-test-flagged-orders.js [--days 30] [--json] [--file orders.json]`.
-  Read-only (never writes, sends or charges); run it on the host that owns the data disk, e.g. a Render shell.
-- **Deploy order matters**: paste the new `apps-script/Code.gs` into the Apps Script project and redeploy it BEFORE (or together with)
-  the site. An old Code.gs still re-checks the recipient and pickup contacts and quietly writes such a job to the TEST copy.
+  "POSSIBLE REAL CLIENT – please call to verify: <order id>", with an ORDER REFERENCE, sent once when the order is created (main page and
+  Paloma's), retried only if the mail bridge fails (30 s, 2 min, 10 min, and on server start).
+- **Payment wording**: "Paid" / "Total paid" only for a verified payment (Stripe, or Zelle verified by CAD). Staff tests say
+  "TEST – nothing charged"; an order marked paid without a verified payment says "Needs verification – nothing charged"; a $0 team
+  code booking says "No payment due (team test code, nothing charged)" (`lib/payment-status.js`, `lib/email.js NO_PAYMENT_DUE`).
+- **Code.gs version stamp**: `apps-script/Code.gs` has `CODE_GS_VERSION` and returns `codeGsVersion` in every JSON answer (and
+  `version` in the doGet hello). The site logs it once ("Schedule bridge Code.gs version: … (match|EXPECTED …)") and shows it at
+  `/api/sync-status` → `codeGs: { version, expected, upToDate, lastSeenAt }`. An older Code.gs without a stamp shows
+  "none (older Code.gs …)" and keeps working.
+- **List / reconcile the orders that went down the no-charge path**:
+  `node scripts/list-test-flagged-orders.js [--days 30] [--json] [--file orders.json] [--stripe]`. Read-only (never writes, sends or
+  charges); run it where the data disk is, e.g. a Render shell. `--stripe` checks each listed order against Stripe Checkout Sessions
+  (GET `/v1/checkout/sessions` only, matched by `metadata.orderId`) and prints "no Stripe Checkout Session: nothing charged",
+  "not paid" or "PAID IN STRIPE $X (cs_…): money was taken, reconcile this order". Key: **`STRIPE_RECON_KEY`** (preferred: a
+  restricted `rk_live_…` key with Checkout Sessions = Read only) or, if unset, the existing `STRIPE_SECRET_KEY`.
+- **Deploy order matters**: paste the new `apps-script/Code.gs` into the "CAD online orders bridge" project and redeploy it
+  (Deploy > Manage deployments > Edit > New version, same /exec URL) BEFORE the site. An old Code.gs still re-checks guessed markers
+  (recipient phones, "TEST ORDER") and quietly writes such a job to the TEST copy, and it does not know `staffTest`. After deploying,
+  `/api/sync-status` should show `codeGs.upToDate: true`.
+- Tests: `node scripts/test-capture-test.js` (includes the token regression and the [S] staging check: a paid real order lands on
+  SCHEDULE and a staff-link test on the TEST copy through the new Code.gs in the mock bridge, fake live Stripe, no charge),
+  `node scripts/run-with-local-server.js scripts/test-capture-ui-test.js`.
 
 ## Go-live safeguards (Nov 29, 2026; round table CAD-GOLIVE-ROUNDTABLE-001)
 - **QA orders never reach live Stripe** (`lib/golive-guards.js`, `lib/stripe-checkout.js`): with `LIVE_PAYMENTS=1`, an order with
-  the explicit staff test signal (a team / QA email AND a "TEST ORDER" note; since Dec 10 a 555 phone or the word "test" alone no longer counts) or `qa:true` stored at creation is refused
+  the staff test link signal (`staffTest`, set by the server only after STAFF_TEST_TOKEN checks out; since Dec 10 a typed team email, "TEST ORDER" note, 555 phone or the word "test" no longer counts) or `qa:true` stored at creation is refused
   at Pay (403, nothing charged, no Stripe call). `sessionParams` refuses live params for such an order as a second check. The team
   gets one alert per blocked order in case a real client was caught by a marker. `TEST_ONLY_MOCK_AS_LIVE` does not weaken this.
 - **Revalidation at submission and before checkout**: `/api/orders`, `/api/palomas/orders` and `/api/orders/:id/pay` re-read the
