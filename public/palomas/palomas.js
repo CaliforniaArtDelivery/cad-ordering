@@ -49,12 +49,12 @@ const multiChecks = () => {
       const mc = mc0.choice === 'ignored' && (i.qty || 1) > 1 ? { ...mc0, choice: 'split' } : mc0; // the customer raised the Qty themselves: counted
       if (mc.choice === 'split') {
         let g = groups.get(mc.gid);
-        if (!g) { g = { id: mc.gid, piece: k + 1, pieces: 0, choice: 'split', kind: mc.kind || '', n: mc.n, min: mc.min, cap: MULTI_LINE_MAX, included: 0, desc: mc.desc, valueTbc: [] }; groups.set(mc.gid, g); out.push(g); }
+        if (!g) { g = { id: mc.gid, piece: k + 1, pieces: 0, choice: 'split', kind: mc.kind || '', n: mc.n, min: mc.min, cap: MULTI_LINE_MAX, included: 0, partial: !!mc.partial, desc: mc.desc, valueTbc: [] }; groups.set(mc.gid, g); out.push(g); }
         g.pieces++; g.included += i.qty || 1; return;
       }
       out.push({ id: mc.gid, piece: k + 1, pieces: 1, choice: mc.choice, kind: mc.kind || '', n: mc.n, min: mc.min, included: i.qty || 1, cap: MULTI_LINE_MAX, desc: mc.desc, valueTbc: [] });
     });
-    return out;
+    return window.CADMulti ? window.CADMulti.normalize(out) : out; // what the order holds decides: fewer pieces than the text says, or an unclear count with one piece, waits for the team
   } catch (_) { return []; }
 };
 const multiHold = () => { try { return !!(window.CADMulti && window.CADMulti.needsHold(multiChecks())); } catch (_) { return false; } };
@@ -69,12 +69,18 @@ const multiPayload = () => {
 // Shown above the button while the order waits for the team (a skipped notice).
 const multiHoldHtml = () => {
   try {
-    return multiChecks().filter((c) => c.choice === 'ignored').map((c) => {
+    const cs = multiChecks();
+    let h = cs.filter((c) => c.choice === 'ignored').map((c) => {
       const sug = c.n ? `${c.n} pieces` : 'more than one piece';
       const canQty = c.n && c.n > 1 && c.n <= MULTI_LINE_MAX && /^(count|set|pair|times|qty)$/.test(c.kind);
       return `<div class="multi-note multi-hold" role="status" data-pmultihold="${esc(c.id)}"><b>Please confirm the piece count.</b> Item ${c.piece} says “${esc(String(c.desc).slice(0, 80))}”, which looks like ${esc(sug)}, but it’s entered as 1. Until you confirm, we’ll send this as a quote request so our team can check the count. Nothing is charged until it’s confirmed.
         <span class="multi-btns"><button type="button" class="btn ghost" data-pmultione="${esc(c.id)}">It’s just one item</button>${canQty ? `<button type="button" class="btn ghost" data-pmultiqty="${esc(c.id)}" data-n="${c.n}">Set Qty to ${c.n}</button>` : ''}<button type="button" class="btn ghost" data-pmultiedit="${esc(c.id)}">Edit this item</button></span></div>`;
     }).join('');
+    // Fewer pieces than the description says (Qty lowered, or lines removed): held until the customer adds them back or books only those on purpose.
+    h += cs.filter((c) => c.choice !== 'ignored' && c.over > 0 && !c.partial && c.short).map((c) => `<div class="multi-note multi-hold" role="status" data-pmultihold="${esc(c.id)}"><b>Your description says ${c.over} pieces, but this order has ${c.included}.</b> Item ${c.piece} says “${esc(String(c.desc).slice(0, 80))}”. We’ll send this as a quote request so our team can confirm all ${c.over} before anything is charged. You can also set the Qty to ${c.over}, or book just these ${c.included}.
+        <span class="multi-btns">${c.over <= MULTI_LINE_MAX ? `<button type="button" class="btn ghost" data-pmultiqty="${esc(c.id)}" data-n="${c.over}">Set Qty to ${c.over}</button>` : ''}<button type="button" class="btn ghost" data-pmultipartial="${esc(c.id)}">Book only these ${c.included}</button><button type="button" class="btn ghost" data-pmultiedit="${esc(c.id)}">Edit this item</button></span></div>`).join('');
+    h += cs.filter((c) => c.over > 0 && c.partial).map((c) => `<div class="multi-note" role="status" data-pmultipartialnote="${esc(c.id)}"><b>Booking ${c.included} of ${c.over} pieces.</b> The other ${c.over - c.included} aren’t included in this price. <button type="button" class="link" data-pmultiundo="${esc(c.id)}">Send all ${c.over} as a quote request instead</button></div>`).join('');
+    return h;
   } catch (_) { return ''; }
 };
 const payload = (payMode = 'now') => ({
@@ -167,6 +173,10 @@ function addFromCatalog(key) {
   itemsChanged(true);
 }
 const VALUE_PROTECTION_LINE = "Declared value protection: 1% of this piece's declared value";
+// Panels that travel and hang separately are one artwork: the customer gives its value once and each panel carries an even share (never the whole value times the count).
+const panelTotal = (i) => !!(i && i.custom && i.multiCheck && i.multiCheck.kind === 'panels' && i.multiCheck.choice === 'split' && (i.qty || 1) > 1);
+const syncPanelValue = (i) => { if (!panelTotal(i)) return; const t = num(i.valueTotal); i.value = t > 0 ? String(Math.round((t / i.qty) * 100) / 100) : ''; };
+const panelHint = (i) => `Enter the value of the whole artwork once. We divide it across the ${i.qty} panels${num(i.value) > 0 ? ` ($${Math.round(num(i.value) * 100) / 100} each)` : ''}. ${VALUE_PROTECTION_LINE}`;
 const valueHint = (it) => (num((it && it.value) || 0) > 50000 ? 'The value of this one piece.' : VALUE_PROTECTION_LINE);
 function renderItems() {
   const box = $('#items');
@@ -182,14 +192,17 @@ function renderItems() {
         </div>
         ${i.custom ? `<div class="cspec">${[i.w && i.d && i.h ? `<b>${esc(i.w)} × ${esc(i.d)} × ${esc(i.h)} in</b>` : '', i.weightUnsure ? 'weight not sure' : i.weight ? `<b>~${esc(i.weight)} lb</b>` : '', (i.photos || []).length ? `${i.photos.length} photo${i.photos.length > 1 ? 's' : ''}` : i.photoLater ? 'photo to follow' : ''].filter(Boolean).join(' · ')}</div>` : ''}
         ${isMirror(i.kind) && !i.custom ? `<div class="dims">Face size, optional: <input data-f="w" value="${esc(i.w)}" inputmode="numeric" placeholder="W"> × <input data-f="h" value="${esc(i.h)}" inputmode="numeric" placeholder="H"> in</div>` : ''}
-        <div class="dims">Declared value $ <input data-f="value" value="${esc(i.value || '')}" inputmode="decimal" placeholder="e.g. 2500" aria-label="Declared value for ${esc(i.name)}"></div>
-        <p class="info-note" data-valhint>${esc(valueHint(i))}</p>
+        ${panelTotal(i) ? `<div class="dims">Declared value of the whole artwork $ <input data-f="valueTotal" value="${esc(i.valueTotal || '')}" inputmode="decimal" placeholder="e.g. 3000" aria-label="Declared value of the whole artwork, all ${i.qty} panels, for ${esc(i.name)}"></div>
+        <p class="info-note" data-valhint>${esc(panelHint(i))}</p>`
+        : `<div class="dims">Declared value $ <input data-f="value" value="${esc(i.value || '')}" inputmode="decimal" placeholder="e.g. 2500" aria-label="Declared value for ${esc(i.name)}"></div>
+        <p class="info-note" data-valhint>${esc(valueHint(i))}</p>`}
         ${i.custom && i.weightUnsure ? `<p class="mini">Price may be adjusted once the actual weight is confirmed; we’ll get your approval before charging any additional fees.</p>` : ''}
         ${isMirror(i.kind) ? `<p class="mini">Mirrors and works on panel are often heavier than they look.</p>` : ''}
         <div class="rmrow"><button type="button" class="rm" data-rm="1" aria-label="Remove ${esc(i.name)}"><span aria-hidden="true">✕</span> Remove</button></div>
       </div></div>`;
-  }).join('') + multiHoldHtml();
+  }).join('') + `<div data-multiholds>${multiHoldHtml()}</div>`;
 }
+const refreshHolds = () => { try { const h = document.querySelector('#items [data-multiholds]'); if (h) h.innerHTML = multiHoldHtml(); } catch (_) { /* ignore */ } };
 function itemsChanged(rerenderRows) {
   if (rerenderRows) renderItems();
   renderCatalog();
@@ -1192,11 +1205,14 @@ function bind() {
       if (!r) { box.innerHTML = ''; return; }
       let head, tail, go = '', extra = '', one = '<button type="button" class="btn ghost" data-multione>It’s just one piece</button>';
       if (r.kind === 'panels') {
-        head = `This looks like ${r.n} panels.`; tail = ` Are the ${wordN(r.n)} panels joined together, or will we deliver and hang them separately?`;
+        if (r.noun === 'pieces') { head = `This looks like a ${r.n}-piece item.`; tail = ` Do the ${wordN(r.n)} pieces stay joined together as one, or will we deliver and hang them separately?`; }
+        else { head = `This looks like ${r.n} panels.`; tail = ` Are the ${wordN(r.n)} panels joined together, or will we deliver and hang them separately?`; }
         go = `Separate: ${r.n} pieces`; extra = '<button type="button" class="btn ghost" data-multijoined>Joined: 1 piece</button>'; one = '';
       } else if (r.kind === 'list') { // different items: never one Qty row with a shared size
         head = r.n ? `Looks like this may be ${r.n} different items.` : 'Looks like this may be more than one item.';
         tail = ' Each item needs its own size and weight, so please add them one at a time.'; go = 'I’ll add them one at a time';
+      } else if (r.n && r.n >= 1000) { // too many for an online order: the team quotes it
+        head = `Looks like this may be ${r.n} pieces.`; tail = ' That is more than we can add online, so we’ll send it as a quote request and our team will confirm the full count and the price.'; go = 'Send as a quote request';
       } else if (r.n && r.n > 1) {
         const lines = lineSplit(r.n);
         head = `Looks like this may be ${r.n} pieces.`;
@@ -1214,6 +1230,7 @@ function bind() {
       const b = e.target.closest('[data-multisplit],[data-multione],[data-multijoined]'); if (!b) return;
       const n = $('#cName').value.trim(); const r = multiFor();
       if (b.hasAttribute('data-multione') || b.hasAttribute('data-multijoined')) { if (r) { multi.desc = n; multi.choice = b.hasAttribute('data-multijoined') ? 'joined' : 'one'; multi.n = r.n; multi.kind = r.kind; } multi.nudged = false; paintMulti(); return; }
+      if (r && r.n && r.n >= 1000 && r.kind !== 'list') { multi.plan = { lines: [1], n: r.n, kind: r.kind, lead: 0, hold: true }; $('#cAdd').click(); return; }
       if (r && r.n && r.n > 1 && r.kind !== 'list') { multi.plan = { lines: r.kind === 'panels' ? [r.n] : lineSplit(r.n), n: r.n, kind: r.kind, lead: r.kind === 'count' ? r.n : 0 }; $('#cAdd').click(); return; } // Qty N lines; size, weight and type are shared by those pieces
       const f = $('#cName'); f.focus(); f.select(); // mixed list or unclear count: they add the pieces one at a time
     } catch (_) { /* fall back to the normal form */ }
@@ -1221,10 +1238,11 @@ function bind() {
   // The held-for-the-team note above the quote button (a skipped notice): confirm one item, set the quantity, or edit the item.
   document.addEventListener('click', (e) => {
     try {
-      const b = e.target.closest && e.target.closest('[data-pmultione],[data-pmultiqty],[data-pmultiedit]'); if (!b) return;
-      const id = b.dataset.pmultione || b.dataset.pmultiqty || b.dataset.pmultiedit;
+      const b = e.target.closest && e.target.closest('[data-pmultione],[data-pmultiqty],[data-pmultiedit],[data-pmultipartial],[data-pmultiundo]'); if (!b) return;
+      const id = b.dataset.pmultione || b.dataset.pmultiqty || b.dataset.pmultiedit || b.dataset.pmultipartial || b.dataset.pmultiundo;
       const it = S.items.find((x) => x.multiCheck && x.multiCheck.gid === id); if (!it) return;
       if (b.dataset.pmultione) { it.multiCheck.choice = 'one'; renderItems(); scheduleQuote(); return; }
+      if (b.dataset.pmultipartial || b.dataset.pmultiundo) { it.multiCheck.partial = !!b.dataset.pmultipartial; renderItems(); scheduleQuote(); return; }
       if (b.dataset.pmultiqty) { it.qty = Math.min(MULTI_LINE_MAX, Math.max(1, Number(b.dataset.n) || 1)); it.multiCheck.choice = 'split'; itemsChanged(true); return; }
       S.items.splice(S.items.indexOf(it), 1); itemsChanged(true); const f = $('#cName'); if (f) { f.value = it.name; f.focus(); f.dispatchEvent(new Event('input')); f.scrollIntoView({ block: 'center' }); }
     } catch (_) { /* ignore */ }
@@ -1250,7 +1268,7 @@ function bind() {
         multi.nudged = true; paintMulti(); const nb = $('#cMulti [data-multinote]'); if (nb) { nb.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
       }
       const gid = multiGid();
-      if (r && multi.plan) { mchk = { gid, desc: n.slice(0, 200), text: r.text, n: r.n, min: r.min, kind: r.kind, choice: 'split' }; lines = multi.plan.lines; }
+      if (r && multi.plan) { mchk = { gid, desc: n.slice(0, 200), text: r.text, n: r.n, min: r.min, kind: r.kind, choice: multi.plan.hold ? 'ignored' : 'split' }; lines = multi.plan.lines; }
       else if (r) mchk = { gid, desc: n.slice(0, 200), text: r.text, n: r.n, min: r.min, kind: r.kind, choice: 'ignored' }; // a second Add without answering: the order waits for the team
       else if (multi.choice && multi.desc === n) mchk = { gid, desc: n.slice(0, 200), text: n, n: multi.n, kind: multi.kind, choice: multi.choice };
     } catch (_) { mchk = null; lines = [1]; }
@@ -1285,13 +1303,15 @@ function bind() {
     // Remove takes the piece out at once (totals, dates and the estimate refresh) and offers Undo. Removing the last piece simply
     // empties the list: the order summary clears and Next stays blocked until a piece is added again.
     if (e.target.closest('[data-rm]')) { S.undo = { item: it, index: S.items.indexOf(it) }; S.items = S.items.filter((x) => x !== it); itemsChanged(true); return; }
-    const q = e.target.closest('[data-q]'); if (q) { it.qty = Math.max(1, Math.min(99, it.qty + Number(q.dataset.q))); itemsChanged(true); }
+    const q = e.target.closest('[data-q]'); if (q) { it.qty = Math.max(1, Math.min(99, it.qty + Number(q.dataset.q))); syncPanelValue(it); itemsChanged(true); refreshHolds(); }
   });
   $('#items').addEventListener('input', (e) => {
     const it = rowOf(e.target); const f = e.target.dataset.f; if (!it || !f) return;
     if (f === 'qty') { it.qty = Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 1)); }
     else it[f] = e.target.value;
-    if (f === 'value') { const vh = e.target.closest('.irow') && e.target.closest('.irow').querySelector('[data-valhint]'); if (vh) vh.textContent = valueHint(it); }
+    if (f === 'valueTotal' || f === 'qty') syncPanelValue(it);
+    if (f === 'qty') refreshHolds();
+    if (f === 'value' || f === 'valueTotal') { const vh = e.target.closest('.irow') && e.target.closest('.irow').querySelector('[data-valhint]'); if (vh) vh.textContent = f === 'valueTotal' ? panelHint(it) : valueHint(it); }
     scheduleQuote(); if (f === 'qty') scheduleAvail(); renderCatalog();
   });
   // delivery fields

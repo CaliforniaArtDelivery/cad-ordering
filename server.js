@@ -21,17 +21,44 @@ const email = require('./lib/email');
 const CADMulti = require('./public/multi-item.js'); // one detector and one flag wording for the browser, the server, the Schedule note and the team digest
 // Multi-item check (Dec 9 2026): the browser sends one structured entry per notice. Sanitized here; the team line is built from the counts, so a
 // long description can never push a count or a later piece out. A skipped notice, or pieces beyond the order limit, hold the order for the team (quote path).
-const multiChecksFrom = (b) => {
+// Round 3: the server does not rely on the browser having asked. Counts are re-derived from the pieces actually received (a split can't claim more pieces than were sent),
+// and any piece whose own description signals several pieces with no check covering it (a stale tab, a custom client) is treated as an unanswered notice.
+const multiChecksFrom = (b, label) => {
+  const pal = label === 'Item';
+  const items = Array.isArray(b && b.items) ? b.items.filter((x) => x && typeof x === 'object') : [];
   const arr = Array.isArray(b && b.multi_item_checks) ? b.multi_item_checks.slice(0, 40) : [];
   const int = (v, max = 100000) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : 0; };
-  return arr.filter((c) => c && typeof c === 'object' && ['ignored', 'one', 'joined', 'split'].includes(c.choice)).map((c) => ({
-    id: String(c.id || '').slice(0, 40), piece: int(c.piece, 99) || 1, pieces: int(c.pieces, 99) || 1, choice: c.choice, kind: String(c.kind || '').slice(0, 12),
-    n: int(c.n) || null, min: int(c.min) || null, over: int(c.over) || 0, included: int(c.included, 99) || 1, cap: int(c.cap, 99) || 60, partial: c.partial === true,
-    desc: String(c.desc || '').replace(/[\r\n]+/g, ' ').slice(0, 200), valueTbc: (Array.isArray(c.valueTbc) ? c.valueTbc : []).map((x) => int(x, 99)).filter(Boolean).slice(0, 60),
-  }));
+  const qtyOf = (it) => Math.max(1, Math.min(99, parseInt(String((it && it.qty) ?? '1').replace(/,/g, ''), 10) || 1));
+  let checks = arr.filter((c) => c && typeof c === 'object' && ['ignored', 'one', 'joined', 'split'].includes(c.choice)).map((c) => {
+    const piece = int(c.piece, 99) || 1;
+    let pieces = int(c.pieces, 99) || 1; let included = int(c.included, 99) || 1;
+    if (items.length && c.choice === 'split') {
+      pieces = Math.max(1, Math.min(pieces, items.length - piece + 1));
+      included = pal ? items.slice(piece - 1, piece - 1 + pieces).reduce((a, it) => a + qtyOf(it), 0) : pieces; // what is really in the order, not what the browser says
+    }
+    return {
+      id: String(c.id || '').slice(0, 40), piece, pieces, choice: c.choice, kind: String(c.kind || '').slice(0, 12),
+      n: int(c.n) || null, min: int(c.min) || null, over: int(c.over) || 0, included, cap: int(c.cap, 99) || (pal ? 99 : 60), partial: c.partial === true,
+      desc: String(c.desc || '').replace(/[\r\n]+/g, ' ').slice(0, 200), valueTbc: (Array.isArray(c.valueTbc) ? c.valueTbc : []).map((x) => int(x, 99)).filter(Boolean).slice(0, 60),
+    };
+  });
+  checks = CADMulti.normalize(checks);
+  // Backstop: a piece whose description signals several pieces, and that no check covers, is an unanswered notice.
+  try {
+    items.slice(0, 100).forEach((it, i) => {
+      if (checks.length >= 60) return;
+      if (checks.some((c) => c.piece <= i + 1 && i + 1 < c.piece + c.pieces)) return;
+      let desc, r;
+      if (pal) { if (!it.custom) return; desc = String(it.name || '').trim(); r = desc && CADMulti.detect(desc, { skipSets: !(['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mirror'].includes(it.kind) || /^(painting|photograph|print|drawing|canvas|poster|wall art)/i.test(String(it.kind || ''))) }); if (r && r.n && r.n === qtyOf(it) && r.kind !== 'panels' && r.kind !== 'list') return; }
+      else { if (it.type === 'custom') return; desc = String(it.description || '').trim(); r = desc && CADMulti.detect(desc, { skipSets: it.type === 'furniture' || it.type === 'decor' }); if (r && r.n != null && /\(set of (\d+)\)/i.test(String(it.furnitureKind || '')) && it.type === 'furniture') r = null; }
+      if (!r) return;
+      checks.push({ id: 'srv' + (i + 1), piece: i + 1, pieces: 1, choice: 'ignored', kind: String(r.kind || '').slice(0, 12), n: r.n || null, min: r.min || null, over: 0, included: 1, cap: pal ? 99 : 60, partial: false, desc: desc.slice(0, 200), valueTbc: [], server: true });
+    });
+  } catch (_) { /* ignore */ }
+  return checks;
 };
 const multiItemField = (b, label) => {
-  const checks = multiChecksFrom(b);
+  const checks = multiChecksFrom(b, label);
   if (CADMulti.flagged(checks).length) return { multiItemCheck: { dismissed: true, text: CADMulti.flagLine(checks, { label }).slice(0, 600), checks, hold: CADMulti.needsHold(checks) } };
   if (b.multi_item_dismissed === true) return { multiItemCheck: { dismissed: true, text: String(b.multi_item_text || '').replace(/[\r\n]+/g, ' ').slice(0, 300), ...(checks.length ? { checks } : {}) } }; // old browser page
   return checks.length ? { multiItemCheck: { dismissed: false, text: '', checks, hold: false } } : {};
@@ -589,7 +616,7 @@ function validate(o) {
     // In-California white glove jobs: every piece needs a declared value (protection / high-value handling depend on it).
     // $0 (or blank) is never accepted as a declared value; only a custom request, which CAD always quotes itself, has none.
     // Exception: a quote request whose pieces the customer marked "value to confirm" (a split of a total they only know as a total). The team sets those values; nothing is charged.
-    const valueTbc = new Set(); if (o.quoteOnly) { try { multiChecksFrom(o).forEach((c) => c.valueTbc.forEach((n) => valueTbc.add(n))); } catch (_) { /* ignore */ } }
+    const valueTbc = new Set(); if (o.quoteOnly) { try { multiChecksFrom(o, 'Piece').forEach((c) => c.valueTbc.forEach((n) => valueTbc.add(n))); } catch (_) { /* ignore */ } }
     forPieces('a declared value above $0', (it, i) => it.type !== 'custom' && !(numVal(it.value) > 0) && !valueTbc.has(i + 1));
     if (!skipDates) {
       const twoDates = SERVICES[o.service]?.needsPickup && SERVICES[o.service]?.needsDropoff;
@@ -704,7 +731,7 @@ const payerCopy = (o) => (!o.partnerOrder && o.payer === 'other' && o.payerOther
 
 app.post('/api/orders', async (req, res) => {
   const b = req.body;
-  try { if (b && CADMulti.needsHold(multiChecksFrom(b))) b.quoteOnly = true; } catch (_) { /* ignore */ } // never charged for an unconfirmed piece count
+  try { if (b && CADMulti.needsHold(multiChecksFrom(b, 'Piece'))) b.quoteOnly = true; } catch (_) { /* ignore */ } // never charged for an unconfirmed piece count
   // Shipping is for destinations outside California (QA audit Nov 22): a CA-to-CA job booked as Shipping is refused with a clear way forward.
   if (b && SERVICES[b.service] && SERVICES[b.service].shipping && !b.partnerOrder && inCaliforniaUS(b.pickup) && inCaliforniaUS(b.dropoff))
     return res.status(400).json({ error: 'Shipping is for destinations outside California. For a delivery within California, choose Pickup + Delivery.', caToCa: true });
@@ -1290,7 +1317,7 @@ app.post('/api/palomas/availability', async (req, res) => {
 });
 app.post('/api/palomas/orders', async (req, res) => {
   const b = req.body || {};
-  try { if (CADMulti.needsHold(multiChecksFrom(b))) b.quoteOnly = true; } catch (_) { /* ignore */ }
+  try { if (CADMulti.needsHold(multiChecksFrom(b, 'Item'))) b.quoteOnly = true; } catch (_) { /* ignore */ }
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object');
   if ((b.courtesy || b.payer === 'palomas' || b.payLater) && (codeBlocked(req) || !PAL.staffCodeOk(b.pin))) { codeMiss(req); return res.status(403).json({ error: 'That option isn’t available.' }); }

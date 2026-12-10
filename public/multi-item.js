@@ -7,10 +7,10 @@
   if (typeof module === 'object' && module.exports) module.exports = m; else root.CADMulti = m;
 })(typeof self !== 'undefined' ? self : this, function () {
   const WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, dozen: 12, 'a dozen': 12, 'a couple': 2, 'a couple of': 2, 'couple of': 2 };
-  const NOUNS = 'paintings|pieces|pcs|prints|photos|photographs|pictures|works|artworks|artwork pieces|canvases|canvasses|frames|framed pieces|mirrors|sculptures|statues|busts|items|posters|drawings|sketches|lithographs|etchings|serigraphs|watercolors|watercolours|engravings|giclees|giclées|panels|plates|platters|tapestries|textiles|rugs|chairs|stools|barstools|tables|nightstands|lamps|sconces|vases|urns|pots|bowls|boxes|crates|ceramics|figurines|objects|objets|masks|pieces of art|art pieces|wall pieces|wall hangings|weavings|quilts|maps|signs|clocks|benches|ottomans|dressers|cabinets|consoles|desks|shelves|bookcases|planters|lanterns|candlesticks|candelabras|chandeliers|globes|trunks|chests';
+  const NOUNS = 'paintings|pieces|pcs|prints|photos|photographs|pictures|works|artworks|artwork pieces|canvases|canvasses|frames|framed pieces|mirrors|sculptures|statues|busts|items|posters|drawings|sketches|lithographs|etchings|serigraphs|watercolors|watercolours|engravings|giclees|giclées|panels|plates|platters|tapestries|textiles|rugs|chairs|stools|barstools|tables|nightstands|lamps|sconces|vases|urns|pots|bowls|boxes|crates|ceramics|figurines|objects|objets|masks|pieces of art|art pieces|wall pieces|wall hangings|weavings|quilts|maps|signs|clocks|benches|ottomans|dressers|cabinets|consoles|desks|shelves|bookcases|planters|lanterns|candlesticks|candelabras|chandeliers|globes|trunks|chests|sofas|couches|armchairs|pillows|cushions|beds|mattresses';
   const NUM_WORD = Object.keys(WORDS).sort((a, b) => b.length - a.length).map((w) => w.replace(/ /g, '\\s+')).join('|');
   // Up to 3 describing words between the count and the noun ("15 large framed oil paintings"). Never units or joiners.
-  const ATTACHED = /^(frames|panels|sconces|shelves|candlesticks)$/i; // parts of one piece when they follow with/in
+  const ATTACHED = /^(frames|panels|sconces|shelves|candlesticks|pillows|cushions)$/i; // parts of one piece when they follow with/in
   const PAIR_EXCL = /^(earrings|cufflinks|gloves|shoes|boots|glasses|eyeglasses|spectacles|sunglasses|binoculars|scissors|pliers|trousers|pants|jeans|shorts|socks|slippers|sandals)$/i; // always sold as a pair: one item
   const SUBJECT_NOUN = /^(painting|paintings|photo|photos|photograph|photographs|picture|pictures|print|prints|drawing|drawings|portrait|portraits|sketch|sketches|image|images|illustration|illustrations|lithograph|etching|poster|artwork|canvas|sculpture|bust|statue|mural|watercolor|watercolour|scene|study|view|mosaic|tapestry)$/i; // "painting of 2 mirrors": what the art shows
   const GENERIC = /^(pieces|pcs|items|works|objects|objets|panels)$/i; // "Mirror, antique, 2 pieces": the count of the lead item, not another item
@@ -21,6 +21,10 @@
   const TIMES_RE = /(^|[^\w.×x\/"'-])(?:x\s?(\d{1,2})|(\d{1,2})\s?x)(?=$|[\s,.;:)!?])(?!\s*\d)/gi;
   const QTY_RE = /\b(?:qty|quantity)\s*[:#=]?\s*(\d{1,3})\b/gi;
   const VAGUE_RE = new RegExp(`\\b(several|multiple|various|assorted|numerous|a\\s+few|a\\s+bunch\\s+of|bunch\\s+of|a\\s+number\\s+of|lots\\s+of|many)\\s+((?:[a-zà-ÿ'’-]+\\s+){0,3}?)(${NOUNS})\\b`, 'gi');
+  // Round 3: four/five-digit counts ("1000 prints") and parts of one item ("2-piece mirror set", "4-piece sectional", "3-panel painting", bare "triptych")
+  const BIG_RE = new RegExp(`(^|[^\\w$.,×x/#'"-])(\\d{4,5})\\s+((?:[^\\s,.;:()]+\\s+){0,2}?)(${NOUNS})\\b`, 'gi');
+  const NPIECE_RE = new RegExp(`(^|[^\\w$.,×x/#'"-])(\\d{1,2}|${NUM_WORD})[-\\s]?(piece|pc|panel|section)\\b`, 'gi');
+  const TRIP_RE = /\b(diptych|triptych)\b/gi;
   const VAGUE_OF_RE = /\b(?:a\s+)?(lot|collection|group)\s+of\b/gi;
   // --- mixed lists ("two mirrors and a sculpture", "a mirror, a painting and a sculpture", "2 mirrors, 1 painting") ---
   // Each part of the list needs its own count: a number or number word, "a/an/one/the/another", "pair of", or a short bare object ("mirror and painting").
@@ -30,7 +34,7 @@
   const ONE_WORD = NOUN_LIST.filter((n) => !/\s/.test(n) && !/^(works|items|objects|objets|pieces|pcs|signs|maps|plates|panels|frames|plates|textiles|boxes|crates|globes|canvases|canvasses|giclees|giclées)$/.test(n));
   const PLURAL_RE = new RegExp(`^(${NOUN_LIST.filter((n) => !/\s/.test(n)).join('|')})$`, 'i');
   const SINGULAR_SET = new Set(ONE_WORD.map(singular));
-  const BARE_OK = new Set('mirror sculpture statue bust painting lamp vase urn bowl figurine mask clock rug chandelier lantern chair stool barstool table nightstand bench ottoman dresser cabinet console desk bookcase planter trunk chest tapestry quilt sconce candlestick'.split(' '));
+  const BARE_OK = new Set('mirror sculpture statue bust painting lamp vase urn bowl figurine mask clock rug chandelier lantern chair stool barstool table nightstand bench ottoman dresser cabinet console desk bookcase planter trunk chest tapestry quilt sconce candlestick sofa couch armchair bed'.split(' '));
   const DET_ONE = /^(a|an|one|the|another|1)$/i;
   const SEP_RE = /\s*(?:,|;|&|\+|\band\b|\bplus\b|\bas well as\b|\balong with\b)\s*/i;
   const LEAD_FILLER = /^(also|then|and|plus|with|including|incl\.?)$/i;
@@ -61,12 +65,13 @@
     return { n: unknown ? null : total, min: total, parts: counted, vagueQ };
   }
   const toN = (s) => { const t = String(s).toLowerCase().replace(/\s+/g, ' ').trim(); return /^\d+$/.test(t) ? parseInt(t, 10) : (WORDS[t] || 0); };
+  const ONES_RE = new RegExp(`(^|[^\\w$.,×x/#'"-])(1|one)\\s+((?:[a-zà-ÿ'’-]+\\s+){0,2}?)(${[...SINGULAR_SET].filter((w) => !ATTACHED.test(w + 's') && !/^(piece|pc|item|object|objet|work|panel)$/.test(w)).join('|')})\\b`, 'gi');
   const unitAfter = (rest) => /^\s*(?:x|×|by|"|”|''|'|in\b|inch|ft\b|feet|foot|cm\b|mm\b|lb|lbs|kg|%|th\b|st\b|nd\b|rd\b)/i.test(rest);
 
   // Returns null (looks like one piece) or { n: number|null, text: matched words, kind }. n is null when the count is unclear ("several paintings").
   function detect(desc, opts = {}) {
     try {
-      const s = String(desc || '').replace(/\s+/g, ' ').trim();
+      const s = String(desc || '').replace(/(\d),(\d{3})(?!\d)/g, '$1$2').replace(/([a-zà-ÿ\)]),(?=[^\s])/gi, '$1, ').replace(/\s+/g, ' ').trim();
       if (s.length < 4) return null;
       const skipSets = !!opts.skipSets; // furniture/decor already offers "Set of N" kinds and pairs as one item
       const hits = [];
@@ -109,6 +114,37 @@
       }
       QTY_RE.lastIndex = 0;
       while ((m = QTY_RE.exec(s))) { const n = toN(m[1]); if (n >= 2) hits.push({ n, text: m[0], kind: 'qty', at: m.index }); }
+      BIG_RE.lastIndex = 0;
+      while ((m = BIG_RE.exec(s))) {
+        const start = m.index + m[1].length; const n = toN(m[2]);
+        const gapWords = (m[3] || '').trim().split(/\s+/).filter(Boolean);
+        const pw = (s.slice(0, start).trim().split(/\s+/).pop() || '').toLowerCase().replace(/[^\w.]/g, '');
+        if (/^(circa|c|ca|c\.|ca\.|dated|from|since|year|model|no|ref|item|style|before|after|in|of|the|lot)$/.test(pw)) continue;
+        if (unitAfter(s.slice(start + m[2].length))) continue;
+        if (gapWords.some((w) => GAP_STOP.test(w) || /\d/.test(w))) continue;
+        hits.push({ n, text: s.slice(start, m.index + m[0].length).trim(), kind: 'count', at: start });
+      }
+      NPIECE_RE.lastIndex = 0;
+      while ((m = NPIECE_RE.exec(s))) {
+        const start = m.index + m[1].length; const n = toN(m[2]); if (n < 2 || n > 99) continue;
+        if (hits.some((h) => Math.abs(h.at - start) < 3)) continue;
+        if (unitAfter(s.slice(m.index + m[0].length))) continue;
+        hits.push({ n, text: s.slice(start, m.index + m[0].length).trim(), kind: 'panels', noun: /^panel$/i.test(m[3]) ? 'panels' : 'pieces', at: start });
+      }
+      if (!hits.some((h) => h.kind === 'panels')) {
+        TRIP_RE.lastIndex = 0;
+        while ((m = TRIP_RE.exec(s))) { const n = /^di/i.test(m[1]) ? 2 : 3; if (!hits.some((h) => h.n === n)) hits.push({ n, text: m[0], kind: 'panels', noun: 'panels', word: true, at: m.index }); }
+      }
+      // "1 painting 1 mirror": single pieces named one after another are still more than one piece
+      const ones = []; ONES_RE.lastIndex = 0;
+      while ((m = ONES_RE.exec(s))) {
+        const start = m.index + m[1].length;
+        if (unitAfter(s.slice(start + m[2].length))) continue;
+        const gapWords = (m[3] || '').trim().split(/\s+/).filter(Boolean); if (gapWords.some((w) => GAP_STOP.test(w) || /\d/.test(w))) continue;
+        const pw = (s.slice(0, start).trim().split(/\s+/).pop() || '').toLowerCase(); if (/^(with|in|within|inside|has|of|depicting|showing)$/.test(pw)) continue;
+        ones.push({ n: 1, text: s.slice(start, m.index + m[0].length).trim(), kind: 'count', at: start });
+      }
+      if (ones.length >= 2 || (ones.length >= 1 && hits.length >= 1)) hits.push(...ones.filter((o) => !hits.some((h) => Math.abs(h.at - o.at) < 2)));
       let list = listCount(s);
       if (list && list.n == null && !list.vagueQ && hits.length === 1) list = null; // "Family photos, 9 frames": a bare plural next to one counted phrase is a descriptor
       // "Qty 2 prints" is one count, not two: a qty / x2 hit that repeats a counted hit is dropped
@@ -122,7 +158,7 @@
           const n = known ? Math.max(sum, list ? list.n : 0) : null;
           return { n, min: Math.max(sum, list ? list.min : 0), text: s.slice(0, 80), kind: 'list', mixed: true, parts: list ? list.parts : hits.length };
         }
-        return { n: hits[0].n, text: hits[0].text, kind: hits[0].kind };
+        return { n: hits[0].n, text: hits[0].text, kind: hits[0].kind, ...(hits[0].noun ? { noun: hits[0].noun } : {}) };
       }
       VAGUE_RE.lastIndex = 0;
       if ((m = VAGUE_RE.exec(s))) return { n: null, text: m[0].trim(), kind: 'vague' };
@@ -138,22 +174,47 @@
   const flagged = (checks) => (Array.isArray(checks) ? checks : []).filter((c) => c && (c.choice === 'ignored' || c.choice === 'one' || c.over > 0 || (c.valueTbc && c.valueTbc.length)));
   // The order must wait for the team (quote path) while a count is unanswered or pieces beyond the cap are not in the order, unless the customer chose a partial booking.
   const needsHold = (checks) => (Array.isArray(checks) ? checks : []).some((c) => c && (c.choice === 'ignored' || (c.over > 0 && !c.partial)));
+  // Round 3: what the order actually holds decides, not which button was tapped. A split whose count is still unclear ("several chairs") with fewer than two pieces is
+  // unanswered; a split that holds fewer pieces than the text says (the customer lowered the count or removed pieces) is flagged unless they chose to book only those.
+  // opts.items: number of pieces available to the checks (the server never trusts a count larger than what it received).
+  const normalize = (checks) => (Array.isArray(checks) ? checks : []).map((c) => {
+    if (!c || c.choice !== 'split') return c;
+    const o = { ...c }; const inc = Math.max(1, Number(o.included) || Number(o.pieces) || 1);
+    o.included = inc;
+    if (o.over > 0 && inc >= o.over) delete o.over;
+    if (o.over > 0 && o.over <= (o.cap || 60)) o.short = true; // not a limit problem: the order simply holds fewer pieces than the text says
+    if (!(o.over > 0)) {
+      if (o.n == null) { if (o.partial) return o; if (inc < Math.max(2, o.kind === 'list' ? (o.min || 0) + 1 : (o.min || 0))) o.choice = 'ignored'; }
+      else if (o.n >= 2 && inc < o.n) { o.over = o.n; o.short = true; }
+    }
+    return o;
+  });
+  const priority = (c) => (c.choice === 'ignored' ? 0 : (c.over > 0 && !c.partial) ? 1 : (c.over > 0) ? 3 : (c.valueTbc && c.valueTbc.length) ? 4 : 2);
   function flagLine(checks, opts = {}) {
     const L = opts.label || 'Piece', budget = opts.budget || 480;
-    const fl = flagged(checks);
+    const fl = flagged(checks).map((c, i) => ({ c, i })).sort((a, b) => priority(a.c) - priority(b.c) || a.i - b.i).map((x) => x.c);
     const sug = (c) => (c.n ? String(c.over || c.n) : c.min >= 2 ? `at least ${c.min}` : 'more than one');
     const one = (c, q) => {
       const where = `${L} ${c.piece}${c.pieces > 1 ? `-${c.piece + c.pieces - 1}` : ''}`; const quote = q > 0 ? `: '${clip(c.desc, q)}'` : '';
       const out = [];
       if (c.choice === 'ignored') out.push(`NOT ANSWERED: ${where} customer went past the piece-count notice (text looks like ${sug(c)}); order held as a quote${quote}`);
       else if (c.choice === 'one') out.push(`KEPT AS ONE: ${where} customer confirmed 1 piece; text looks like ${sug(c)}${quote}`);
-      if (c.over > 0) out.push(`OVER LIMIT: ${where} customer asked for ${c.over}, order has ${c.included} (limit ${c.cap}); ${c.over - c.included} not included, ${c.partial ? 'customer chose to book only these' : 'order held as a quote'}${quote}`);
+      if (c.over > 0 && c.short) out.push(`COUNT SHORT: ${where} text says ${c.over}, order has ${c.included}; ${c.over - c.included} not included, ${c.partial ? 'customer chose to book only these' : 'order held as a quote'}${quote}`);
+      else if (c.over > 0) out.push(`OVER LIMIT: ${where} customer asked for ${c.over}, order has ${c.included} (limit ${c.cap}); ${c.over - c.included} not included, ${c.partial ? 'customer chose to book only these' : 'order held as a quote'}${quote}`);
       if (c.valueTbc && c.valueTbc.length) out.push(`VALUE TBC: ${L.toLowerCase()}s ${rangeText(c.valueTbc)} have no declared value (customer gave a total only)`);
       return out.join('; ');
     };
     for (const q of [80, 40, 20, 0]) { const t = fl.map((c) => one(c, q)).join('; '); if (t.length <= budget) return t; }
-    let keep = fl.slice(); while (keep.length > 1 && keep.map((c) => one(c, 0)).join('; ').length + 28 > budget) keep.pop();
-    return keep.map((c) => one(c, 0)).join('; ') + (keep.length < fl.length ? `; +${fl.length - keep.length} more flagged, see order` : '');
+    // Many notices: group by kind of flag, so the unanswered and over-limit ones can never be pushed out by a long list. The full per-piece detail is saved on the order.
+    const groups = [
+      ['NOT ANSWERED', (c) => c.choice === 'ignored', (c) => ''],
+      ['OVER LIMIT / COUNT SHORT (held)', (c) => c.choice !== 'ignored' && c.over > 0 && !c.partial, (c) => `${c.n || c.over}`],
+      ['BOOKING ONLY PART (customer chose)', (c) => c.over > 0 && c.partial, (c) => `${c.over}`],
+      ['KEPT AS ONE', (c) => c.choice === 'one', (c) => ''],
+      ['VALUE TBC', (c) => c.valueTbc && c.valueTbc.length, (c) => ''],
+    ];
+    const parts = groups.map(([name, test, ask]) => { const m = fl.filter(test); if (!m.length) return ''; const asks = ask(m[0]) ? ` (asked for ${[...new Set(m.map(ask))].slice(0, 6).join(', ')})` : ''; return `${name}: ${L.toLowerCase()}s ${rangeText(m.map((c) => c.piece))}${asks}`; }).filter(Boolean);
+    return clip(parts.join('; ') + '; many notices, see order checks', budget + 100);
   }
-  return { detect, flagLine, flagged, needsHold, rangeText };
+  return { detect, flagLine, flagged, needsHold, normalize, rangeText };
 });

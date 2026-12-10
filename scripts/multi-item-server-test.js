@@ -67,5 +67,43 @@ const chk = (o = {}) => ({ id: 'g' + (seq++), piece: 1, pieces: 1, choice: 'igno
   o = (r.j && r.j.order) || {}; const t = (o.multiItemCheck || {}).text || '';
   ok(/Piece 1/.test(t) && /Piece 2/.test(t) && /250/.test(t) && t.length <= 600, 'two separate 40-print entries and the 250 survive a long description', [t.length, t]);
   ok((o.multiItemCheck.checks || []).length === 3 && new Set(o.multiItemCheck.checks.map((c) => c.id)).size === 3, 'three separate saved checks with unique ids', o.multiItemCheck.checks);
+
+  console.log('\n[6. stale tab / custom client that sends NO checks: the server runs the detector on the description itself]');
+  for (const [d, what] of [['15 oil paintings', 'a count'], ['1000 prints', 'a four-digit count'], ['2 mirrors and several chairs', 'a mixed list with an unknown count'], ['1 painting 1 mirror', 'a one-by-one list'], ['Sofa and 2 pillows', 'a sofa and pillows'], ['Triptych 24x36', 'a bare triptych'], ['2-piece mirror set', 'an N-piece item'], ['several paintings', 'a vague count']]) {
+    r = await post('/api/orders', body(D, { quoteOnly: false, items: [art(5000, { description: d })] })); o = (r.j && r.j.order) || {};
+    ok(r.status === 200 && o.status === 'pending_approval' && o.multiItemCheck && o.multiItemCheck.hold === true && /NOT ANSWERED/.test(o.multiItemCheck.text || ''), `${what} ("${d}") sent with no checks is held as a quote and flagged`, [r.status, o.status, o.multiItemCheck && o.multiItemCheck.text, r.j && r.j.error]);
+    if (o.id) { const p = await post('/api/orders/' + o.id + '/pay', {}); ok(p.status === 400, `  and /pay is refused (${d})`, [p.status]); }
+  }
+  r = await post('/api/orders', body(D, { items: [art(5000, { description: 'Oil on canvas 36x48' })] })); o = (r.j && r.j.order) || {};
+  ok(r.status === 200 && o.status === 'awaiting_payment' && !o.multiItemCheck, 'a plain one-piece order is untouched (still payable, no flag)', [r.status, o.status, o.multiItemCheck]);
+
+  console.log('\n[7. a split that holds fewer pieces than the text says, or one that cannot be trusted]');
+  r = await post('/api/orders', body(D, { quoteOnly: false, items: [art(1000, { description: 'framed prints (1 of 3)' }), art(1000, { description: 'framed prints (2 of 3)' })], multi_item_checks: [chk({ choice: 'split', pieces: 2, included: 2, n: 3, desc: '3 framed prints' })] })); o = (r.j && r.j.order) || {};
+  ok(o.status === 'pending_approval' && /COUNT SHORT/.test((o.multiItemCheck || {}).text || '') && /text says 3, order has 2/.test((o.multiItemCheck || {}).text || ''), 'pieces removed after a split of 3: COUNT SHORT and held', [o.status, (o.multiItemCheck || {}).text]);
+  r = await post('/api/orders', body(D, { items: [art(1000, { description: 'framed prints (1 of 3)' }), art(1000, { description: 'framed prints (2 of 3)' })], multi_item_checks: [chk({ choice: 'split', pieces: 2, included: 2, n: 3, partial: true, desc: '3 framed prints' })] })); o = (r.j && r.j.order) || {};
+  ok(r.status === 200 && o.status === 'awaiting_payment' && /customer chose to book only these/.test((o.multiItemCheck || {}).text || ''), '"book only these 2" chosen explicitly: bookable, flagged', [o.status, (o.multiItemCheck || {}).text]);
+  r = await post('/api/orders', body(D, { quoteOnly: false, items: [art(5000, { description: '2 mirrors and several chairs' })], multi_item_checks: [chk({ choice: 'split', pieces: 1, included: 1, n: null, min: 2, kind: 'list', desc: '2 mirrors and several chairs' })] })); o = (r.j && r.j.order) || {};
+  ok(o.status === 'pending_approval' && /NOT ANSWERED/.test((o.multiItemCheck || {}).text || ''), 'QA3 bug A: "Add the other pieces" tapped but nothing added = unanswered, held', [o.status, (o.multiItemCheck || {}).text]);
+  r = await post('/api/orders', body(D, { quoteOnly: false, items: [art(5000, { description: 'prints' })], multi_item_checks: [chk({ choice: 'split', pieces: 60, included: 60, n: 60, desc: '60 prints' })] })); o = (r.j && r.j.order) || {};
+  ok(o.status === 'pending_approval', 'a split claiming 60 pieces with 1 piece actually sent is held (the server counts what it received)', [o.status, (o.multiItemCheck || {}).text]);
+
+  console.log('\n[8. the 60-piece cap is enforced by the server whatever the flags say]');
+  const many = Array.from({ length: 61 }, (_, k) => art(100, { description: 'piece ' + k }));
+  for (const [what, ov] of [['no flags', {}], ['quoteOnly', { quoteOnly: true }], ['a partial-booking check', { multi_item_checks: [chk({ choice: 'split', pieces: 61, included: 61, n: 100, over: 100, partial: true, cap: 60 })] }]]) {
+    r = await post('/api/orders', body(D, { items: many, ...ov }));
+    ok(r.status === 400 && /60 pieces/.test(JSON.stringify(r.j)), `61 pieces with ${what}: refused (400, "no more than 60 pieces")`, [r.status, r.j]);
+  }
+
+  console.log('\n[9. many notices: the last critical flag survives into the Schedule line and the team digest]');
+  { const sched = require('../lib/schedule'); const sync = require('../lib/sheets-sync');
+    const checks = []; const its = [];
+    for (let k = 1; k <= 40; k++) { its.push(art(100, { description: `${k + 10} oil paintings ${'z'.repeat(150)}` })); checks.push(chk({ id: 'n' + k, piece: k, choice: k % 2 ? 'one' : 'ignored', n: k + 10, desc: `${k + 10} oil paintings ${'z'.repeat(150)}` })); }
+    checks[39] = chk({ id: 'n40', piece: 40, choice: 'split', pieces: 1, included: 1, n: 250, over: 250, cap: 60, desc: '250 lamps ' + 'z'.repeat(150) });
+    r = await post('/api/orders', body(D, { items: its, multi_item_checks: checks })); o = (r.j && r.j.order) || {};
+    const t = (o.multiItemCheck || {}).text || ''; const row = JSON.stringify(sched.rowsForOrder(o)); const dg = sync.orderDigest(o);
+    ok(r.status === 200 && t.length <= 600, 'saved line within the limit', [r.status, t.length, r.j && r.j.error]);
+    ok(/OVER LIMIT/.test(t) && /40/.test(t) && /NOT ANSWERED/.test(t), 'the line keeps NOT ANSWERED and the OVER LIMIT for piece 40 (kind and piece number)', t);
+    ok(row.includes('OVER LIMIT') && row.includes('NOT ANSWERED') && dg.includes('OVER LIMIT') && dg.includes('NOT ANSWERED'), 'Schedule row and team digest both carry them', [row.slice(0, 200)]);
+    ok((o.multiItemCheck.checks || []).length === 40 && o.multiItemCheck.checks.some((c) => c.piece === 40 && c.over === 250), 'all 40 structured checks are saved on the order', (o.multiItemCheck.checks || []).length); }
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('CRASH', e); process.exit(2); });

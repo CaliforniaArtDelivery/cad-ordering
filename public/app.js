@@ -286,7 +286,7 @@ const payload = () => {
   try {
     // Recomputed from the final text of every piece (a stale answer for text that was edited is dropped).
     const mc = multiChecks();
-    o.items.forEach((it) => { ['multiCheck', 'multiFirstValue', 'multiLabel', 'multiHint', 'multiMixed', 'typePending', 'valueSplitBlank', 'valueTbc'].forEach((k) => delete it[k]); });
+    o.items.forEach((it) => { ['multiCheck', 'multiFirstValue', 'multiLabel', 'multiHint', 'multiMixed', 'typePending', 'valueSplitBlank', 'valueTbc', 'checkValueWas'].forEach((k) => delete it[k]); });
     if (mc.length) o.multi_item_checks = mc;
     // Team flag (CHECK PIECE COUNT): notice not answered, kept as one piece, or pieces beyond the order limit (counts are structured; the server builds the line).
     if (window.CADMulti && window.CADMulti.flagged(mc).length) { o.multi_item_dismissed = true; o.multi_item_text = multiFlagText(mc); }
@@ -295,7 +295,7 @@ const payload = () => {
   syncHeardPayload(o);
   // No member rate (Chad, Nov 19 2026). Protection is included unless the customer explicitly removed it; the discount code is the applied one only.
   ['member', 'memberCode', 'memberVerified', 'memberCompany', 'memberError', 'discountInput', 'discountMsg'].forEach((k) => delete o[k]);
-  delete o.protectionDeclined; // always included (Chad, Nov 23 2026)
+  delete o.protectionDeclined; delete o.quoteViaValues; // always included (Chad, Nov 23 2026)
   if (!String(o.discountCode || '').trim()) delete o.discountCode;
   if (isQuoteRequest()) {
     o.quoteOnly = true;
@@ -2576,6 +2576,7 @@ let lastStep = -1, lastSub = null, poppingStep = false;
 const applyPanel = () => panelEls().forEach((p) => { p.hidden = p.dataset.panel !== sub; });
 function render() {
   normShipState();
+  multiQuoteRelease();
   if ((S.items || []).some(routeDecorMirror)) persist();
   const name = STEPS[step];
   // Done: forget the draft so a refresh or Continue can't book (or charge) the same job twice; a refresh shows this order again.
@@ -2971,7 +2972,8 @@ const multiNotice = (i) => {
     const over = !!(r.n && r.n > cap && r.kind !== 'panels'); // more than an order can hold
     let head, tail, go, goAttr = `data-multisplit="${esc(it.id)}"`, extra = '';
     if (r.kind === 'panels') {
-      head = `This looks like ${r.n} panels.`; tail = ` Are the ${multiWord(r.n)} panels joined together, or will we move and hang them separately?`;
+      if (r.noun === 'pieces') { head = `This looks like a ${r.n}-piece item.`; tail = ` Do the ${multiWord(r.n)} pieces stay joined together as one, or will we move and hang them separately?`; }
+      else { head = `This looks like ${r.n} panels.`; tail = ` Are the ${multiWord(r.n)} panels joined together, or will we move and hang them separately?`; }
       go = `Separate: ${r.n} pieces`; extra = `<button type="button" class="pill-btn" data-multijoined="${esc(it.id)}">Joined: 1 piece</button>`;
     } else if (r.kind === 'list') {
       head = r.n ? `Looks like this may be ${r.n} different pieces.` : 'Looks like this may be more than one piece.';
@@ -3018,10 +3020,10 @@ const multiChecks = () => {
       out.push({ id: it.id, piece: i + 1, pieces: 1, choice: 'ignored', kind: r.kind, n: r.n, min: r.min, desc, valueTbc: [] });
     });
     out.forEach((g) => {
-      if (g.choice === 'split') { g.included = g.pieces; if (g.over && g.included >= g.over) delete g.over; delete g.members; }
+      if (g.choice === 'split') { g.included = g.pieces; delete g.members; }
       else g.included = 1;
     });
-    return out;
+    return window.CADMulti.normalize(out); // what the order holds decides (unclear count with one piece = unanswered; fewer pieces than the text says = held unless "book only these")
   } catch (_) { return []; }
 };
 const multiHold = () => { try { return !!(window.CADMulti && window.CADMulti.needsHold(multiChecks())); } catch (_) { return false; } };
@@ -3042,8 +3044,9 @@ function multiHoldCard() {
           <div class="multi-btns"><button type="button" class="pill-btn" data-multione="${esc(c.id)}">It’s just one piece</button><button type="button" class="pill-btn" data-fixpiece="${idx}" data-fixpanel="p${idx}a">Fix this piece</button></div></div>`;
       } else {
         const rest = c.over - c.included;
-        h += `<div class="card multi-hold" data-multihold="${esc(c.id)}"><h2>Only ${c.included} of your ${c.over} pieces fit in this online order</h2>
-          <p class="mini">The other ${rest} aren’t included in this price. We’ll send this as a quote request so our team can confirm all ${c.over} pieces before anything is charged. Or you can book just these ${c.included} now.</p>
+        const short = !!c.short; // fewer pieces than the description says (not an order-limit overflow)
+        h += `<div class="card multi-hold" data-multihold="${esc(c.id)}"><h2>${short ? `Your description says ${c.over} pieces, but this order has ${c.included}` : `Only ${c.included} of your ${c.over} pieces fit in this online order`}</h2>
+          <p class="mini">${short ? `The other ${rest} aren’t included in this price. We’ll send this as a quote request so our team can confirm all ${c.over} pieces before anything is charged. You can also add the missing ${rest === 1 ? 'piece' : 'pieces'}, or book just these ${c.included} now.` : `The other ${rest} aren’t included in this price. We’ll send this as a quote request so our team can confirm all ${c.over} pieces before anything is charged. Or you can book just these ${c.included} now.`}</p>
           <div class="multi-btns"><button type="button" class="pill-btn" data-multipartial="${esc(c.id)}">Book only these ${c.included}</button><button type="button" class="pill-btn" data-fixpiece="${idx}" data-fixpanel="pieces-more">Review pieces</button></div></div>`;
       }
     });
@@ -3063,12 +3066,13 @@ function multiBlankCard() {
         : '<div class="multi-btns"><button type="button" class="pill-btn" data-multivaluequote>Request a quote instead</button></div>'}</div>`;
   } catch (_) { return ''; }
 }
-const multiItemLabel = (desc, kind, text, k, n) => {
+const multiItemLabel = (desc, kind, text, k, n, noun) => {
   let base = String(desc || '').trim();
   const t = String(text || '').trim();
   if (kind === 'panels' && t) { // "Triptych, 3 panels" -> "Triptych (panel 2 of 3)"
     const stem = base.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').replace(/\s+/g, ' ').trim().replace(/^[,;:\-–\s]+|[,;:\-–\s]+$/g, '');
-    return `${stem || 'Panel'} (panel ${k} of ${n})`;
+    const w = noun === 'pieces' ? 'piece' : 'panel';
+    return `${stem || (noun === 'pieces' ? 'Piece' : 'Panel')} (${w} ${k} of ${n})`;
   }
   if (t && base.toLowerCase().includes(t.toLowerCase())) {
     const esc1 = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -3084,7 +3088,7 @@ function multiSplit(id) {
   const desc = String(it.description || '').trim();
   const cap = multiCap(); const n = multiTarget(it, r);
   const gid = multiGid();
-  const mc = { gid, desc, text: r.text, n: r.n, min: r.min, kind: r.kind, choice: 'split' };
+  const mc = { gid, desc, text: r.text, n: r.n, min: r.min, kind: r.kind, ...(r.noun ? { noun: r.noun } : {}), choice: 'split' };
   const asked = r.n && r.n > cap && r.kind !== 'panels' ? r.n : 0; // more than an order can hold: the rest goes to the team
   if (asked) mc.over = asked;
   it.multiCheck = mc;
@@ -3113,7 +3117,7 @@ function multiSplit(id) {
       x.multiHint = `From your list: “${desc.slice(0, 120)}”${v > 0 ? ` (you entered ${fmt(v)} for all ${n}; please enter each piece’s own value)` : ''}. Describe this piece.`;
       x.checkValue = false;
     } else {
-      const label = multiItemLabel(desc, r.kind, r.text, k + 1, n); x.description = label; x.multiLabel = label;
+      const label = multiItemLabel(desc, r.kind, r.text, k + 1, n, r.noun); x.description = label; x.multiLabel = label;
       if (r.kind === 'panels') x.artworkId = gid;
     }
   });
@@ -3128,7 +3132,7 @@ function multiSplit(id) {
   uploadToast(asked ? `${n} pieces added. Only ${n} of your ${asked} fit in this online order; the other ${asked - n} aren’t included, and our team will confirm them.` : mixed ? `${n} pieces added. Describe each one and choose its type.` : `${n} pieces added. Check each copy’s size and value.`);
 }
 function multiOne(id) {
-  const it = S.items.find((x) => x.id === id); if (!it) return;
+  const it = S.items.find((x) => x.id === id) || S.items.find((x) => x.multiCheck && x.multiCheck.gid === id); if (!it) return;
   const r = multiRaw(it);
   if (r) it.multiCheck = { gid: multiGid(), desc: String(it.description || '').trim(), text: r.text, n: r.n, min: r.min, kind: r.kind, choice: 'one' };
   multiNudged.delete(id); persist();
@@ -3147,8 +3151,26 @@ function multiPartial(gid, on) {
   persist(); render();
 }
 function multiValueQuote(on) {
-  multiBlankValues().forEach(([it]) => { it.valueTbc = !!on; if (on) it.checkValue = false; else if (it.valueSplitBlank) it.checkValue = true; });
-  S.quoteOnly = !!on; persist(); render();
+  const blank = multiBlankValues(); const gids = new Set(blank.map(([it]) => it.multiCheck && it.multiCheck.gid).filter(Boolean));
+  blank.forEach(([it]) => { it.valueTbc = !!on; if (on) it.checkValue = false; else if (it.valueSplitBlank) it.checkValue = true; });
+  // The other pieces of the same split keep no "Check value" tag while the team sets the values (a quote needs no confirmation of a value they will set); undo puts it back.
+  S.items.forEach((it) => {
+    if (!(it.multiCheck && gids.has(it.multiCheck.gid))) return;
+    if (on && it.checkValue) { it.checkValue = false; it.checkValueWas = true; }
+    else if (!on && it.checkValueWas) { it.checkValue = true; delete it.checkValueWas; }
+  });
+  if (on) { S.quoteViaValues = !S.quoteOnly; S.quoteOnly = true; } else { S.quoteOnly = false; S.quoteViaValues = false; }
+  persist(); render();
+}
+// Quote mode that was turned on only because the customer did not know each value: once every value is filled in, go back to a normal payable order.
+function multiQuoteRelease() {
+  try {
+    if (!S.quoteViaValues) return;
+    if (S.items.some((it) => it.valueTbc && !(num(it.value) > 0))) return;
+    S.quoteOnly = false; S.quoteViaValues = false;
+    S.items.forEach((it) => { delete it.valueTbc; delete it.checkValueWas; });
+    persist(); setTimeout(() => uploadToast('All values are in, so this is a regular order again.'), 0);
+  } catch (_) { /* ignore */ }
 }
 app.addEventListener('click', (e) => {
   try {
@@ -3213,7 +3235,7 @@ app.addEventListener('click', async (e) => {
     if (it.weightUnsure) it.weight = '';
     persist(); render(); return;
   }
-  if (t.id === 'addItem') { returnToList = false; S.items.push(emptyItem()); persist(); sub = `p${S.items.length - 1}a`; render(); return; }
+  if (t.id === 'addItem') { if (S.items.length >= MAX_PIECES) { uploadToast(`An online order holds up to ${MAX_PIECES} pieces. For more, email ${QUOTE_EMAIL()} for a quote.`); return; } returnToList = false; S.items.push(emptyItem()); persist(); sub = `p${S.items.length - 1}a`; render(); return; }
   // Remove asks first; the quote recalculates right away. Labels renumber, the internal id never changes.
   if (t.dataset.removeask != null) { if (S.items.length > 1) { removeAskId = t.dataset.removeask; dupAsk = null; sub = 'pieces-more'; render(); const row = app.querySelector(`[data-piece-id="${removeAskId}"]`); if (row) row.scrollIntoView({ block: 'center' }); } return; }
   if (t.dataset.removeno != null) { removeAskId = ''; render(); return; }
