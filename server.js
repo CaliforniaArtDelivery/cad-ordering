@@ -18,6 +18,24 @@ const inCaliforniaUS = (a) => {
 const schedule = require('./lib/schedule');
 const sheetSync = require('./lib/sheets-sync');
 const email = require('./lib/email');
+const CADMulti = require('./public/multi-item.js'); // one detector and one flag wording for the browser, the server, the Schedule note and the team digest
+// Multi-item check (Dec 9 2026): the browser sends one structured entry per notice. Sanitized here; the team line is built from the counts, so a
+// long description can never push a count or a later piece out. A skipped notice, or pieces beyond the order limit, hold the order for the team (quote path).
+const multiChecksFrom = (b) => {
+  const arr = Array.isArray(b && b.multi_item_checks) ? b.multi_item_checks.slice(0, 40) : [];
+  const int = (v, max = 100000) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : 0; };
+  return arr.filter((c) => c && typeof c === 'object' && ['ignored', 'one', 'joined', 'split'].includes(c.choice)).map((c) => ({
+    id: String(c.id || '').slice(0, 40), piece: int(c.piece, 99) || 1, pieces: int(c.pieces, 99) || 1, choice: c.choice, kind: String(c.kind || '').slice(0, 12),
+    n: int(c.n) || null, min: int(c.min) || null, over: int(c.over) || 0, included: int(c.included, 99) || 1, cap: int(c.cap, 99) || 60, partial: c.partial === true,
+    desc: String(c.desc || '').replace(/[\r\n]+/g, ' ').slice(0, 200), valueTbc: (Array.isArray(c.valueTbc) ? c.valueTbc : []).map((x) => int(x, 99)).filter(Boolean).slice(0, 60),
+  }));
+};
+const multiItemField = (b, label) => {
+  const checks = multiChecksFrom(b);
+  if (CADMulti.flagged(checks).length) return { multiItemCheck: { dismissed: true, text: CADMulti.flagLine(checks, { label }).slice(0, 600), checks, hold: CADMulti.needsHold(checks) } };
+  if (b.multi_item_dismissed === true) return { multiItemCheck: { dismissed: true, text: String(b.multi_item_text || '').replace(/[\r\n]+/g, ' ').slice(0, 300), ...(checks.length ? { checks } : {}) } }; // old browser page
+  return checks.length ? { multiItemCheck: { dismissed: false, text: '', checks, hold: false } } : {};
+};
 const DRAFTS = require('./lib/drafts');
 // Abandoned-order capture (Chad t2277u): a new order marks the client's saved draft as submitted (never contacts anyone).
 const draftSubmitted = (order, b) => { try { DRAFTS.markSubmitted({ ...order, captureId: b && typeof b.captureId === 'string' ? b.captureId : '' }); } catch (e) { console.error('drafts: submit mark failed', e.message); } };
@@ -570,7 +588,9 @@ function validate(o) {
     else if (o.customDate) { const cp = DEDICATED.customNoteProblem(o); if (cp) errs.push(`other dates for your custom date request (${cp.replace(/\.$/, '')})`); }
     // In-California white glove jobs: every piece needs a declared value (protection / high-value handling depend on it).
     // $0 (or blank) is never accepted as a declared value; only a custom request, which CAD always quotes itself, has none.
-    forPieces('a declared value above $0', (it) => it.type !== 'custom' && !(numVal(it.value) > 0));
+    // Exception: a quote request whose pieces the customer marked "value to confirm" (a split of a total they only know as a total). The team sets those values; nothing is charged.
+    const valueTbc = new Set(); if (o.quoteOnly) { try { multiChecksFrom(o).forEach((c) => c.valueTbc.forEach((n) => valueTbc.add(n))); } catch (_) { /* ignore */ } }
+    forPieces('a declared value above $0', (it, i) => it.type !== 'custom' && !(numVal(it.value) > 0) && !valueTbc.has(i + 1));
     if (!skipDates) {
       const twoDates = SERVICES[o.service]?.needsPickup && SERVICES[o.service]?.needsDropoff;
       if (twoDates && (!o.schedule?.deliveryDate || o.schedule.deliveryDate < o.schedule.date)) errs.push('delivery date');
@@ -684,6 +704,7 @@ const payerCopy = (o) => (!o.partnerOrder && o.payer === 'other' && o.payerOther
 
 app.post('/api/orders', async (req, res) => {
   const b = req.body;
+  try { if (b && CADMulti.needsHold(multiChecksFrom(b))) b.quoteOnly = true; } catch (_) { /* ignore */ } // never charged for an unconfirmed piece count
   // Shipping is for destinations outside California (QA audit Nov 22): a CA-to-CA job booked as Shipping is refused with a clear way forward.
   if (b && SERVICES[b.service] && SERVICES[b.service].shipping && !b.partnerOrder && inCaliforniaUS(b.pickup) && inCaliforniaUS(b.dropoff))
     return res.status(400).json({ error: 'Shipping is for destinations outside California. For a delivery within California, choose Pickup + Delivery.', caToCa: true });
@@ -748,7 +769,7 @@ app.post('/api/orders', async (req, res) => {
       : { date: '', region: 'Quote', deliveryLater: false, deliveryDate: '', timePref: 'none', timeNote: '', deliveryTimePref: 'none', deliveryTimeNote: '' },
     notes: b.notes || '',
     // Multi-item check (Dec 9 2026): the description named several items and the customer chose "It's just one piece".
-    ...(b.multi_item_dismissed === true ? { multiItemCheck: { dismissed: true, text: String(b.multi_item_text || '').replace(/[\r\n]+/g, ' ').slice(0, 300) } } : {}),
+    ...multiItemField(b, 'Piece'),
     ...((rv.kinds.length || sizeWarn.length) ? { review: sizeWarn.length ? { needed: true, kinds: [...(rv.kinds || []), 'size_check'], reasons: [...(rv.reasons || []), { kind: 'size_check', text: sizeWarn[0].message }] } : rv } : {}),
     emails: [],
   };
@@ -1269,6 +1290,7 @@ app.post('/api/palomas/availability', async (req, res) => {
 });
 app.post('/api/palomas/orders', async (req, res) => {
   const b = req.body || {};
+  try { if (CADMulti.needsHold(multiChecksFrom(b))) b.quoteOnly = true; } catch (_) { /* ignore */ }
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object');
   if ((b.courtesy || b.payer === 'palomas' || b.payLater) && (codeBlocked(req) || !PAL.staffCodeOk(b.pin))) { codeMiss(req); return res.status(403).json({ error: 'That option isn’t available.' }); }
@@ -1337,7 +1359,7 @@ app.post('/api/palomas/orders', async (req, res) => {
     partner: { type: 'Partner', name: PAL.PARTNER_NAME, email: PAL.PARTNER_EMAIL, phone: PAL.PARTNER_PHONE },
     contact2: (b.delivery.client2 && String(b.delivery.client2.name || '').trim()) ? { name: String(b.delivery.client2.name).trim(), phone: String(b.delivery.client2.phone || '').trim(), email: String(b.delivery.client2.email || '').trim() } : null,
     // Multi-item check (Dec 9 2026): a custom item name read like several pieces and the client confirmed one piece -> CHECK PIECE COUNT on the SCHEDULE row.
-    ...(b.multi_item_dismissed === true ? { multiItemCheck: { dismissed: true, text: String(b.multi_item_text || '').replace(/[\r\n]+/g, ' ').slice(0, 300) } } : {}),
+    ...multiItemField(b, 'Item'),
     partnerOrder: true, partnerInfo, payer: palomasPays ? 'other' : 'me', payerOther: palomasPays ? { name: PAL.PARTNER_NAME, email: PAL.PARTNER_EMAIL, phone: PAL.PARTNER_PHONE } : {},
     notes: [`Partner order placed by ${placedName} (${PAL.PARTNER_NAME}); pickup: ${partnerInfo.pickupLocation}.`, (dropoff.accessMode === 'not_sure' || PAL.accessUnsure(b.access)) ? 'TEAM REVIEW: access is NOT CONFIRMED (customer was not sure). Confirm access with the client before the job; any extra fee needs their approval first.' : '', String(b.delivery.notes || '').trim()].filter(Boolean).join(' '),
     emails: [],
