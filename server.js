@@ -399,9 +399,9 @@ function holdSlots(order, link) {
 const RULES = require('./lib/date-guard-rules');
 const DEDICATED = require('./lib/dedicated-fee');
 // Instant heads-up to the CAD inbox (through the schedule bridge). Never blocks or fails an order.
-const teamAlert = async (subject, body, o) => {
+const teamAlert = async (subject, body, o, opts = {}) => {
   const testAlert = o ? require('./lib/schedule').isTestOrder(o) : TEST_MODE;
-  const subj = (testAlert ? '[TEST SITE] ' : '') + subject;
+  const subj = (testAlert && !opts.noPrefix ? '[TEST SITE] ' : '') + subject; // opts.noPrefix: the subject must read exactly as written (POSSIBLE REAL CLIENT alerts)
   try {
     const r = await sheetSync.alert(subj, body);
     if (o && o.id) {
@@ -738,7 +738,7 @@ const payerCopy = (o) => (!o.partnerOrder && o.payer === 'other' && o.payerOther
   && String(o.payerOther.email).trim().toLowerCase() !== String((o.contact && o.contact.email) || '').trim().toLowerCase()
   ? { to: String(o.payerOther.email).trim(), name: o.payerOther.name || '' } : null);
 
-app.post('/api/orders', async (req, res) => {
+app.post('/api/orders', alertFlaggedOrders, async (req, res) => {
   const b = req.body;
   try { if (b && CADMulti.needsHold(multiChecksFrom(b, 'Piece'))) b.quoteOnly = true; } catch (_) { /* ignore */ } // never charged for an unconfirmed piece count
   // Shipping is for destinations outside California (QA audit Nov 22): a CA-to-CA job booked as Shipping is refused with a clear way forward.
@@ -1075,15 +1075,40 @@ If it is not verified by then, the order is flagged for the team to release the 
   const done = finalize(o.id, payment);
   res.json({ order: liveTest ? liveTestDone(done) : done });
 });
-// Live payments on + test order: the team hears once that it went through the no-charge test checkout ([TEST SITE] prefix), so a
-// real client who typed a test marker by accident (a 555 number) is not missed.
+// Test capture (Chad t550u, Dec 10 2026; CAD-HEIGZL): with live payments on, EVERY order the site flags as a test (payer-side markers
+// only, lib/golive-guards testMarkers) sends the CAD inbox "POSSIBLE REAL CLIENT – please call to verify: <order id>" once, at the moment
+// the order is created (quote, pay-now, pay-later, Zelle, review or Paloma's), so a real client caught by mistake is never silently lost.
+// If the mail fails it is retried (30 s, 2 min, 10 min) and again on every server start until it goes out.
+const TESTCAP = require('./lib/test-capture');
+const TESTCAP_RETRY_MS = (process.env.TEST_CAPTURE_RETRY_MS ? process.env.TEST_CAPTURE_RETRY_MS.split(',').map(Number) : [30e3, 120e3, 600e3]);
+async function possibleRealClientAlert(ord, stage, attempt = 0) {
+  try {
+    if (!LIVE.on() || !ord || !ord.id) return;
+    const cur = findOrder(ord.id);
+    if (!cur || !GUARDS.testMarkers(cur).length) return;
+    if (attempt === 0 && cur.testCaptureAlert) return; // already sent, or already being retried
+    const a = TESTCAP.buildAlert(cur, { stage });
+    if (attempt === 0) update(cur.id, (x) => { x.testCaptureAlert = { at: new Date().toISOString(), ok: false, attempts: 0, stage: stage || '', markers: GUARDS.testMarkers(cur), likelyTeam: !!a.likelyTeam }; });
+    const r = await teamAlert(a.subject, a.body, cur, { noPrefix: true });
+    update(cur.id, (x) => { x.testCaptureAlert = { ...(x.testCaptureAlert || {}), ok: !!(r && r.ok), attempts: attempt + 1, lastError: (r && r.error) || '', lastAt: new Date().toISOString() }; });
+    if (!(r && r.ok) && attempt < TESTCAP_RETRY_MS.length) setTimeout(() => possibleRealClientAlert(cur, stage, attempt + 1), TESTCAP_RETRY_MS[attempt]).unref();
+    else if (!(r && r.ok)) console.error('test-capture alert gave up for', cur.id, r && r.error);
+  } catch (e) { console.error('test-capture alert failed:', e.message); }
+}
+// After either order-creation route answers, check what it created (also covers duplicate submissions: alerted once per order).
+function alertFlaggedOrders(req, res, next) {
+  const json = res.json.bind(res);
+  res.json = (body) => { const r = json(body); try { const id = body && (body.id || (body.order && body.order.id)); if (id) setImmediate(() => possibleRealClientAlert({ id }, req.path === '/api/palomas/orders' ? 'order created (Paloma\u2019s page)' : 'order created (main page)')); } catch (_) {} return r; };
+  next();
+}
+// Safety net: a flagged order created before this check existed, or whose first alert never went out, is alerted at the no-charge test checkout.
 function liveTestDone(ord) {
   const cur = ord && findOrder(ord.id);
-  if (!cur || cur.liveTestAlertedAt) return ord;
-  update(cur.id, (x) => { x.liveTestAlertedAt = new Date().toISOString(); });
-  teamAlert(`TEST ORDER booked with the no-charge test checkout: ${cur.id}`, `Order ${cur.id} is marked as a test (${GUARDS.testMarkers(cur).join(', ')}), so it used the test checkout while live payments are on. Nothing was charged and its rows go to the TEST copy of the schedule, not the real SCHEDULE.\nIf this is a real client, the team can take payment another way and enter the job on the schedule by hand.\nClient: ${(cur.contact || {}).name || ''} ${(cur.contact || {}).phone || ''}`, { ...cur, id: undefined });
-  return findOrder(cur.id) || ord;
+  if (cur) possibleRealClientAlert(cur, 'no-charge test checkout');
+  return (cur && findOrder(cur.id)) || ord;
 }
+// On start, retry any POSSIBLE REAL CLIENT alert that never went out (server restarted before the retry).
+setTimeout(() => { try { for (const o of load()) if (o.testCaptureAlert && o.testCaptureAlert.ok === false) possibleRealClientAlert(o, o.testCaptureAlert.stage, 1); } catch (_) {} }, Number(process.env.TEST_CAPTURE_STARTUP_MS || 20e3)).unref();
 
 const checkoutInFlight = new Map();
 // Last Stripe Checkout creation failure (no client data, keys masked), shown on /api/sync-status so the team can see why pay-now
@@ -1324,7 +1349,7 @@ app.post('/api/palomas/availability', async (req, res) => {
   if (laterOk && earliest.length && b.from > earliest[0].date) return res.json(verifyMeta({ days: sched.availablePickupDays(o.pickup, o.dropoff, { from: new Date(b.from + 'T12:00:00Z'), count: COUNT, order: o, leadTime: 0, quickStops: 'all' }), earliest: earliest[0].date, dedicatedBlocked, ...ded }));
   res.json(verifyMeta({ days: earliest, earliest: (earliest[0] || {}).date, dedicatedBlocked, ...ded }));
 });
-app.post('/api/palomas/orders', async (req, res) => {
+app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
   const b = req.body || {};
   try { if (CADMulti.needsHold(multiChecksFrom(b, 'Item'))) b.quoteOnly = true; } catch (_) { /* ignore */ }
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};

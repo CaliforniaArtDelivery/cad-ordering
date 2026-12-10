@@ -29,19 +29,22 @@ const realO = { id: 'CAD-REAL1', service: 'pickup_delivery', contact: { name: 'J
 const variants = {
   '@example.com email': { contact: { ...realO.contact, email: 'qa-golive@example.com' } },
   '555 phone': { contact: { ...realO.contact, phone: '(415) 555-0199' } },
-  '555 site-contact phone': { dropoff: { contactPhone: '310-555-0110' } },
   '"not a real job" note': { notes: 'QA check, not a real job.' },
   'TEST ORDER note': { notes: 'TEST ORDER please ignore' },
   'qa flag stored at creation': { qa: true },
   "Paloma's client @example.com": { partnerOrder: true, contact: { name: 'Pat Client', email: 'pat@example.com', phone: '831-624-1111' } },
   '"Kaila Test" name': { contact: { ...realO.contact, name: 'Kaila Test' } },
   '"Test" name': { contact: { ...realO.contact, name: 'Test' } },
-  'pickup name "Kaila Test"': { pickup: { contactName: 'Kaila Test', contactPhone: '310-824-1190' } },
 };
 // A team member posing as a real client with her own phone / email (Kaila, Nov 30 6:20 PM PT, CAD-42KDCH) is NOT a test marker:
 // pay-now must reach real Stripe Checkout. Only 555 phones, QA emails, a "Test" name, or a TEST ORDER / not a real job note are.
 const teamOwn = { contact: { name: 'kaila', email: 'lhianngonzales@gmail.com', phone: '+639289035891' }, pickup: { contactName: 'kaila', contactPhone: '+639289035891' }, dropoff: { contactName: 'kaila', contactPhone: '+639289035891' } };
 ok(G.qaMarkers(realO).length === 0, 'a real order has no QA markers', G.qaMarkers(realO));
+// Test-capture fix (Chad t550u, Dec 10 2026; CAD-HEIGZL): recipient / pickup contact details are NOT the payer's, so they never mark an order as a test.
+{
+  const notPayer = { '555 site-contact phone': { dropoff: { contactPhone: '310-555-0110' } }, 'pickup name "Kaila Test"': { pickup: { contactName: 'Kaila Test', contactPhone: '310-824-1190' } } };
+  for (const [k, v] of Object.entries(notPayer)) ok(G.qaMarkers({ ...realO, ...v }).length === 0 && G.liveCheckoutBlock({ ...realO, ...v }, true) === '', `not a test marker any more (recipient / pickup contact, not the payer): ${k}`, G.qaMarkers({ ...realO, ...v }));
+}
 for (const [k, v] of Object.entries(variants)) ok(G.qaMarkers({ ...realO, ...v }).length > 0, `QA marker found: ${k}`);
 ok(G.liveCheckoutBlock({ ...realO, ...variants['555 phone'] }, true) !== '' && G.liveCheckoutBlock({ ...realO, ...variants['555 phone'] }, false) === '', 'the block applies to LIVE checkouts only (test-key checkouts are not real money)');
 let threw = null; try { SC.sessionParams({ ...realO, ...variants['@example.com email'] }, { baseUrl: 'https://x', currency: 'usd', companyName: 'CAD', live: true }); } catch (e) { threw = e; }
@@ -51,7 +54,7 @@ ok(G.staleDateError(['contact', 'another date (we don’t run routes on that hol
 ok(G.onlyDateErrors(['FULL: that date just filled up']) && !G.onlyDateErrors(['an available route day for that address', 'a wall piece over 400 lb']), '"pick again" only when the date is the whole problem (a weight limit keeps its own message)');
 delete process.env.TEST_ONLY_MOCK_AS_LIVE;
 // After go-live the team keeps testing (Chad, Nov 30 2026): test markers from the order's own details give the no-charge test checkout.
-for (const k of ['@example.com email', '555 phone', '555 site-contact phone', '"not a real job" note', 'TEST ORDER note', "Paloma's client @example.com", '"Kaila Test" name', '"Test" name', 'pickup name "Kaila Test"'])
+for (const k of ['@example.com email', '555 phone', '"not a real job" note', 'TEST ORDER note', "Paloma's client @example.com", '"Kaila Test" name', '"Test" name'])
   ok(G.liveTestCheckout({ ...realO, ...variants[k] }, true) && !G.liveTestCheckout({ ...realO, ...variants[k] }, false), `live + ${k} => no-charge test checkout (live only)`);
 ok(!G.liveTestCheckout(realO, true), 'live + real order => real Stripe checkout, never the test checkout');
 ok(!G.liveTestCheckout({ ...realO, ...teamOwn }, true) && G.qaMarkers({ ...realO, ...teamOwn }).length === 0 && G.liveCheckoutBlock({ ...realO, ...teamOwn }, true) === '', 'live + a team member\'s own phone/email (no test marker) => real Stripe checkout, not the test checkout and not blocked');
@@ -63,7 +66,7 @@ ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ..
   const S = require('../lib/schedule');
   const keepLive = process.env.LIVE_PAYMENTS;
   process.env.LIVE_PAYMENTS = '1';
-  ok(S.isTestOrder({ ...realO, ...variants['555 site-contact phone'] }) && S.isTestOrder({ ...realO, delivery: { phone: '831-555-0100' } }) && S.isTestOrder({ ...realO, payment: { method: 'mock_card', ref: 'mock_test_1' } }), 'live: every test marker (and any mock payment) sends the order to the TEST copy');
+  ok(S.isTestOrder({ ...realO, ...variants['555 phone'] }) && S.isTestOrder({ ...realO, delivery: { phone: '831-555-0100' } }) && S.isTestOrder({ ...realO, payment: { method: 'mock_card', ref: 'mock_test_1' } }), 'live: every test marker (and any mock payment) sends the order to the TEST copy');
   ok(!S.isTestOrder(realO), 'live: a real order goes to the real SCHEDULE');
   if (keepLive === undefined) delete process.env.LIVE_PAYMENTS; else process.env.LIVE_PAYMENTS = keepLive;
   ok(!S.isTestOrder({ ...realO, payment: { method: 'mock_card', ref: 'mock_1' } }), 'not live: a real client on the test checkout stays a real job (unchanged)');
@@ -156,7 +159,7 @@ ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ..
     }
     ok(await waitFor(() => testIds.every((id) => rowsIn(bridge.book, id) > 0), 15000), 'test orders reach the TEST copy of the schedule');
     ok(testIds.every((id) => rowsIn(liveBookObj, id) === 0), 'and never the real SCHEDULE');
-    ok(await waitFor(() => testIds.every((id) => bridge.mails.some((m) => m.subject.startsWith('[TEST SITE] TEST ORDER booked with the no-charge test checkout: ' + id))), 8000), 'team alert for each test order keeps the [TEST SITE] prefix');
+    ok(await waitFor(() => testIds.every((id) => bridge.mails.some((m) => m.subject === 'POSSIBLE REAL CLIENT – please call to verify: ' + id)), 8000), 'team alert for each test order: "POSSIBLE REAL CLIENT – please call to verify" (test-capture fix; replaces the old [TEST SITE] TEST ORDER alert)');
     ok(!bridge.mails.some((m) => testIds.some((id) => m.subject.includes(id)) && /NEW ONLINE ORDER/.test(m.subject)), 'no "NEW ONLINE ORDER" (real job) alert for a test order');
 
     console.log('\n[3a] Duplicate submission => one order');

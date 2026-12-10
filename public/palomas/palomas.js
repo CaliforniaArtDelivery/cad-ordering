@@ -766,6 +766,7 @@ function showDone(j, how) {
   const heavy = o.reviewReason === 'heavy';
   const paySt = (o.payment || {}).status;
   const reallyPaid = how === 'paid' && paySt === 'paid';
+  const testPay = !!(o.payment || {}).testOrder; // a test checkout: nothing was charged, so never "Paid"
   const processing = how === 'paid' && paySt === 'ach_processing';
   const linkOk = !!(j.linkEmail && j.linkEmail.ok);
   const hasInvoice = !!(o.invoice && (o.invoice.issuedAt || o.invoice.number || o.invoice.id));
@@ -781,13 +782,13 @@ function showDone(j, how) {
     : shipping ? (heavy ? ' · Our team reviews the heavy piece and will email your quote within 1 business day. Nothing is charged until you authorize payment.' : ' · Our team will email your shipping quote within 1 business day. Nothing is charged until you authorize payment.')
     : how === 'link' && linkOk ? ` · we emailed ${esc(d.email)} a payment link. <b>Awaiting payment — not scheduled until paid.</b>`
     : how === 'link' ? ` · <b>The payment link email did not go through.</b> Nothing was sent to ${esc(d.email)}. Our team has been alerted and will send it.${j.linkEmail && j.linkEmail.payUrl ? ` You can also share this link with the client: <a href="${esc(j.linkEmail.payUrl)}">${esc(j.linkEmail.payUrl)}</a>` : ''} <b>Not scheduled until paid.</b>`
-    : reallyPaid && (o.payment || {}).testOrder ? ' · <b>Test booking:</b> this order has a test marker (555 phone, test email, a name with the word Test, or a TEST ORDER note), so it used the no-charge test checkout instead of Stripe. Nothing was charged.'
+    : reallyPaid && testPay ? ' · <b>TEST – nothing charged.</b> This booking went through our test checkout, so no payment was taken. Our team will contact the client to confirm the job and arrange payment.'
     : reallyPaid ? ' · paid, and we have it from here.'
     : processing ? ' · payment processing. Your booking is confirmed.'
     : hasInvoice ? ' · invoiced. Payment is still pending.'
     : ' · booked, payment pending.';
   $('#main').innerHTML = `<div class="done"><div class="ck">✓</div>
-    <h2>${later ? 'Booked.' : customReq ? 'Custom date requested' : reviewHold ? 'Date held, team confirming' : shipping ? (heavy ? 'Sent for team review' : 'Shipping quote requested') : how === 'link' ? (linkOk ? 'Payment link sent' : 'Payment link not sent') : reallyPaid ? 'Delivery locked in' : processing ? 'Payment processing' : hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</h2>
+    <h2>${later ? 'Booked.' : customReq ? 'Custom date requested' : reviewHold ? 'Date held, team confirming' : shipping ? (heavy ? 'Sent for team review' : 'Shipping quote requested') : how === 'link' ? (linkOk ? 'Payment link sent' : 'Payment link not sent') : reallyPaid && testPay ? 'Test booking, nothing charged' : reallyPaid ? 'Delivery locked in' : processing ? 'Payment processing' : hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</h2>
     ${later ? `<p class="sub">${esc(d.name)} is scheduled for ${esc(day(S.deliveryDate || S.pickupDate))}. Our team will contact them to finalize the booking.</p><p class="sub">Order <b>${esc(o.id || j.id)}</b></p>` : `<p class="sub">Order <b>${esc(o.id || j.id)}</b>${sub}</p>`}
     <div class="box">
       <p><b>Placed by</b> ${esc(S.placedBy === 'Other' ? S.placedOther : S.placedBy)}</p>
@@ -797,7 +798,7 @@ function showDone(j, how) {
       ${shipping ? '' : (((j.order || {}).quote || {}).lines || []).filter((l) => l.label === "Manager's courtesy").map((l) => `<p><b>Manager's courtesy</b> −${usd(Math.abs(l.amount))}</p>`).join('')}
       ${shipping ? '' : `<p><b>${reviewHold || customReq ? 'Estimated total' : 'Total'}</b> ${usd(q.total)}${S.courtesy ? " (Manager's courtesy)" : ''}</p>`}
       ${shipping ? '' : `<p class="mini">${esc(q.accessFeeNote || (j.order && j.order.quote && j.order.quote.accessFeeNote) || '')}</p>`}
-      ${later ? `<p><b>Amount due</b> ${usd(q.total)} · our team will call the client to arrange payment</p>` : shipping || reviewHold || how === 'link' ? '' : (reallyPaid ? `<p><b>Paid</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}${o.quote && o.quote.balanceDue ? ' · balance ' + usd(o.quote.balanceDue) + ' due ' + esc(o.quote.balanceWhen || '') : ''} · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : processing ? `<p><b>Payment processing</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}</p>` : `<p><b>${hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</b> ${usd(q.dueNow || q.total)}</p>`)}
+      ${later ? `<p><b>Amount due</b> ${usd(q.total)} · our team will call the client to arrange payment</p>` : shipping || reviewHold || how === 'link' ? '' : (reallyPaid && testPay ? `<p><b>TEST – nothing charged</b> (${usd((o.payment && o.payment.amount) || q.dueNow || q.total)} would have been due) · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : reallyPaid ? `<p><b>Paid</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}${o.quote && o.quote.balanceDue ? ' · balance ' + usd(o.quote.balanceDue) + ' due ' + esc(o.quote.balanceWhen || '') : ''} · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : processing ? `<p><b>Payment processing</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}</p>` : `<p><b>${hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</b> ${usd(q.dueNow || q.total)}</p>`)}
     </div>
     <button class="btn primary" id="again" type="button">Place another order</button></div>`;
   $('#bar').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' });

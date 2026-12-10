@@ -82,7 +82,7 @@ const ok = (c, m, extra) => { res.push([!!c, m]); console.log(c ? '  PASS:' : ' 
     await page.waitForFunction(() => /You’re booked/.test(document.body.textContent), null, { timeout: 30000 }).catch(() => {});
     ok(/You’re booked/.test(await page.textContent('#app')), 'booking confirmed (test payment)');
     const app = (await page.textContent('#app')).replace(/\s+/g, ' ');
-    ok(/Paid \$[\d,.]+ · Card \(test\)/.test(app), 'payment line says Card (test): no live charge', (app.match(/Paid[^·]*·[^O]{0,30}/) || [''])[0]);
+    ok(/(Paid \$[\d,.]+|TEST – nothing charged \([^)]*\)) · Card \(test\)/.test(app), 'payment line says Card (test) and, since the test-capture fix, TEST – nothing charged: no live charge', (app.match(/Paid[^·]*·[^O]{0,30}/) || [''])[0]);
     ok(/Your pieces \(3\)/.test(app), 'confirmation shows "Your pieces (3)"');
     const det = await page.$('[data-yourpieces]'); ok(det && !(await det.evaluate((d) => d.open)), 'collapsed by default');
     await det.evaluate((d) => { d.open = true; }); await page.waitForTimeout(200);

@@ -13,6 +13,17 @@
 
 Steps: push this folder to a GitHub repo → Render → New → Blueprint → pick the repo → Apply.
 
+## Test capture (Dec 10, 2026; CAD-HEIGZL)
+- **Payer-only test markers** (`lib/golive-guards.js payerFields / testMarkerHits`, `lib/schedule.js isTestOrder`, `apps-script/Code.gs looksTest_`):
+  only the paying customer's own name / email / phone / notes (and the separate payer's, when someone else pays) can mark an order as a test.
+  A recipient, pickup contact, second client or partner record with a placeholder ("John Doe", 333-333-3333, 555, example.com) never does.
+- **Every flagged order alerts the CAD inbox** (`lib/test-capture.js`, `server.js possibleRealClientAlert`): subject
+  "POSSIBLE REAL CLIENT – please call to verify: <order id>", sent when the order is created (main page and Paloma's), retried
+  (30 s, 2 min, 10 min, and on server start) if the mail bridge fails. Team / QA addresses also get a "Likely team test" line.
+- **Test confirmations** say "TEST – nothing charged" (confirmation pages, confirmation / receipt emails), never "Paid" / "Total paid".
+- **Deploy order matters**: paste the new `apps-script/Code.gs` into the Apps Script project and redeploy it BEFORE (or together with)
+  the site. An old Code.gs still re-checks the recipient and pickup contacts and quietly writes such a job to the TEST copy.
+
 ## Go-live safeguards (Nov 29, 2026; round table CAD-GOLIVE-ROUNDTABLE-001)
 - **QA orders never reach live Stripe** (`lib/golive-guards.js`, `lib/stripe-checkout.js`): with `LIVE_PAYMENTS=1`, an order with
   an `@example.com` / QA email, a 555 phone, or a "not a real job" / "TEST ORDER" note (or `qa:true`, stored at creation) is refused
