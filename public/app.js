@@ -4,6 +4,19 @@ if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
 const STEPS = ['What', 'Where', 'When', 'Pay', 'Done'];
+// Staff test link (Dec 10 2026): <page>?staffTest=<token>. The token is kept for this tab only, removed from the address bar, and sent
+// with the order; the SERVER checks it against STAFF_TEST_TOKEN and alone decides whether the no-charge test checkout is used.
+const STAFF_TEST = (() => {
+  try {
+    const u = new URL(location.href); const t = u.searchParams.get('staffTest');
+    if (t) { sessionStorage.setItem('cad-staff-test', t); u.searchParams.delete('staffTest'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
+    const v = sessionStorage.getItem('cad-staff-test') || '';
+    const banner = () => { const d = document.createElement('div'); d.setAttribute('data-staff-test-banner', ''); d.textContent = 'Staff test link: the server checks this link; if it is valid, this booking uses the no-charge TEST checkout.'; d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#fff4e5;color:#222;font:12px/1.4 system-ui;padding:6px 10px;text-align:center'; document.body.appendChild(d); };
+    if (v) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', banner); else banner(); }
+    return v;
+  } catch (_) { return ''; }
+})();
+const withStaffTest = (body) => (STAFF_TEST ? { ...body, staffTestToken: STAFF_TEST } : body);
 const STEP_TITLES = { What: 'What', Where: 'Where', When: 'When', Pay: 'Review & pay' };
 
 const emptyAddr = () => ({
@@ -2119,7 +2132,7 @@ const views = {
       ${testPay ? '<p class="mini" data-test-checkout><b>TEST – nothing charged.</b> This booking went through our test checkout, so no payment was taken. Our team will contact you to confirm your job and arrange payment.</p>' : ''}
       <div class="card"><div class="sum-row"><span>Service</span><span>${esc(o.serviceLabel)}</span></div>
       ${shipDone ? `<div class="sum-row"><span>Timing</span><span>${esc(timingText(o.shipping || {}))}</span></div><div class="sum-row"><span>Destination</span><span>${destText(o.dropoff)}</span></div>` : `<div class="sum-row"><span>${o.pickup && o.pickup.city && o.dropoff && o.dropoff.city && o.schedule.deliveryDate ? 'Trip' : 'Route'}</span><span>${esc(o.pickup && o.pickup.city && o.dropoff && o.dropoff.city && o.schedule.deliveryDate ? `${String(o.pickup.city).trim()} → ${String(o.dropoff.city).trim()}` : (crossRegionLine((o.quote || {}).regions, o.pickup, o.dropoff) || (regionName(((o.quote || {}).regions || {}).pickup || o.schedule.region) + ' route')))}</span></div>`}
-      <div class="sum-row"><span>Payment</span><span>${zel ? `<b>Pay by Zelle</b> · ${fmt(p.amount)}` : testPay ? `<b>TEST – nothing charged</b> (${fmt(p.amount)} would have been due)` : needsVerify ? `<b>Needs verification – nothing charged</b>` : ach ? `<b>ACH processing</b> · ${fmt(p.amount)}` : `Paid ${fmt(p.amount)}`} · ${how}${p.method && p.method.startsWith('mock') ? ' (test)' : ''}${p.saved ? ' · saved' : ''}</span></div>
+      <div class="sum-row"><span>Payment</span><span>${zel ? `<b>Pay by Zelle</b> · ${fmt(p.amount)}` : testPay ? `<b>TEST – nothing charged</b> (${fmt(p.amount)} would have been due)` : needsVerify ? `<b>Needs verification – nothing charged</b>` : p.teamFreeLive ? `<b>No payment due</b> (team test code, nothing charged)` : ach ? `<b>ACH processing</b> · ${fmt(p.amount)}` : `Paid ${fmt(p.amount)}`} · ${how}${p.method && p.method.startsWith('mock') ? ' (test)' : ''}${p.saved ? ' · saved' : ''}</span></div>
       ${o.quote.paymentPlan === 'deposit' ? `<div class="sum-row"><span>Balance due ${esc(o.quote.balanceWhen)}</span><span class="amt"><b>${fmt(o.quote.balanceDue)}</b></span></div>` : ''}
       <div class="total"><span>${accessTbc(o.quote) ? CADAccess.TBC_TOTAL : 'Order total'}</span><span class="amt">${fmt(o.quote.total)}</span></div>
       ${accessTbc(o.quote) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${weightNoteHtml(o.items)}${feeNoteHtml(o.quote)}</div>
@@ -2196,7 +2209,7 @@ function missingFields(name = STEPS[step]) {
   if (name === 'Where') {
     if (!String(S.contact.name || '').trim()) add('#f-contact.name', 'Full name', 'Please enter your full name.');
     { const em = V.emailProblem(S.contact.email); if (em) add('#f-contact.email', 'Email', em); }
-    { const pd = String(S.contact.phone || '').replace(/\D/g, '').length; if (pd < 7) add('#f-contact.phone', 'Mobile', pd ? 'Please enter the full mobile number, with area code.' : 'Please enter a mobile number.'); else if (V.fakePhone(S.contact.phone) && !S.contact.phoneConfirmed) add('#f-contact.phone', 'Mobile', 'That number looks like a placeholder. Please enter your real mobile number, or turn on “This is my real number”.'); }
+    { const pd = String(S.contact.phone || '').replace(/\D/g, '').length; if (pd < 7) add('#f-contact.phone', 'Mobile', pd ? 'Please enter the full mobile number, with area code.' : 'Please enter a mobile number.'); else if (V.fakePhone(S.contact.phone) && !S.contact.phoneConfirmed) add('#f-contact.phone', 'Mobile', 'Please check your mobile number, or turn on “This is my real number” below.'); }
     if (!String(S.contact.clientType || '').trim()) add('#f-contact.clientType', 'I am a…', 'Please choose one.');
     if (!S.heard || !['yes', 'no'].includes(S.heard.repeatAnswer)) add('[data-seg="heard.repeatAnswer"]', 'I’ve ordered with CAD before?', 'Please tell us if you’ve ordered with CAD before.');
     else if (S.heard.repeatAnswer !== 'yes') {
@@ -3404,7 +3417,7 @@ const showErr = (msg) => {
 async function placeOrder() {
   const sig = JSON.stringify(payload());
   if (orderId && orderSig === sig) return { ok: true };
-  const { ok, j } = await api('/api/orders', payload());
+  const { ok, j } = await api('/api/orders', withStaffTest(payload()));
   if (!ok) return { ok: false, error: j.error || 'Something went wrong. Please try again.', timeConflict: !!j.timeConflict, pickAgain: !!j.pickAgain, installFit: !!j.installFit };
   orderId = j.id; orderSig = sig; quoteData = j.quote;
   if (j.status === 'pending_approval') return { ok: true, pending: j.order };

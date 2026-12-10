@@ -740,6 +740,7 @@ const payerCopy = (o) => (!o.partnerOrder && o.payer === 'other' && o.payerOther
 
 app.post('/api/orders', alertFlaggedOrders, async (req, res) => {
   const b = req.body;
+  staffTestFrom(req, b);
   try { if (b && CADMulti.needsHold(multiChecksFrom(b, 'Piece'))) b.quoteOnly = true; } catch (_) { /* ignore */ } // never charged for an unconfirmed piece count
   // Shipping is for destinations outside California (QA audit Nov 22): a CA-to-CA job booked as Shipping is refused with a clear way forward.
   if (b && SERVICES[b.service] && SERVICES[b.service].shipping && !b.partnerOrder && inCaliforniaUS(b.pickup) && inCaliforniaUS(b.dropoff))
@@ -773,6 +774,7 @@ app.post('/api/orders', alertFlaggedOrders, async (req, res) => {
     createdAt: new Date().toISOString(),
     fingerprint: fp,
     ...(GUARDS.isQa(b) ? { qa: true } : {}), // QA marker kept on the order: it can never be paid through a LIVE checkout
+    ...(b.staffTest === true ? { staffTest: true } : {}), // server-verified staff test link only (staffTestFrom)
     status: special ? 'pending_approval' : 'awaiting_payment',
     service: svcKey, serviceLabel: SERVICES[svcKey].label,
     ...(outOfState ? { requestedService: b.service, outOfState: true } : {}),
@@ -1075,6 +1077,17 @@ If it is not verified by then, the order is flagged for the team to release the 
   const done = finalize(o.id, payment);
   res.json({ order: liveTest ? liveTestDone(done) : done });
 });
+// Staff test link (Dot's second review, Dec 10 2026): the ONLY way into the no-charge test checkout on a live site. Staff open
+// <site>/?staffTest=<STAFF_TEST_TOKEN> (or /palomas?staffTest=...); the page sends the token with the order and the server checks it here.
+// Whatever the client sent as staffTest is overwritten; the token itself is never stored. Unset STAFF_TEST_TOKEN = no staff tests.
+function staffTestFrom(req, b) {
+  if (!b || typeof b !== 'object') return false;
+  const tok = b.staffTestToken != null ? b.staffTestToken : req.get('x-cad-staff-test');
+  b.staffTest = GUARDS.staffTokenOk(typeof tok === 'string' ? tok : '');
+  delete b.staffTestToken;
+  if (tok && !b.staffTest) console.warn('staff test link: token missing or wrong (order treated as real)');
+  return b.staffTest;
+}
 // Test capture (Chad t550u, Dec 10 2026; CAD-HEIGZL; Dot's review): with live payments on, EVERY order the site flags as a test (the
 // explicit staff signal, lib/golive-guards staffTestHits) AND every order that only looks suspicious (guessed markers on the payer, which
 // stay normal live orders) sends the CAD inbox "POSSIBLE REAL CLIENT – please call to verify: <order id>" once, at the moment
@@ -1353,6 +1366,7 @@ app.post('/api/palomas/availability', async (req, res) => {
 });
 app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
   const b = req.body || {};
+  staffTestFrom(req, b);
   try { if (CADMulti.needsHold(multiChecksFrom(b, 'Item'))) b.quoteOnly = true; } catch (_) { /* ignore */ }
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object');
@@ -1407,6 +1421,7 @@ app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
   const base = {
     id: newOrderId(load()), createdAt: new Date().toISOString(), fingerprint: fp,
     ...(GUARDS.isQa(b) ? { qa: true } : {}), // QA marker kept on the order: never paid through a LIVE checkout
+    ...(b.staffTest === true ? { staffTest: true } : {}), // server-verified staff test link only (staffTestFrom)
     crating: false, rush: false,
     dedicated: !customDate && !!(b.dedicatedPickup || b.dedicatedDelivery),
     dedicatedPickup: !customDate && !!b.dedicatedPickup,

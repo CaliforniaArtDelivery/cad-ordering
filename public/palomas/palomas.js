@@ -8,6 +8,19 @@ const usd = (n) => '$' + Number(n || 0).toLocaleString('en-US', { maximumFractio
 const num = (v) => { const n = Number(String(v ?? '').replace(/[,$\s]/g, '')); return Number.isFinite(n) ? n : 0; };
 
 let CFG = null;
+// Staff test link (Dec 10 2026): <page>?staffTest=<token>. The token is kept for this tab only, removed from the address bar, and sent
+// with the order; the SERVER checks it against STAFF_TEST_TOKEN and alone decides whether the no-charge test checkout is used.
+const STAFF_TEST = (() => {
+  try {
+    const u = new URL(location.href); const t = u.searchParams.get('staffTest');
+    if (t) { sessionStorage.setItem('cad-staff-test', t); u.searchParams.delete('staffTest'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
+    const v = sessionStorage.getItem('cad-staff-test') || '';
+    const banner = () => { const d = document.createElement('div'); d.setAttribute('data-staff-test-banner', ''); d.textContent = 'Staff test link: the server checks this link; if it is valid, this booking uses the no-charge TEST checkout.'; d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#fff4e5;color:#222;font:12px/1.4 system-ui;padding:6px 10px;text-align:center'; document.body.appendChild(d); };
+    if (v) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', banner); else banner(); }
+    return v;
+  } catch (_) { return ''; }
+})();
+const withStaffTest = (body) => (STAFF_TEST ? { ...body, staffTestToken: STAFF_TEST } : body);
 const S = {
   placedBy: '', placedOther: '', pickup: 'salinas', items: [], courtesy: false, staffOpen: false, payOpen: false, unlocked: false, pin: '', pinFor: '', pinVal: '', puMore: false, deMore: false, undo: null, staffMsg: '', staffVal: '', puFrom: '', deFrom: '',
   payer: 'client', card: '', exp: '', cvc: '', payError: '', quoteBusy: false, payLaterOpen: false, payLaterMethod: '', payLaterTried: false,
@@ -250,7 +263,7 @@ function problems() {
   const d = delivery();
   if (!d.name) add('Client name', '#dName', 'Please enter the client’s name.');
   if (d.phone.replace(/\D/g, '').length < 7) add('Client phone', '#dPhone', 'Please enter the client’s phone number.');
-  else if (fakePhoneNow() && !d.phoneConfirmed) add('Client phone looks like a placeholder', '#dPhone', 'That phone number looks like a placeholder. Please enter the client’s real number, or tick “This is the client’s real number”.');
+  else if (fakePhoneNow() && !d.phoneConfirmed) add('Client phone: please check it', '#dPhone', 'Please check the client’s phone number, or tick “This is the client’s real number” below.');
   { const em = (window.CADValidate && CADValidate.emailProblem) ? CADValidate.emailProblem(d.email) : (!/\S+@\S+\.\S+/.test(d.email) ? 'Please enter a valid email address.' : null); if (em) add('Client email', '#dEmail', em); }
   const c2 = d.client2;
   if (c2) {
@@ -727,7 +740,7 @@ async function place(mode = 'now', wallet = '') {
   if (!special && mode === 'now' && !wallet && !CFG.pay.stripe && CFG.pay.testMode && !/^\d{15,16}$/.test(card)) { S.payError = 'Enter a card number (test: 4242 4242 4242 4242), or use Apple Pay / Google Pay.'; renderSummary(); return; }
   S.submitting = true; renderSummary();
   const fail = (msg, title) => { S.submitting = false; renderSummary(); $('#sumBody').insertAdjacentHTML('afterbegin', `<div class="errs" role="alert"><b>${title}</b>${esc(msg || 'Please try again.')}</div>`); };
-  const created = await api('/api/palomas/orders', payload(special ? 'now' : mode));
+  const created = await api('/api/palomas/orders', withStaffTest(payload(special ? 'now' : mode)));
   if (!created.ok && created.j && created.j.installFit) {
     S.submitting = false;
     if (S.service === 'delivery_install') { S.service = 'pickup_delivery'; S.installUpsell = ''; }
