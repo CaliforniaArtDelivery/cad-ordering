@@ -43,13 +43,22 @@ const multiChecksFrom = (b, label) => {
     };
   });
   checks = CADMulti.normalize(checks, items.length ? items.length : null, pal ? { perLine: true } : undefined); // main: the 60-piece cap is for the whole order; Paloma's: 99 is a per-line Qty limit (customers add lines), so no order-wide total
+  // Round 3d: the lines of one genuine split (Paloma's "Make this 150 pieces" = 99 + 51) carry the same page-issued split id (splitGid) and are copies of each other (same name, kind and size).
+  // Only those lines add up. Two lines that merely share a name ("3 framed prints" Qty 1 + Qty 2, or different sizes) are never combined, so an undercount can't look complete.
+  const GID_OK = /^m[a-z0-9]{6,24}$/;
+  const sameLine = (a, b) => String(a.name || '').trim().toLowerCase() === String(b.name || '').trim().toLowerCase() && String(a.kind || '') === String(b.kind || '') && ['w', 'd', 'h'].every((k) => String(a[k] ?? '') === String(b[k] ?? ''));
+  const splitGroupQty = (it) => {
+    const gid = it && typeof it.splitGid === 'string' && GID_OK.test(it.splitGid) ? it.splitGid : '';
+    if (!gid) return qtyOf(it);
+    return items.filter((x) => x && x.custom && x.splitGid === gid && sameLine(x, it)).reduce((a, x) => a + qtyOf(x), 0);
+  };
   // Backstop: a piece whose description signals several pieces, and that no check covers, is an unanswered notice.
   try {
     items.slice(0, 100).forEach((it, i) => {
       if (checks.length >= 60) return;
       if (checks.some((c) => c.piece <= i + 1 && i + 1 < c.piece + c.pieces)) return;
       let desc, r;
-      if (pal) { if (!it.custom) return; desc = String(it.name || '').trim(); r = desc && CADMulti.detect(desc, { skipSets: !(['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mirror'].includes(it.kind) || /^(painting|photograph|print|drawing|canvas|poster|wall art)/i.test(String(it.kind || ''))) }); if (r && r.n && r.kind !== 'panels' && r.kind !== 'list' && (r.n === qtyOf(it) || r.n === items.filter((x) => x && x.custom && String(x.name || '').trim().toLowerCase() === desc.toLowerCase()).reduce((a, x) => a + qtyOf(x), 0))) return; } // a count above one line's Qty is covered when the lines of the same name add up to it (99 + 51 = 150)
+      if (pal) { if (!it.custom) return; desc = String(it.name || '').trim(); r = desc && CADMulti.detect(desc, { skipSets: !(['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mirror'].includes(it.kind) || /^(painting|photograph|print|drawing|canvas|poster|wall art)/i.test(String(it.kind || ''))) }); if (r && r.n && r.kind !== 'panels' && r.kind !== 'list' && (r.n === qtyOf(it) || r.n === splitGroupQty(it))) return; } // a count above one line's Qty is covered only when the page marked these lines as one split (99 + 51 = 150); two lines that merely share a name are judged one by one (round 3d)
       else { if (it.type === 'custom') return; desc = String(it.description || '').trim(); r = desc && CADMulti.detect(desc, { skipSets: it.type === 'furniture' || it.type === 'decor' }); if (r && r.n != null && /\(set of (\d+)\)/i.test(String(it.furnitureKind || '')) && it.type === 'furniture') r = null; }
       if (!r) return;
       checks.push({ id: 'srv' + (i + 1), piece: i + 1, pieces: 1, choice: 'ignored', kind: String(r.kind || '').slice(0, 12), n: r.n || null, min: r.min || null, over: 0, included: 1, cap: pal ? 99 : 60, partial: false, desc: desc.slice(0, 200), valueTbc: [], server: true });

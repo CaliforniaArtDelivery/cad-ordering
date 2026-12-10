@@ -84,6 +84,8 @@ const SHOTS = process.env.SHOTS || '';
   const cb = capBodies[capBodies.length - 1];
   const sp = cb && (cb.multi_item_checks || []).find((c) => c.choice === 'split' && c.n === 150);
   ok(sp && sp.included === 150 && sp.pieces === 2 && !sp.over, 'the 150-piece split is recorded once (2 lines, 150 included), no over-limit flag: ' + JSON.stringify(sp));
+  { const li = (cb && cb.items || []).slice(-2); // round 3d: the real page tags both lines of a genuine split with one split id (the server only combines lines that carry it)
+    ok(li.length === 2 && /^m[a-z0-9]{6,24}$/.test(li[0].splitGid || '') && li[0].splitGid === li[1].splitGid && !(cb.items || []).slice(0, -2).some((x) => x.splitGid === li[0].splitGid), 'the page sends one split id on both lines of the 99 + 51 split: ' + JSON.stringify(li.map((x) => x.splitGid))); }
   { // Round 3c: lower the last line (99 + 40 = 139 of 150): COUNT SHORT card, plain wording, no "insurance", and one tap restores all 150 on 99 + 51
     await page.locator('#items [data-f="qty"]').last().fill('40'); await page.keyboard.press('Tab'); await page.waitForTimeout(500);
     const card = (await page.locator('[data-pmultihold]').count()) ? (await page.locator('[data-pmultihold]').first().innerText()).replace(/\s+/g, ' ') : '';
@@ -151,13 +153,31 @@ const SHOTS = process.env.SHOTS || '';
     // 150 entered as 99 + 51: complete, not held, and priced as 150 pieces
     const big = [ln('brass lamps', 99), ln('brass lamps', 51)].map((i) => ({ ...i, value: '1000' })); const ck = { n: 150, pieces: 2, included: 150, desc: '150 brass lamps' };
     for (const withChecks of [true, false]) {
-      const b = { ...mkc(big, withChecks ? ck : null), quoteOnly: false }; if (!withChecks) { b.items[0].name = '150 brass lamps'; b.items[1].name = '150 brass lamps'; }
+      const b = { ...mkc(big, withChecks ? ck : null), quoteOnly: false }; if (!withChecks) { b.items[0].name = '150 brass lamps'; b.items[1].name = '150 brass lamps'; b.items.forEach((i) => { i.splitGid = 'mtest3dsplit01'; }); } // round 3d: the page tags the lines of a genuine split with one id
       const q = await fetch(BASE + '/api/palomas/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()).catch(() => ({}));
       const x = await send(b); const o = x.j.order || {};
       ok(x.status === 200 && !(o.multiItemCheck && (o.multiItemCheck.hold || /NOT ANSWERED|COUNT SHORT|OVER LIMIT/.test(o.multiItemCheck.text || ''))), `server: 150 lamps as 99 + 51 ${withChecks ? 'with its check' : 'with no checks (stale client)'}: not held, no flag (status ${o.status}, ${lab(o)} ${JSON.stringify(o.multiItemCheck || null).slice(0, 300)})`);
       const tot = q.total != null ? q.total : q.dueNow; const prot = JSON.stringify(q.protection || {});
       ok(tot === 49500 && /150000/.test(prot), `quote: 150 as 99 + 51 prices all 150 (total ${tot}, protection ${prot.slice(0, 80)})`);
     }
+    // Round 3d (QA claim 1): with no checks sent, lines that merely share a name are never combined; only lines tagged as one split by the page are.
+    { const held = async (items, why) => { const b = { ...mkc(items.map((i) => ({ ...i, value: '1000' })), null), quoteOnly: false }; const y = await send(b); const oo = y.j.order || {};
+        let pay = null; if (oo.id && oo.status === 'awaiting_payment') pay = (await fetch(BASE + '/api/orders/' + oo.id + '/pay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status;
+        return { status: y.status, st: oo.status, hold: !!(oo.multiItemCheck && oo.multiItemCheck.hold), label: lab(oo), pay, why }; };
+      const A = [ln('3 framed prints', 1), ln('3 framed prints', 2)]; A[0].w = '24'; A[0].h = '36'; A[0].d = '2'; A[1].w = '40'; A[1].h = '30'; A[1].d = '3';
+      let h = await held(A); ok(h.status === 200 && h.hold && h.st === 'pending_approval' && h.label === 'NOT ANSWERED' && (h.pay == null || h.pay >= 400), 'server: no checks, two different lines both named "3 framed prints" (Qty 1 + Qty 2) are NOT combined: held as NOT ANSWERED, cannot be paid (' + JSON.stringify(h) + ')');
+      const B = [ln('3 framed prints', 1), ln('3 framed prints', 2)]; // identical details but no split id: still two separate lines
+      h = await held(B); ok(h.hold && h.st === 'pending_approval' && h.label === 'NOT ANSWERED', 'server: same name and same size but no split id: not combined, held', h);
+      const C = [ln('3 framed prints', 1), ln('3 framed prints', 2)].map((i) => ({ ...i, splitGid: 'mfake3dgid0001' })); C[0].w = '24'; C[1].w = '40';
+      h = await held(C); ok(h.hold && h.label === 'NOT ANSWERED', 'server: a split id on lines with different sizes does not combine them', h);
+      const Dd = [ln('3 framed prints', 1), ln('3 framed prints', 2)].map((i) => ({ ...i, splitGid: 'bad id!' }));
+      h = await held(Dd); ok(h.hold && h.label === 'NOT ANSWERED', 'server: a malformed split id is ignored', h);
+      const E = [ln('3 framed prints', 1), ln('3 framed prints', 2)].map((i) => ({ ...i, splitGid: 'mgenuine3d0001' })); // copies of each other (same size), tagged by the page as one split of 3
+      const ctl = await held([ln('Copper bench', 1)]); h = await held(E); ok(!h.hold && h.st === ctl.st && h.st !== 'pending_approval' && h.label === 'none', 'server: lines the page tagged as one split of 3 (Qty 1 + 2, same details) are complete and bookable, same status as a normal order (' + h.st + ' vs ' + ctl.st + ')');
+      const F = [ln('3 framed prints', 1), ln('3 framed prints', 1)].map((i) => ({ ...i, splitGid: 'mgenuine3d0002' }));
+      h = await held(F); ok(h.hold && h.label === 'NOT ANSWERED', 'server: a tagged split that adds up to 2 of 3 is still held', h);
+      const G = [ln('150 brass lamps', 99), ln('150 brass lamps', 51)]; // stale tab, no split id: held, never an undercount that can be paid
+      h = await held(G); ok(h.hold && h.st === 'pending_approval', 'server: 99 + 51 from a stale tab with no split id is held for the team (safe side)', h); }
     // one normal item: same price as before
     const q1 = await fetch(BASE + '/api/palomas/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...mkc([{ ...ln('Copper bench', 1), value: '1200' }], null), quoteOnly: false }) }).then((r) => r.json()).catch(() => ({}));
     ok(Number(q1.total) === 365, 'a normal single item checks out at the same price as 9ff6248 (total ' + q1.total + ', want 365)'); }
