@@ -147,8 +147,8 @@ function doGet(e) {
 }
 
 // WB-44 (Dec 7 2026, CAD-CHXS4Y): defense in depth. The site decides test/real, and this file re-checks the order itself: a
-// payload that looks like a test (flagged test, qa flag, example.com / QA / staff-typo emails, 555 or repeated-digit phones,
-// a name with the word "test", "TEST ORDER" / "not a real job" notes) is written to the TEST copy, never the live SCHEDULE,
+// payload that looks like a test (flagged test, qa flag, or the PAYING customer's example.com / QA / staff-typo email, 555 or
+// repeated-digit phone, a name with the word "test", "TEST ORDER" / "not a real job" notes; recipient and pickup contacts never count) is written to the TEST copy, never the live SCHEDULE,
 // even if the server said live:true. Optional script property LIVE_ALLOWED_ORIGIN: when set, live writes also need the same
 // origin from the site (b.origin); a script posting from anywhere else with the shared secret only reaches the TEST copy.
 function testEmail_(e) {
@@ -169,15 +169,18 @@ function looksTest_(b) {
   // A mock payment alone is NOT a test marker here: while LIVE_PAYMENTS is off a real client on the test checkout is a real job
   // (Chad, Nov 29 2026; the site sends test:true for mock payments once live payments are on).
   if (o.qa === true || o.qaMarked === true) return true;
-  var c = o.contact || {}, c2 = o.contact2 || {}, pu = o.pickup || {}, dr = o.dropoff || {}, dl = o.delivery || {}, pi = o.partnerInfo || {};
-  var emails = [c.email, c2.email, pu.contactEmail, dr.contactEmail, dl.email, pi.email];
-  var phones = [c.phone, c2.phone, pu.contactPhone, dr.contactPhone, dl.phone];
-  var names = [c.name, c2.name, pu.contactName, dr.contactName, dl.name];
+  // Test-capture fix (Chad t550u, Dec 10 2026; CAD-HEIGZL): only the PAYING customer's own name / email / phone / notes count (the same
+  // payer-only rule as lib/golive-guards.js on the site). A recipient, pickup contact or second client with a placeholder phone
+  // ("John Doe", 333-333-3333) must never move a real client's job to the TEST copy.
+  var c = o.contact || {}, dl = o.delivery || {}, po = (o.payer === 'other' && !o.partnerOrder && o.payerOther) ? o.payerOther : {};
+  var emails = [c.email, dl.email, po.email];
+  var phones = [c.phone, dl.phone, po.phone];
+  var names = [c.name, dl.name, po.name];
   var i;
   for (i = 0; i < emails.length; i++) if (testEmail_(emails[i])) return true;
   for (i = 0; i < phones.length; i++) if (testPhone_(phones[i])) return true;
   for (i = 0; i < names.length; i++) if (testName_(names[i])) return true;
-  var blob = [o.notes, c.name, o.customDate && o.customDate.note, dl.notes].filter(function (x) { return typeof x === 'string'; }).join('\n');
+  var blob = [o.notes, c.name, dl.name, o.customDate && o.customDate.note, o.schedule && o.schedule.customDateNote, dl.notes].filter(function (x) { return typeof x === 'string'; }).join('\n');
   return /\bnot a real job\b/i.test(blob) || /\bTEST ORDER\b/i.test(blob);
 }
 function originOk_(b) {

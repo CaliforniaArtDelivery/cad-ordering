@@ -54,15 +54,18 @@ ok(isTestOrder(order({ contact: contact('QA', 'qa-sheet-routing@example.com', '4
 ok(isTestOrder(order({ contact: contact('Dot QA', 'dot-qa@example.com', '4155550199') })) === true, 'dot-qa@example.com is a test order');
 ok(isTestOrder(order({ contact: contact('John Smith', 'logistics@californiaartdelivery.co', '3333333333') })) === true, 'QA typo-domain email is a test order');
 ok(isTestOrder(order({ notes: 'QA verification — not a real job.' })) === true, 'notes saying not a real job is a test order');
-ok(isTestOrder(order({ partnerInfo: { email: 'qa-e2e-palomas@example.com', payer: 'client' }, partnerOrder: true })) === true, "Paloma's QA partner email is a test order");
+// Test-capture fix (Chad t550u, Dec 10 2026; CAD-HEIGZL): only the paying customer's own name / email / phone / notes mark an order as a test.
+// A partner record, a pickup contact or a recipient with a test-looking value never moves a real client's job to the TEST copy.
+ok(isTestOrder(order({ partnerInfo: { email: 'qa-e2e-palomas@example.com', payer: 'client' }, partnerOrder: true })) === false, "Paloma's partner-record email alone is not a test marker (not the payer's)");
+ok(isTestOrder(order({ partnerOrder: true, contact: contact('Pat Client', 'qa-e2e-palomas@example.com', '831-624-1111') })) === true, "Paloma's QA client email (the payer's own) is a test order");
 ok(isTestOrder(order({ partnerOrder: true, contact: contact('Pat Client', 'pat@carmel.example.com', '831-555-0123') })) === true, "Paloma's flow with a QA client email is a test order");
 
 console.log('\n[isTestOrder: name "test" / QA phone and email]');
 ok(isTestOrder(order({ contact: contact('Kaila Test', 'kaila.realclient@gmail.com', '415-333-2211') })) === true, '"Kaila Test" is a test order');
 ok(isTestOrder(order({ contact: contact('Test', 'someone@gmail.com', '415-333-2211') })) === true, '"Test" is a test order');
 ok(isTestOrder(order({ contact: contact('Testa', 'testa@gmail.com', '415-333-2211') })) === false, '"Testa" is not a test order');
-ok(isTestOrder(order({ pickup: { street: 'Ocean and Mission', city: 'Carmel', state: 'CA', zip: '93921', contactName: 'Kaila Test', contactPhone: '415-333-2211' } })) === true, 'pickup name "Kaila Test" is a test order');
-ok(isTestOrder(order({ dropoff: { street: '2449 Winding Brook Road', city: 'Paso Robles', state: 'CA', zip: '93446', contactName: 'Test', contactPhone: '415-333-2211' } })) === true, 'delivery name "Test" is a test order');
+ok(isTestOrder(order({ pickup: { street: 'Ocean and Mission', city: 'Carmel', state: 'CA', zip: '93921', contactName: 'Kaila Test', contactPhone: '415-333-2211' } })) === false, 'pickup contact name "Kaila Test" is NOT a test order (not the payer)');
+ok(isTestOrder(order({ dropoff: { street: '2449 Winding Brook Road', city: 'Paso Robles', state: 'CA', zip: '93446', contactName: 'Test', contactPhone: '415-333-2211' } })) === false, 'delivery contact name "Test" is NOT a test order (recipient, not the payer)');
 ok(isTestOrder(order({ pickup: { street: 'Ocean and Mission', city: 'Carmel', state: 'CA', zip: '93921', contactName: 'Testa', contactPhone: '415-333-2211' } })) === false, 'pickup name "Testa" is not a test order');
 ok(isTestOrder(order({ contact: contact('Jane Doe', 'jane.doe@gmail.com', '+639289035891') })) === false, 'a team member\'s own phone is NOT a test marker (posing as a client must reach real Stripe)');
 ok(isTestOrder(order({ contact: contact('Jane Doe', 'lhianngonzales@gmail.com', '415-333-2211') })) === false, 'a team member\'s own email is NOT a test marker (posing as a client must reach real Stripe)');
