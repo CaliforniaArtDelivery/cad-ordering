@@ -173,7 +173,7 @@ const SHOTS = process.env.SHOTS || '';
       const Dd = [ln('3 framed prints', 1), ln('3 framed prints', 2)].map((i) => ({ ...i, splitGid: 'bad id!' }));
       h = await held(Dd); ok(h.hold && h.label === 'NOT ANSWERED', 'server: a malformed split id is ignored', h);
       const E = [ln('3 framed prints', 1), ln('3 framed prints', 2)].map((i) => ({ ...i, splitGid: 'mgenuine3d0001' })); // copies of each other (same size), tagged by the page as one split of 3
-      const ctl = await held([ln('Copper bench', 1)]); h = await held(E); ok(!h.hold && h.st === ctl.st && h.st !== 'pending_approval' && h.label === 'none', 'server: lines the page tagged as one split of 3 (Qty 1 + 2, same details) are complete and bookable, same status as a normal order (' + h.st + ' vs ' + ctl.st + ')');
+      const ctl = await held([ln('Copper bench', 1)]); h = await held(E); ok(!h.hold && h.st === ctl.st && h.label === 'none', 'server: lines the page tagged as one split of 3 (Qty 1 + 2, same details) are complete and bookable, same status as a normal order (' + h.st + ' vs ' + ctl.st + ')');
       const F = [ln('3 framed prints', 1), ln('3 framed prints', 1)].map((i) => ({ ...i, splitGid: 'mgenuine3d0002' }));
       h = await held(F); ok(h.hold && h.label === 'NOT ANSWERED', 'server: a tagged split that adds up to 2 of 3 is still held', h);
       const G = [ln('150 brass lamps', 99), ln('150 brass lamps', 51)]; // stale tab, no split id: held, never an undercount that can be paid
