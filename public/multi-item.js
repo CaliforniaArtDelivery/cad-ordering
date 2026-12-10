@@ -20,6 +20,10 @@
   const SING_NOUNS = 'print|painting|mirror|sculpture|statue|bust|photo|photograph|picture|poster|drawing|lithograph|etching|canvas|portrait|tapestry|vase|lamp|chair|stool|sconce|candlestick';
   const SING_RE = new RegExp(`(^|[^\\w$.,×x/#'"-])(\\d{1,3}|${NUM_WORD})\\s+((?:[^\\s,.;:()]+\\s+){0,3}?)(${SING_NOUNS})(?=\\s*$|\\s*[,;.:()&+/-]|\\s+(?:on|in|with|and|framed|from|by)\\b)`, 'gi');
   const SING_GAP_BAN = /^(panel|panels|piece|pieces|pc|pcs|drawer|drawers|seat|seater|bulb|bulbs|light|lights|tier|tiers|leg|legs|door|doors|arm|arms|post|way|sided|ply|section|sections)$/i;
+  // Round 3d: narrowing of the 3c widening (QA N1). Plural counts keep working ("Edition 5 prints" still asks); only singular nouns and compounds were too loose.
+  const NUMWORD_COMPOUND = /^(tone|toned|color|colour|colored|coloured|sided|way|ply|story|storey|stage|speed|fold|folds|part|ton|tier|tiered|handle|handled|season|star)$/i; // "two tone painting"
+  // The count starts a phrase: start of the text, or right after a separator or a joiner ("3 framed print", "Mirror, 3 print", "and 2 mirror").
+  const phraseStart = (s, start) => { const b = s.slice(0, start).trimEnd(); if (!b) return true; if (/[,;:(&+\/\[]$/.test(b)) return true; return /(?:^|\s)(?:and|y|plus|also|then|total|qty|quantity|approx\.?|about|around|roughly|with|incl\.?|including)$/i.test(b); };
   const SET_RE = /\b(set|lot|group|series|collection|suite)\s+of\s+(\d{1,3}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\b/gi;
   const PAIR_RE = /\b(?:a\s+)?pair\s+of\b/gi;
   const PAIRS_N_RE = new RegExp(`(^|[^\\w$.,×x/#'"-])(\\d{1,3}|${NUM_WORD})\\s+pairs?\\s+of\\s+([\\w'’-]+)`, 'gi'); // "2 pair of earrings" = 2 items (each pair is one)
@@ -60,6 +64,7 @@
       for (let k = 0; k < Math.min(rest.length, 4); k++) { const w = rest[k].replace(/[^\w'’-]/g, ''); if (GAP_STOP.test(w) || /\d/.test(w)) break; const sing = singular(w); if (PLURAL_RE.test(w) || SINGULAR_SET.has(sing) || SINGULAR_SET.has(w.toLowerCase())) { hit = k; break; } }
       if (hit < 0) continue;
       const w = rest[hit].replace(/[^\w'’-]/g, '').toLowerCase(); const isPlural = PLURAL_RE.test(w) && !SINGULAR_SET.has(w);
+      if (SUBJECT_NOUN.test((rest[hit + 1] || '').replace(/[^\w'’-]/g, ''))) continue; // "Mirror and vase painting": the vase is what the painting shows, not another piece (round 3d)
       if (GENERIC.test(w)) { generic = true; continue; }
       if (explicit) { if (isPlural && qty === 1) continue; total += qty || 1; counted++; continue; }
       // no number or article
@@ -88,11 +93,13 @@
       RE.lastIndex = 0;
       while ((m = RE.exec(s))) {
         const start = m.index + m[1].length;
+        RE.lastIndex = start + m[2].length; // a rejected match must not swallow a later count ("Apollo 13 poster and 2 mirrors")
         const n = toN(m[2]);
         const before = s.slice(Math.max(0, start - 3), start);
         const gapWords = (m[3] || '').trim().split(/\s+/).filter(Boolean);
         if (n < 2) continue;
-        if (RE === SING_RE && (n > 20 || gapWords.some((w) => SING_GAP_BAN.test(w)) || hits.some((h) => h.at === start))) continue;
+        if (RE === SING_RE && (n > 20 || !/^\d/.test(m[2]) || !phraseStart(s, start) || gapWords.some((w) => SING_GAP_BAN.test(w)) || hits.some((h) => h.at === start))) continue; // round 3d: a singular noun only counts for "3 framed print" typed as a count (digits, starting a phrase), never "Untitled 3 painting", "Room 2 mirror", "Seven Samurai poster"
+        if (NUMWORD_COMPOUND.test(gapWords[0] || '') && !/^\d/.test(m[2])) continue; // "two tone painting(s)", "two sided print": a compound, not a count
         if (/[x×]\s*$/i.test(before) || /\d\s*$/.test(before)) continue; // tail of a size: 10 x 12 prints
         if (unitAfter(s.slice(start + m[2].length))) continue;
         if (gapWords.some((w) => GAP_STOP.test(w) || (/\d/.test(w) && !/^\d+(?:\.\d+)?[x×]\d+(?:\.\d+)?(?:"|”|in)?$/i.test(w)))) continue;
@@ -142,6 +149,7 @@
         const start = m.index + m[1].length; const n = toN(m[2]); if (n < 2 || n > 99) continue;
         if (hits.some((h) => Math.abs(h.at - start) < 3)) continue;
         if (unitAfter(s.slice(m.index + m[0].length))) continue;
+        if (/^(?:panel|panels)$/i.test(m[3]) && /^\s*(?:folding\s+|room\s+)?(?:screens?|dividers?|doors?|windows?|shutters?|mirrors?|shades?|blinds?|sliders?)\b/i.test(s.slice(m.index + m[0].length))) continue; // "3 panel screen": one folding screen, not three pieces (round 3d)
         hits.push({ n, text: s.slice(start, m.index + m[0].length).trim(), kind: 'panels', noun: /^panel$/i.test(m[3]) ? 'panels' : 'pieces', at: start });
       }
       if (!hits.some((h) => h.kind === 'panels')) {
