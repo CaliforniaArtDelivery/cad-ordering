@@ -6,9 +6,15 @@ const multi = [
  ['Ten watercolors',10],['a dozen small photos',12],['2 paintings and 3 prints',5],['Gallery wall: 30 pieces',30],['five large canvases',5],
  ['Oil paintings (qty 6)',6],['3 Picasso lithographs',3],['assorted framed posters',null],['A few drawings',null],['20 photographs, all framed',20],
  ['Family photos, 9 frames',9],['4 dining chairs',4],['2 nightstands',2],['Mirror x2',2],['3x paintings',3],['Two 24x36 canvases',2],
- ['six abstract oil paintings on canvas',6],['15 pcs',15],['couple of prints',2],['Triptych, 3 panels',3],['Diptych - 2 canvases',2],
+ ['six abstract oil paintings on canvas',6],['15 pcs',15],['couple of prints',2],['Diptych - 2 canvases',2],
+ // mixed lists (Dec 9 fixes)
+ ['two mirrors and a sculpture',3],['a mirror and a painting',2],['a mirror, a painting and a sculpture',3],['2 mirrors, 1 painting',3],['one large mirror and one painting',2],
+ ['the mirror and the painting',2],['A mirror, two lamps',3],['Console table and 2 lamps',3],['mirror, painting, sculpture',3],['chair and ottoman',2],['Pair of sconces and a mirror',3],['Table and chairs',null],
 ];
 const single = [
+ // fewer false positives (Dec 9 fixes): parts of one piece, panels of one artwork, mediums listed after a piece
+ 'Mirror with 4 candle sconces','Large oil painting in 2 frames','Diptych 2 panels','Triptych, 3 panels','Triptych, three panels','Quadriptych 4 panels','Painting, oil on canvas','Poster, print','Oil painting, gold frame','Painting and frame',
+ 'Sofa from Room & Board','Black and white photo','Antique clock, Murano glass chandelier','Mirror, gilt, antique','Painting valued at $1,200, mirror','Bust and pedestal','1960s triptych 24x36','Model 2 sculpture',
  'Oil on canvas','48x72 Acrylic on canvas','10 x 10 x 1 in','Large painting 24" x 36"','Abstract painting, 3ft wide','1920s landscape oil painting',
  '1985 serigraph by Warhol','Painting valued at $10,000','Eames 670 lounge chair','Signed gelatin silver print','Venetian mirror, gilt',
  'Bronze on plinth','Walnut credenza','Antique clock, Murano glass chandelier','18th century portrait','Model 670 chair','24 x 36 framed print',

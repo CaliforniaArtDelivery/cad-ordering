@@ -286,11 +286,10 @@ const payload = () => {
   try {
     o.items.forEach((it) => { delete it.multiCheck; delete it.multiFirstValue; });
     const mc = multiChecks();
-    if (mc.length) {
-      o.multi_item_checks = mc;
-      const one = mc.filter((c) => c.choice === 'one');
-      if (one.length) { o.multi_item_dismissed = true; o.multi_item_text = one.map((c) => `Piece ${c.piece}: ${c.text}`).join('; '); }
-    }
+    if (mc.length) o.multi_item_checks = mc;
+    // Team flag (CHECK PIECE COUNT): the customer kept one piece (button or Next past the notice), or asked for more pieces than an order can hold.
+    const fl = mc.filter((c) => c.choice === 'one' || c.choice === 'ignored' || (c.choice === 'split' && c.over));
+    if (fl.length) { o.multi_item_dismissed = true; o.multi_item_text = fl.map(multiFlagText).join('; ').slice(0, 300); }
   } catch (_) { /* ignore */ }
   syncHeardPayload(o);
   // No member rate (Chad, Nov 19 2026). Protection is included unless the customer explicitly removed it; the discount code is the applied one only.
@@ -2949,9 +2948,11 @@ const multiNotice = (i) => {
   try {
     const it = S.items[i]; const r = multiFor(it); if (!r) return '';
     const n = multiTarget(it, r);
-    const head = n && n > 1 ? `Looks like this may be ${n} pieces.` : 'Looks like this may be more than one piece.';
+    const over = r.n && r.n > MAX_PIECES - S.items.length + 1; // more than an order can hold
+    const head = over ? `Looks like this may be ${r.n} pieces.` : n && n > 1 ? `Looks like this may be ${n} pieces.` : 'Looks like this may be more than one piece.';
     const go = n && n > 1 ? `Make this ${n} pieces` : 'Add the other pieces';
-    return `<div class="note multi-note${multiNudged.has(it.id) ? ' nudge' : ''}" role="status" data-multinote="${esc(it.id)}"><b>${esc(head)}</b> Each piece needs its own entry so we can price and protect it correctly.
+    const tail = over ? (n && n > 1 ? ` An order holds up to ${MAX_PIECES} pieces. We’ll add ${n} now; for more than ${MAX_PIECES} pieces our team will confirm the rest.` : ` An order holds up to ${MAX_PIECES} pieces and this one is full; our team will confirm the rest.`) : ' Each piece needs its own entry so we can price and protect it correctly.';
+    return `<div class="note multi-note${multiNudged.has(it.id) ? ' nudge' : ''}" role="status" data-multinote="${esc(it.id)}"><b>${esc(head)}</b>${esc(tail)}
       <span class="multi-btns"><button type="button" class="pill-btn" data-multisplit="${esc(it.id)}">${esc(go)}</button><button type="button" class="pill-btn" data-multione="${esc(it.id)}">It’s just one piece</button></span></div>`;
   } catch (_) { return ''; }
 };
@@ -2961,11 +2962,20 @@ const multiChecks = () => {
   try {
     const seen = new Set();
     return S.items.map((it, i) => {
-      const mc = it.multiCheck; if (!mc || !mc.choice) return null;
+      let mc = it.multiCheck;
+      if (!mc || !mc.choice) { // never answered: the customer pressed Next past the notice
+        const r = multiFor(it); if (!r) return null;
+        mc = { desc: String(it.description || '').trim(), text: r.text, n: r.n, choice: 'ignored' };
+      }
       const k = `${mc.choice}|${mc.desc}`; if (mc.choice === 'split' && seen.has(k)) return null; seen.add(k); // a split's copies share one entry
-      return { piece: i + 1, text: mc.text, n: mc.n, choice: mc.choice, description: mc.desc };
+      return { piece: i + 1, text: mc.text, n: mc.n, choice: mc.choice, description: mc.desc, ...(mc.over ? { over: mc.over, added: mc.added } : {}) };
     }).filter(Boolean);
   } catch (_) { return []; }
+};
+// One line per flagged piece for the team: what the customer did and what the description suggests.
+const multiFlagText = (c) => {
+  const sug = c.over || c.n; const what = sug ? `description suggests ${sug}` : 'description suggests more than one';
+  return c.choice === 'split' ? `Piece ${c.piece}: customer asked for ${c.over} pieces, only ${c.added} added (order limit ${MAX_PIECES}); ${what}: '${c.description}'` : `Piece ${c.piece}: customer kept as 1 piece; ${what}: '${c.description}'`;
 };
 function multiSplit(id) {
   const idx = S.items.findIndex((x) => x.id === id); if (idx < 0) return;
@@ -2973,6 +2983,8 @@ function multiSplit(id) {
   const desc = String(it.description || '').trim();
   const n = multiTarget(it, r);
   it.multiCheck = { desc, text: r.text, n: r.n, choice: 'split' };
+  // More pieces than the order can hold: add what fits and tell the team the original number (CHECK PIECE COUNT).
+  if (r.n && r.n > MAX_PIECES - S.items.length + 1) { it.multiCheck.over = r.n; it.multiCheck.added = n && n > 1 ? n : 1; }
   multiNudged.delete(id);
   if (!n || n < 2) {
     // Count unclear: open the Duplicate control so they choose how many.
@@ -2985,7 +2997,14 @@ function multiSplit(id) {
   if (v > 0) { const each = Math.floor(v / n); const first = Math.round((v - each * (n - 1)) * 100) / 100; it.value = String(each); it.multiFirstValue = String(first); }
   UI.showList = true; saveUi(); dupCount = n - 1; dupPhotos = false;
   createCopies(id);
-  if (v > 0) { const src = S.items.find((x) => x.id === id); if (src) { src.value = src.multiFirstValue; delete src.multiFirstValue; src.checkValue = true; } S.items.forEach((x) => { delete x.multiFirstValue; }); persist(); render(); }
+  if (r.n && r.n > n) uploadToast(`${n} pieces added. An order holds up to ${MAX_PIECES}; our team will confirm the rest (${r.n}).`);
+  if (v > 0) {
+    const src = S.items.find((x) => x.id === id); if (src) { src.value = src.multiFirstValue; delete src.multiFirstValue; src.checkValue = true; }
+    // A tiny total can round down to $0 each: leave those values blank (a value is required) and still tag every piece "Check value".
+    const i0 = S.items.findIndex((x) => x.id === id);
+    S.items.slice(i0, i0 + n).forEach((x) => { x.checkValue = true; if (!(num(x.value) > 0)) x.value = ''; });
+    S.items.forEach((x) => { delete x.multiFirstValue; }); persist(); render();
+  }
   else S.items.forEach((x) => { delete x.multiFirstValue; });
 }
 function multiOne(id) {

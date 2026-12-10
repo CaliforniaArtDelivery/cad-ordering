@@ -37,10 +37,14 @@ const hungPalItems = () => S.items.filter(isHungPal);
 const track = (name, extra) => { try { fetch('/api/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, ...(extra || {}) }) }); } catch (_) { /* ignore */ } };
 // Multi-item check (custom item name only; catalog pieces are picked, not typed). A name that reads like several pieces and was
 // confirmed as one piece goes to the team as CHECK PIECE COUNT. Everything here is wrapped: a failure never blocks an order.
+const MULTI_QTY_MAX = 99; // Qty tops out at 99
 const multiPayload = () => {
   try {
-    const one = S.items.filter((i) => i.multiCheck && i.multiCheck.choice === 'one');
-    return one.length ? { multi_item_dismissed: true, multi_item_text: one.map((i) => `Item ${S.items.indexOf(i) + 1}: ${i.multiCheck.text}`).join('; ') } : {};
+    // Flag for the team: confirmed as one piece (button or a second Add), or more pieces than Qty can hold.
+    const fl = S.items.map((i, k) => [i, k + 1]).filter(([i]) => i.multiCheck && (i.multiCheck.choice === 'one' || (i.multiCheck.choice === 'split' && i.multiCheck.over)));
+    if (!fl.length) return {};
+    const text = fl.map(([i, k]) => { const c = i.multiCheck; const sug = c.over || c.n; const what = sug ? `description suggests ${sug}` : 'description suggests more than one'; return c.choice === 'split' ? `Item ${k}: customer asked for ${c.over} pieces, Qty ${c.added} added (limit ${MULTI_QTY_MAX}); ${what}: '${c.text}'` : `Item ${k}: customer kept as 1 piece; ${what}: '${c.text}'`; }).join('; ').slice(0, 300);
+    return { multi_item_dismissed: true, multi_item_text: text };
   } catch (_) { return {}; }
 };
 const payload = (payMode = 'now') => ({
@@ -1140,7 +1144,7 @@ function bind() {
   $('#cKind').addEventListener('change', () => { syncCustomWeight(); syncCustomPhoto(); });
   syncCustomWeight(); syncCustomPhoto();
   // ---- multi-item check on the custom item name (Dec 9 2026) ----
-  const multi = { desc: '', choice: '', nudged: false, pq: 0 };
+  const multi = { desc: '', choice: '', nudged: false, pq: 0, over: 0, n: null };
   const multiFor = () => {
     try {
       const n = $('#cName').value.trim();
@@ -1154,19 +1158,21 @@ function bind() {
       const box = $('#cMulti'); if (!box) return;
       const r = multiFor();
       if (!r) { box.innerHTML = ''; return; }
-      const n = r.n && r.n > 1 ? Math.min(r.n, 99) : 0; // Qty tops out at 99
-      box.innerHTML = `<div class="multi-note${multi.nudged ? ' nudge' : ''}" role="status" data-multinote><b>${esc(n ? `Looks like this may be ${n} pieces.` : 'Looks like this may be more than one piece.')}</b> Each piece needs its own entry so we can price and protect it correctly.
+      const n = r.n && r.n > 1 ? Math.min(r.n, MULTI_QTY_MAX) : 0;
+      const over = r.n && r.n > MULTI_QTY_MAX;
+      const tail = over ? ` We’ll add ${MULTI_QTY_MAX} now; for more than ${MULTI_QTY_MAX} pieces our team will confirm the rest.` : ' Each piece needs its own entry so we can price and protect it correctly.';
+      box.innerHTML = `<div class="multi-note${multi.nudged ? ' nudge' : ''}" role="status" data-multinote><b>${esc(over ? `Looks like this may be ${r.n} pieces.` : n ? `Looks like this may be ${n} pieces.` : 'Looks like this may be more than one piece.')}</b>${esc(tail)}
         <span class="multi-btns"><button type="button" class="btn ghost" data-multisplit>${esc(n ? `Make this ${n} pieces` : 'Add them one at a time')}</button><button type="button" class="btn ghost" data-multione>It’s just one piece</button></span></div>`;
     } catch (_) { /* ignore */ }
   };
-  $('#cName').addEventListener('input', () => { if (multi.desc !== $('#cName').value.trim()) { multi.nudged = false; multi.pq = 0; } paintMulti(); });
+  $('#cName').addEventListener('input', () => { if (multi.desc !== $('#cName').value.trim()) { multi.nudged = false; multi.pq = 0; multi.over = 0; } paintMulti(); });
   $('#cKind').addEventListener('change', paintMulti);
   $('#cMulti').addEventListener('click', (e) => {
     try {
       const b = e.target.closest('[data-multisplit],[data-multione]'); if (!b) return;
       const n = $('#cName').value.trim(); const r = multiFor();
-      if (b.hasAttribute('data-multione')) { if (r) { multi.desc = n; multi.choice = 'one'; } multi.nudged = false; paintMulti(); return; }
-      if (r && r.n && r.n > 1) { multi.pq = Math.min(r.n, 99); $('#cAdd').click(); return; } // add one entry with Qty N; the size, weight and type are shared by all N
+      if (b.hasAttribute('data-multione')) { if (r) { multi.desc = n; multi.choice = 'one'; multi.n = r.n; } multi.nudged = false; paintMulti(); return; }
+      if (r && r.n && r.n > 1) { multi.pq = Math.min(r.n, MULTI_QTY_MAX); multi.over = r.n > MULTI_QTY_MAX ? r.n : 0; $('#cAdd').click(); return; } // add one entry with Qty N; the size, weight and type are shared by all N
       const f = $('#cName'); f.focus(); f.select(); // count unclear: they add the pieces one at a time
     } catch (_) { /* fall back to the normal form */ }
   });
@@ -1190,8 +1196,8 @@ function bind() {
       if (r && !multi.pq && !multi.nudged) { // first Add on a name that reads like several pieces: show the notice and hold once
         multi.nudged = true; paintMulti(); const nb = $('#cMulti [data-multinote]'); if (nb) { nb.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
       }
-      if (r) mchk = { text: n.slice(0, 200), n: r.n, choice: multi.pq ? 'split' : 'one' }; // a second Add means the customer confirmed one piece
-      else if (multi.choice && multi.desc === n) mchk = { text: n.slice(0, 200), n: null, choice: multi.choice };
+      if (r) mchk = { text: n.slice(0, 200), n: r.n, choice: multi.pq ? 'split' : 'one', ...(multi.pq && multi.over ? { over: multi.over, added: multi.pq } : {}) }; // a second Add means the customer confirmed one piece
+      else if (multi.choice && multi.desc === n) mchk = { text: n.slice(0, 200), n: multi.n, choice: multi.choice };
     } catch (_) { mchk = null; }
     let photos = [];
     if (files.length) {
@@ -1203,8 +1209,8 @@ function bind() {
     }
     S.undo = null;
     let qty = 1, nm = n;
-    if (mchk && mchk.choice === 'split' && multi.pq > 1) { qty = multi.pq; const lead = n.match(/^(\d{1,3})\s+(\S.*)$/); if (lead && Number(lead[1]) === qty) nm = lead[2]; } // "15 oil paintings" becomes "oil paintings" with Qty 15
-    multi.pq = 0; multi.desc = ''; multi.choice = ''; multi.nudged = false;
+    if (mchk && mchk.choice === 'split' && multi.pq > 1) { qty = multi.pq; const lead = n.match(/^(\d{1,3})\s+(\S.*)$/); if (lead && Number(lead[1]) === (mchk.over || qty)) nm = lead[2]; } // "15 oil paintings" becomes "oil paintings" with Qty 15
+    multi.pq = 0; multi.over = 0; multi.n = null; multi.desc = ''; multi.choice = ''; multi.nudged = false;
     S.items.push({ uid: uid++, name: nm, kind: kind.value, qty, ...(mchk ? { multiCheck: mchk } : {}), catalogId: 'custom-' + uid, custom: true, thumb: '', dims: '', w: String(cNum('#cL')), d: String(cNum('#cW')), h: String(cNum('#cH')), weight: $('#cWtUnsure').checked ? '' : String(cNum('#cWt')), weightUnsure: $('#cWtUnsure').checked, photos, photoLater: $('#cLater').checked && !photos.length });
     ['#cName', '#cL', '#cW', '#cH', '#cWt', '#cPhoto'].forEach((id) => { $(id).value = ''; $(id).classList.remove('bad'); });
     $('#cWtUnsure').checked = false; $('#cWt').disabled = false; $('#cLater').checked = false; syncCustomWeight(); syncCustomPhoto(); paintMulti();
