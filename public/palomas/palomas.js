@@ -211,8 +211,10 @@ function renderItems() {
   }).join('') + `<div data-multiholds>${itemsStepHolds()}</div>`;
 }
 // Round 3d: the hold cards live in the Items step; on Review & pay the same cards are drawn above the button, so the (hidden) Items copy is left empty there. Two copies of one card would answer to the same buttons.
-const itemsStepHolds = () => { try { return visibleSteps()[stepI] === 'review' ? '' : multiHoldHtml(); } catch (_) { return multiHoldHtml(); } };
-const refreshHolds = () => { try { const h = document.querySelector('#items [data-multiholds]'); if (h) h.innerHTML = itemsStepHolds(); } catch (_) { /* ignore */ } };
+const onReviewStep = () => { try { return visibleSteps()[stepI] === 'review'; } catch (_) { return false; } };
+const itemsStepHolds = () => (onReviewStep() ? '' : multiHoldHtml());
+const reviewStepHolds = () => (onReviewStep() ? multiHoldHtml() : '');
+const refreshHolds = () => { try { const h = document.querySelector('#items [data-multiholds]'); if (h) h.innerHTML = itemsStepHolds(); const r = document.querySelector('[data-sumholds]'); if (r) r.innerHTML = reviewStepHolds(); } catch (_) { /* ignore */ } };
 function itemsChanged(rerenderRows) {
   if (rerenderRows) renderItems();
   renderCatalog();
@@ -422,7 +424,7 @@ function renderSummary() {
   const errs = S.showErrors ? problems() : [];
   if (errs.length) html += `<div class="errs" role="alert"><b>Still needed:</b>${errs.map((e) => esc(e.msg)).join(' · ')}</div>`;
   if (q.includesDedicated && !S.customDate) html += `<p class="mini">Includes a dedicated trip.</p>`;
-  if (S.installUpsell !== 'ask') html += isQuoteRequest() ? multiHoldHtml() + shippingButton() : payBlock(q);
+  if (S.installUpsell !== 'ask') html += isQuoteRequest() ? `<div data-sumholds>${reviewStepHolds()}</div>` + shippingButton() : payBlock(q);
   box.innerHTML = html;
 }
 
