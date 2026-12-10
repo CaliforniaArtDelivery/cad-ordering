@@ -203,6 +203,9 @@ app.use((req, _res, next) => {
   });
   next();
 });
+// N9 (Dec 10 2026): a staff test link carries its token in the address (?staffTest=...); never send the address in a Referer header.
+// Also set by <meta name="referrer" content="no-referrer"> on both pages (index.html, palomas/index.html).
+app.use((req, res, next) => { res.setHeader('Referrer-Policy', 'no-referrer'); next(); });
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(storage.dir('uploads')));
 
@@ -740,7 +743,7 @@ const payerCopy = (o) => (!o.partnerOrder && o.payer === 'other' && o.payerOther
 
 app.post('/api/orders', alertFlaggedOrders, async (req, res) => {
   const b = req.body;
-  staffTestFrom(req, b);
+  if (staffTestFrom(req, b) === 'invalid') return refuseStaffInvalid(res);
   try { if (b && CADMulti.needsHold(multiChecksFrom(b, 'Piece'))) b.quoteOnly = true; } catch (_) { /* ignore */ } // never charged for an unconfirmed piece count
   // Shipping is for destinations outside California (QA audit Nov 22): a CA-to-CA job booked as Shipping is refused with a clear way forward.
   if (b && SERVICES[b.service] && SERVICES[b.service].shipping && !b.partnerOrder && inCaliforniaUS(b.pickup) && inCaliforniaUS(b.dropoff))
@@ -937,6 +940,7 @@ async function stripeCustomerFor(order, saveMethod) {
 }
 
 app.post('/api/orders/:id/pay', async (req, res) => {
+  if (carriesStaffToken(req, req.body) && !GUARDS.staffTokenOk(String((req.body || {}).staffTestToken != null ? req.body.staffTestToken : req.get('x-cad-staff-test') || ''))) return refuseStaffInvalid(res);
   const o = findOrder(req.params.id);
   if (!o) return res.status(404).json({ error: 'not found' });
   if (o.status === 'pending_approval') return res.status(400).json({ error: 'This order is awaiting a CAD quote. Payment opens after approval.' });
@@ -1077,17 +1081,39 @@ If it is not verified by then, the order is flagged for the team to release the 
   const done = finalize(o.id, payment);
   res.json({ order: liveTest ? liveTestDone(done) : done });
 });
+// N10 (Dec 10 2026): the page asks whether its staff test link is valid, so it can say "nothing will be charged" or warn in red that
+// it is a REAL order. POST only, constant-time compare (GUARDS.staffTokenOk), answers only { valid: true|false }, never echoes or logs
+// the token, and wrong tokens are rate-limited per visitor (STAFF_CHECK_PER_MIN, default 10 a minute). The order routes re-check anyway.
+const staffCheckHits = new Map();
+const STAFF_CHECK_MAX = Math.max(3, parseInt(process.env.STAFF_CHECK_PER_MIN, 10) || 10);
+app.post('/api/staff-test/check', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const now = Date.now(), ip = req.ip || 'x';
+  const hits = (staffCheckHits.get(ip) || []).filter((t) => now - t < 60000);
+  if (hits.length >= STAFF_CHECK_MAX) return res.status(429).json({ valid: false });
+  const tok = (req.body || {}).token;
+  const valid = GUARDS.staffTokenOk(typeof tok === 'string' ? tok : '');
+  if (!valid) { hits.push(now); staffCheckHits.set(ip, hits); }
+  if (staffCheckHits.size > 5000) staffCheckHits.clear();
+  res.json({ valid });
+});
 // Staff test link (Dot's second review, Dec 10 2026): the ONLY way into the no-charge test checkout on a live site. Staff open
 // <site>/?staffTest=<STAFF_TEST_TOKEN> (or /palomas?staffTest=...); the page sends the token with the order and the server checks it here.
 // Whatever the client sent as staffTest is overwritten; the token itself is never stored. Unset STAFF_TEST_TOKEN = no staff tests.
+// Dot's N10 review: a request that CARRIES a staff token (body staffTestToken, or header x-cad-staff-test) that fails the check is
+// refused (403, nothing created or charged); it is never quietly turned into a real order. No token at all = a normal real order.
+const STAFF_INVALID_MSG = 'Test link invalid or expired. No order was placed.';
+const carriesStaffToken = (req, b) => (b && typeof b === 'object' && Object.prototype.hasOwnProperty.call(b, 'staffTestToken')) || req.get('x-cad-staff-test') != null;
 function staffTestFrom(req, b) {
   if (!b || typeof b !== 'object') return false;
+  const carried = carriesStaffToken(req, b);
   const tok = b.staffTestToken != null ? b.staffTestToken : req.get('x-cad-staff-test');
-  b.staffTest = GUARDS.staffTokenOk(typeof tok === 'string' ? tok : '');
+  b.staffTest = carried && GUARDS.staffTokenOk(typeof tok === 'string' ? tok : '');
   delete b.staffTestToken;
-  if (tok && !b.staffTest) console.warn('staff test link: token missing or wrong (order treated as real)');
+  if (carried && !b.staffTest) { console.warn('staff test link: token wrong or expired (request refused, nothing created)'); return 'invalid'; }
   return b.staffTest;
 }
+const refuseStaffInvalid = (res) => res.status(403).json({ error: STAFF_INVALID_MSG, staffTestInvalid: true });
 // Test capture (Chad t550u, Dec 10 2026; CAD-HEIGZL; Dot's review): with live payments on, EVERY order the site flags as a test (the
 // explicit staff signal, lib/golive-guards staffTestHits) AND every order that only looks suspicious (guessed markers on the payer, which
 // stay normal live orders) sends the CAD inbox "POSSIBLE REAL CLIENT – please call to verify: <order id>" once, at the moment
@@ -1366,7 +1392,7 @@ app.post('/api/palomas/availability', async (req, res) => {
 });
 app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
   const b = req.body || {};
-  staffTestFrom(req, b);
+  if (staffTestFrom(req, b) === 'invalid') return refuseStaffInvalid(res);
   try { if (CADMulti.needsHold(multiChecksFrom(b, 'Item'))) b.quoteOnly = true; } catch (_) { /* ignore */ }
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object');

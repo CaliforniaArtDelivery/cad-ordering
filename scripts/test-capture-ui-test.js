@@ -46,7 +46,7 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
   const stepOf = (page) => page.evaluate(() => { const el = [...document.querySelectorAll('[data-step]')].find((x) => !x.hidden); return el ? el.dataset.step : ''; });
   const RUN = Date.now().toString(36);
   async function palToReview(page, n, opts = {}) {
-    await page.goto(BASE + '/palomas'); await page.evaluate(() => sessionStorage.clear()); await page.goto(BASE + '/palomas' + (opts.staff ? '?staffTest=' + opts.staff : ''));
+    await page.goto(BASE + '/palomas'); await page.evaluate(() => sessionStorage.clear()); await page.goto(BASE + '/palomas' + (opts.staff ? '?fresh=1#staffTest=' + encodeURIComponent(opts.staff) : ''));
     await page.waitForSelector('#placedBy'); await page.selectOption('#placedBy', 'Arnie');
     const next = async () => { await page.click('#nextBtn'); await page.waitForTimeout(300); };
     await page.waitForTimeout(1200);
@@ -79,7 +79,7 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
     }
     for (let i = 0; i < 20 && (await stepOf(page)) !== 'review'; i++) { await page.waitForTimeout(1000); if ((await stepOf(page)) !== 'review') await next(); }
     ok((await stepOf(page)) === 'review', `Paloma's flow reached the review/payment step (${n})`);
-    await page.waitForFunction(() => { const b = document.querySelector('#place'); return b && !b.disabled && /Pay/.test(b.textContent); }, null, { timeout: 20000 });
+    await page.waitForFunction(() => { const b = document.querySelector('#place'); return b && !b.disabled && /Pay|Book test/.test(b.textContent); }, null, { timeout: 20000 });
   }
   let pn = 0;
   for (const [vw, vh] of [[320, 700], [375, 800], [768, 900], [1280, 900]]) {
@@ -110,32 +110,85 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
     ok(sent && sent.delivery && sent.delivery.phoneConfirmed === true && /Delivery locked in/.test(t) && !/TEST – nothing charged/.test(t), "Paloma's page: the confirmed 555 phone goes through to the real checkout (phoneConfirmed sent, not a test booking)", [sent && sent.delivery, t.slice(0, 300)]);
     await ctx.close();
   }
-  // Staff test link (Dot review #2): ?staffTest=<token> is kept for this tab only, removed from the address bar, shown in a banner and sent
-  // with the order. The SERVER decides whether it is valid (here it is not set on the server, so nothing changes server-side).
+  // Staff test link (Dot's N10 review): <page>#staffTest=<token> (fragment, never sent to the server in a URL). The server checks it
+  // (POST /api/staff-test/check). Valid: "Staff test link – nothing will be charged" + "Book test (nothing charged)". Wrong / expired:
+  // a full-page block "Test link invalid or expired. No order was placed." with only "Start a real booking instead". An old ?staffTest= link
+  // is never checked or accepted: it shows the same block. Run with STAFF_TEST_TOKEN set (see UITOK).
+  const UITOK = process.env.STAFF_TEST_TOKEN || ''; // npm run test:capture-ui sets it
+  ok(UITOK.length >= 24, 'UI test runs with STAFF_TEST_TOKEN set on the local server (24+ chars)');
+  const bannerState = (page) => page.evaluate(() => { const b = document.querySelector('[data-staff-test-banner]'); return b ? { state: b.dataset.state, text: b.textContent.replace(/\s+/g, ' ').trim(), fixed: getComputedStyle(b).position === 'fixed' } : null; });
   for (const pth of ['/', '/palomas']) {
+    const nm = pth === '/' ? 'main' : "Paloma's";
+    {
+      const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+      const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+      const urls = [], checks = [];
+      page.on('request', (r) => { urls.push(r.url()); if (/\/api\/staff-test\/check/.test(r.url())) checks.push({ method: r.method(), body: r.postData() || '' }); });
+      await page.goto(BASE + pth + '#staffTest=' + encodeURIComponent(UITOK));
+      await page.waitForFunction(() => { const b = document.querySelector('[data-staff-test-banner]'); return b && b.dataset.state !== 'checking'; }, null, { timeout: 8000 });
+      const b = await bannerState(page);
+      const loc = await page.evaluate(() => ({ href: location.href, kept: sessionStorage.getItem('cad-staff-test') }));
+      ok(b && b.state === 'valid' && b.text === 'Staff test link – nothing will be charged' && !b.fixed, `${nm} page, valid #staffTest link: strip says "Staff test link – nothing will be charged" (top strip, covers nothing)`, b);
+      ok(!/staffTest|#/.test(loc.href) && loc.kept === UITOK, `${nm} page: the fragment is cleared from the address bar and the token kept for this tab only`, loc);
+      ok(!urls.some((u) => u.includes(UITOK)) && checks.length === 1 && checks[0].method === 'POST' && JSON.parse(checks[0].body).token === UITOK, `${nm} page: the token never appears in any request URL; it is sent once, in the POST body of /api/staff-test/check`, [urls.filter((u) => u.includes(UITOK)), checks.length]);
+      if (pth === '/') ok(await page.evaluate(() => withStaffTest({ a: 1 }).staffTestToken) === UITOK, 'main page: a valid link sends the token with the order');
+      await ctx.close();
+    }
+    {
+      const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+      const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+      await page.goto(BASE + pth + '#staffTest=wrong-token-0123456789abcdefgh');
+      await page.waitForFunction(() => { const b = document.querySelector('[data-staff-test-banner]'); return b && b.dataset.state === 'invalid'; }, null, { timeout: 8000 });
+      const b = await bannerState(page);
+      const cover = await page.evaluate(() => { const b = document.querySelector('[data-staff-test-banner]'); const pts = [[20, 20], [187, 400], [187, 770], [360, 790]]; return pts.every(([x, y]) => b.contains(document.elementFromPoint(x, y))); });
+      ok(b && /^Test link invalid or expired\. No order was placed\./.test(b.text) && b.fixed && cover, `${nm} page, wrong link: full-page block "Test link invalid or expired. No order was placed." covers every button (no booking or Pay)`, b);
+      ok(await page.evaluate(() => sessionStorage.getItem('cad-staff-test-invalid') === '1'), `${nm} page: the blocked state is kept for this tab`);
+      await page.reload(); await page.waitForTimeout(600);
+      const b2 = await bannerState(page);
+      ok(b2 && b2.state === 'invalid', `${nm} page: reloading the blocked tab stays blocked`, b2);
+      await Promise.all([page.waitForNavigation(), page.click('[data-staff-real]')]);
+      await page.waitForTimeout(600);
+      const after = await page.evaluate(() => ({ href: location.href, banner: !!document.querySelector('[data-staff-test-banner]'), tok: sessionStorage.getItem('cad-staff-test'), blk: sessionStorage.getItem('cad-staff-test-invalid'), sent: typeof withStaffTest === 'function' ? withStaffTest({ a: 1 }) : { a: 1 } }));
+      ok((after.href === BASE + pth || after.href === BASE + pth + '/') && !after.banner && !after.tok && !after.blk && after.sent.staffTestToken === undefined, `${nm} page: "Start a real booking instead" reloads the plain page with no token and no block`, after);
+      await ctx.close();
+    }
+    {
+      const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+      const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+      const checks = []; page.on('request', (r) => { if (/\/api\/staff-test\/check/.test(r.url())) checks.push(r.url()); });
+      await page.goto(BASE + pth + '?staffTest=' + encodeURIComponent(UITOK)); await page.waitForTimeout(800);
+      const b = await bannerState(page);
+      const st = await page.evaluate(() => ({ href: location.href, tok: sessionStorage.getItem('cad-staff-test') }));
+      ok(b && b.state === 'invalid' && checks.length === 0 && !st.tok && !/staffTest/.test(st.href), `${nm} page: an old ?staffTest= link (even with the RIGHT token) never validates: it is not checked or kept, and shows the invalid block`, [b, checks.length, st]);
+      await ctx.close();
+    }
+  }
+  {
+    // Paloma's: the real flow from a valid staff link: the button reads "Book test (nothing charged)" and the order carries the token.
     const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
     const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
-    await page.goto(BASE + pth + '?staffTest=uiTok-abc123'); await page.waitForTimeout(800);
-    const r = await page.evaluate(() => ({ url: location.href, banner: !!document.querySelector('[data-staff-test-banner]') && getComputedStyle(document.querySelector('[data-staff-test-banner]')).position !== 'fixed', sent: typeof withStaffTest === 'function' ? withStaffTest({ a: 1 }).staffTestToken : 'uiTok-abc123', kept: sessionStorage.getItem('cad-staff-test') }));
-    ok(!/staffTest/.test(r.url) && r.banner && r.sent === 'uiTok-abc123' && r.kept === 'uiTok-abc123', `${pth === '/' ? 'main' : "Paloma's"} page: staff test link is taken off the address bar, shows the banner and is sent with the order`, r);
-    const p2 = await ctx.newPage(); await p2.goto(BASE + pth); await p2.waitForTimeout(500);
-    const r2 = await p2.evaluate(() => ({ banner: !!document.querySelector('[data-staff-test-banner]'), sent: typeof withStaffTest === 'function' ? withStaffTest({ a: 1 }).staffTestToken : undefined }));
-    ok(!r2.banner && r2.sent === undefined, `${pth === '/' ? 'main' : "Paloma's"} page: a new tab without the link sends no token and shows no banner`, r2);
+    let sent = null, resp = null;
+    await page.route('**/api/palomas/orders', async (route) => { try { sent = JSON.parse(route.request().postData() || '{}'); } catch (_) {} const r = await route.fetch(); try { resp = await r.json(); } catch (_) {} await route.fulfill({ response: r }); });
+    await palToReview(page, ++pn, { staff: UITOK });
+    await page.waitForFunction(() => /Book test \(nothing charged\)/.test((document.querySelector('#place') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
+    const label = ((await page.textContent('#place')) || '').trim();
+    ok(label === 'Book test (nothing charged)', `Paloma's page, valid staff link: the Pay button reads "Book test (nothing charged)" (${label})`);
+    await page.click('#place');
+    await page.waitForSelector('.done', { timeout: 30000 });
+    ok(sent && sent.staffTestToken === UITOK && resp && resp.order && resp.order.staffTest === true && resp.order.qa === true, "Paloma's page: the order carries the token and the server marks it a staff test", [sent && !!sent.staffTestToken, resp && resp.order && [resp.order.staffTest, resp.order.qa]]);
     await ctx.close();
   }
   {
-    // Paloma's: the real flow from the staff link sends the token in the order POST (the server here has no STAFF_TEST_TOKEN, so it stays a normal order).
+    // Paloma's: a wrong link blocks the page; even a direct order call from that tab state is refused by the server.
     const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
     const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
-    let sent = null;
-    await page.route('**/api/palomas/orders', async (route) => { try { sent = JSON.parse(route.request().postData() || '{}'); } catch (_) {} await route.continue(); });
-    await palToReview(page, ++pn, { staff: 'uiTok-abc123' });
-    await page.click('#place');
-    await page.waitForSelector('.done', { timeout: 30000 });
-    const t = ((await page.textContent('#main')) || '').replace(/\s+/g, ' ');
-    ok(sent && sent.staffTestToken === 'uiTok-abc123' && /Delivery locked in/.test(t) && !/TEST – nothing charged/.test(t), "Paloma's page: an order placed from the staff link sends the token; an unrecognised token stays a normal order", [sent && sent.staffTestToken]);
+    await page.goto(BASE + '/palomas#staffTest=expired-token-0123456789abcdef');
+    await page.waitForFunction(() => { const b = document.querySelector('[data-staff-test-banner]'); return b && b.dataset.state === 'invalid'; }, null, { timeout: 8000 });
+    const r = await page.evaluate(async () => { const x = await fetch('/api/palomas/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffTestToken: '' }) }); return { status: x.status, j: await x.json() }; });
+    ok(r.status === 403 && r.j.staffTestInvalid === true && !r.j.id, "Paloma's page: from a blocked tab the server refuses the order (403, no order)", r);
     await ctx.close();
   }
+  ok(/STAFF\.valid \? \['Book test \(nothing charged\)', 'Book test'\]/.test(fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8')), 'main page: with a valid staff link the Pay button reads "Book test (nothing charged)" (same label rule as Paloma\'s)');
   // Main page: the same soft check on the "Let's start with you" step, and Needs verification wording.
   {
     const ctx = await browser.newContext({ viewport: { width: 375, height: 900 } });

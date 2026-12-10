@@ -8,19 +8,65 @@ const usd = (n) => '$' + Number(n || 0).toLocaleString('en-US', { maximumFractio
 const num = (v) => { const n = Number(String(v ?? '').replace(/[,$\s]/g, '')); return Number.isFinite(n) ? n : 0; };
 
 let CFG = null;
-// Staff test link (Dec 10 2026): <page>?staffTest=<token>. The token is kept for this tab only, removed from the address bar, and sent
-// with the order; the SERVER checks it against STAFF_TEST_TOKEN and alone decides whether the no-charge test checkout is used.
-const STAFF_TEST = (() => {
+const staffBlocked = (j) => { if (!(j && j.staffTestInvalid)) return false; try { sessionStorage.setItem('cad-staff-test-invalid', '1'); } catch (_) { /* ignore */ } location.reload(); return true; };
+
+const STAFF = (() => {
+  // Staff test link (Dec 10 2026, Dot's N10 review): <page>#staffTest=<token>. The token rides in the URL FRAGMENT, so it never reaches
+  // the server in a request URL or hosting logs. The page reads it, clears the fragment, keeps it for this tab only, and sends it only in
+  // POST bodies (the check endpoint and the order call). The SERVER decides. A wrong / expired link BLOCKS booking in this tab
+  // ("Test link invalid or expired. No order was placed."); only the deliberate "Start a real booking instead" button leaves that state.
+  // An old ?staffTest=<token> link is never accepted (its token is not even sent): it shows the same block, so it can't make a real order.
+  const st = { token: '', valid: false, state: '', blocked: false };
+  const KEY = 'cad-staff-test', BLOCK = 'cad-staff-test-invalid';
   try {
-    const u = new URL(location.href); const t = u.searchParams.get('staffTest');
-    if (t) { sessionStorage.setItem('cad-staff-test', t); u.searchParams.delete('staffTest'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
-    const v = sessionStorage.getItem('cad-staff-test') || '';
-    const banner = () => { const d = document.createElement('div'); d.setAttribute('data-staff-test-banner', ''); d.textContent = 'Staff test link: the server checks this link; if it is valid, this booking uses the no-charge TEST checkout.'; d.style.cssText = 'position:relative;background:#fff4e5;color:#222;font:12px/1.4 system-ui;padding:6px 10px;text-align:center;border-bottom:1px solid #f0c890'; document.body.prepend(d); };
-    if (v) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', banner); else banner(); }
-    return v;
-  } catch (_) { return ''; }
+    const u = new URL(location.href);
+    const fromHash = /^#staffTest=/.test(u.hash) ? decodeURIComponent(u.hash.slice('#staffTest='.length)) : '';
+    const fromQuery = u.searchParams.has('staffTest');
+    if (fromHash || fromQuery) {
+      if (fromQuery) u.searchParams.delete('staffTest');
+      if (fromHash) u.hash = '';
+      history.replaceState(history.state, '', u.pathname + u.search);
+      sessionStorage.removeItem(KEY); sessionStorage.removeItem(BLOCK);
+      if (fromQuery) sessionStorage.setItem(BLOCK, '1'); else sessionStorage.setItem(KEY, fromHash);
+    }
+    st.token = sessionStorage.getItem(KEY) || '';
+    if (sessionStorage.getItem(BLOCK)) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
+    else if (st.token) st.state = 'checking';
+    else return st;
+    let el = null;
+    const paint = () => {
+      if (!document.body) return;
+      if (!el) { el = document.createElement('div'); el.setAttribute('data-staff-test-banner', ''); document.body.prepend(el); }
+      el.dataset.state = st.state;
+      const base = 'font:600 13px/1.4 system-ui;padding:8px 12px;text-align:center;';
+      if (st.state === 'invalid') {
+        // Covers the whole page: nothing behind it can be booked or paid in this tab state.
+        el.setAttribute('role', 'alert');
+        el.innerHTML = '<div style="max-width:420px;margin:0 auto"><p data-staff-invalid style="font:700 18px/1.35 system-ui;margin:0 0 14px">Test link invalid or expired. No order was placed.</p>'
+          + '<p style="font:14px/1.4 system-ui;margin:0 0 18px">Nothing was booked or charged. Ask the team for a new staff test link, or start a normal booking.</p>'
+          + '<button type="button" data-staff-real style="font:600 15px system-ui;padding:12px 18px;border-radius:10px;border:0;background:#fff;color:#7f1d17;cursor:pointer">Start a real booking instead</button></div>';
+        el.style.cssText = base + 'position:fixed;inset:0;z-index:2147483647;background:#b3261e;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto';
+        el.querySelector('[data-staff-real]').addEventListener('click', () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(BLOCK); } catch (_) { /* ignore */ } location.replace(location.pathname); });
+      } else if (st.state === 'valid') { el.setAttribute('role', 'status'); el.textContent = 'Staff test link – nothing will be charged'; el.style.cssText = base + 'position:relative;background:#fff4e5;color:#5a3b00;border-bottom:1px solid #f0c890'; }
+      else { el.setAttribute('role', 'status'); el.textContent = 'Checking staff test link…'; el.style.cssText = base + 'position:relative;background:#f1f1ee;color:#444;border-bottom:1px solid #ddd'; }
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint); else paint();
+    if (st.state === 'checking') {
+      const done = (valid) => {
+        st.valid = valid === true; st.state = st.valid ? 'valid' : 'invalid';
+        if (!st.valid) { st.blocked = true; try { sessionStorage.setItem(BLOCK, '1'); } catch (_) { /* ignore */ } }
+        paint(); window.dispatchEvent(new Event('cad-staff-test'));
+      };
+      // POST only; the server compares in constant time and answers only { valid: true|false }. Any failure blocks (never a silent real order).
+      fetch('/api/staff-test/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: st.token }), cache: 'no-store' })
+        .then((r) => r.json()).then((j) => done(!!(j && j.valid === true))).catch(() => done(false));
+    }
+  } catch (_) { st.token = ''; }
+  return st;
 })();
-const withStaffTest = (body) => (STAFF_TEST ? { ...body, staffTestToken: STAFF_TEST } : body);
+// While a staff link is pending or blocked, the token (or a blocked marker) still rides along, so the server refuses the order (403) if it fails.
+const withStaffTest = (body) => (STAFF.token ? { ...body, staffTestToken: STAFF.token } : STAFF.blocked ? { ...body, staffTestToken: '' } : body);
+window.addEventListener('cad-staff-test', () => { try { if (CFG && S.quote) renderSummary(); } catch (_) { /* not ready yet */ } });
 const S = {
   placedBy: '', placedOther: '', pickup: 'salinas', items: [], courtesy: false, staffOpen: false, payOpen: false, unlocked: false, pin: '', pinFor: '', pinVal: '', puMore: false, deMore: false, undo: null, staffMsg: '', staffVal: '', puFrom: '', deFrom: '',
   payer: 'client', card: '', exp: '', cvc: '', payError: '', quoteBusy: false, payLaterOpen: false, payLaterMethod: '', payLaterTried: false,
@@ -386,7 +432,7 @@ function payBlock(q) {
   } else if (!offline) h += `<p class="mini" style="margin:8px 0">You'll finish on our secure Stripe checkout page: card, Apple Pay, Google Pay, Link and more.</p>`;
   else h += `<p class="mini" style="margin:8px 0">Online payment isn't available right now. Please reach us through our <a href="https://californiaartdelivery.com/pages/contact">Contact Us page</a> at californiaartdelivery.com/pages/contact.</p>`;
   if (S.payError) h += `<div class="errs" role="alert"><b>Payment didn't go through.</b>${esc(S.payError)}</div>`;
-  h += `<button type="button" class="btn primary wide" id="place" ${S.submitting || offline || S.quoteBusy ? 'disabled' : ''}>${S.submitting ? 'Processing…' : S.quoteBusy ? 'Updating estimate…' : 'Pay &amp; lock in delivery'}</button>`;
+  h += `<button type="button" class="btn primary wide" id="place" ${S.submitting || offline || S.quoteBusy ? 'disabled' : ''}>${S.submitting ? 'Processing…' : S.quoteBusy ? 'Updating estimate…' : STAFF.valid ? 'Book test (nothing charged)' : 'Pay &amp; lock in delivery'}</button>`;
   h += payLaterBlock();
   return h;
 }
@@ -740,7 +786,9 @@ async function place(mode = 'now', wallet = '') {
   if (!special && mode === 'now' && !wallet && !CFG.pay.stripe && CFG.pay.testMode && !/^\d{15,16}$/.test(card)) { S.payError = 'Enter a card number (test: 4242 4242 4242 4242), or use Apple Pay / Google Pay.'; renderSummary(); return; }
   S.submitting = true; renderSummary();
   const fail = (msg, title) => { S.submitting = false; renderSummary(); $('#sumBody').insertAdjacentHTML('afterbegin', `<div class="errs" role="alert"><b>${title}</b>${esc(msg || 'Please try again.')}</div>`); };
+  if (STAFF.blocked) { S.submitting = false; renderSummary(); return; }
   const created = await api('/api/palomas/orders', withStaffTest(payload(special ? 'now' : mode)));
+  if (!created.ok && staffBlocked(created.j)) return;
   if (!created.ok && created.j && created.j.installFit) {
     S.submitting = false;
     if (S.service === 'delivery_install') { S.service = 'pickup_delivery'; S.installUpsell = ''; }

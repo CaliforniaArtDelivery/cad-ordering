@@ -229,7 +229,7 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
     PORT, STORAGE_DIR: tmp, BASE_URL: BASE, NODE_ENV: 'test', SKIP_GEOCODE: '1', TEST_MODE: '1',
     LIVE_PAYMENTS: '1', STRIPE_SECRET_KEY: 'sk_live_FAKEFORTESTSONLY0000', STRIPE_WEBHOOK_SECRET: 'whsec_fake', FAKE_STRIPE_LOG: stripeLog,
     ADMIN_KEY: 'testcap-admin-key-0123456789abcdef', SHEETS_WEBHOOK_URL: bridge.url, SHEETS_WEBHOOK_SECRET: bridge.secret, SHEETS_PUMP_MS: '200', SHEETS_BACKOFF_SCALE: '0.01', HOLD_MS: '600000',
-    SHEET_DAYS_FIXTURE: daysFile, SUBMIT_SCHEDULE_MAX_AGE_MS: '300', TEST_ONLY_MOCK_AS_LIVE: '', TEST_CAPTURE_RETRY_MS: '300,600,900', STAFF_TEST_TOKEN: TOKEN }, stdio: ['ignore', 'pipe', 'pipe'] });
+    SHEET_DAYS_FIXTURE: daysFile, SUBMIT_SCHEDULE_MAX_AGE_MS: '300', TEST_ONLY_MOCK_AS_LIVE: '', TEST_CAPTURE_RETRY_MS: '300,600,900', STAFF_TEST_TOKEN: TOKEN, STAFF_CHECK_PER_MIN: '4' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
   const order = async (id) => (await (await fetch(`${BASE}/api/orders/${id}`)).json()).order;
   const rowsIn = (bk, id) => { let n = 0; for (const sh of bk._sheets) n += sh.cells.filter((r) => r.some((v) => String(v || '').includes(id))).length; return n; };
@@ -331,7 +331,7 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
     console.log('\n[2b] REGRESSION (Dot): team / QA email + TEST ORDER typed by a shopper WITHOUT a valid staff link => real checkout, "Likely team test" alert');
     for (const [k, em, extra] of [
       ['californiaartdelivery.com address + TEST ORDER note, no token', 'kaila@californiaartdelivery.com', { notes: 'TEST ORDER kaila ' + Date.now() }],
-      ['lockedinmethod.com address + TEST ORDER note, WRONG token', 'chad@lockedinmethod.com', { notes: 'TEST ORDER chad ' + Date.now(), staffTestToken: TOKEN + 'x' }],
+      ['lockedinmethod.com address + TEST ORDER note, no token', 'chad@lockedinmethod.com', { notes: 'TEST ORDER chad ' + Date.now() }],
       ['qa- address + TEST ORDER note + client-sent staffTest:true', 'qa-team-1@gmail.com', { notes: 'TEST ORDER qa ' + Date.now(), staffTest: true }],
     ]) {
       bridge.mails.length = 0;
@@ -348,6 +348,49 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
       await sleep(1200);
       ok(n1.status === 200 && !n1.j.order.qa && alertsFor(n1.j.id).length === 0, 'a team email WITHOUT the note: not flagged (stays a normal live order), no alert', [n1.status, n1.j && n1.j.error]);
       ok(n2.status === 200 && !n2.j.order.qa && alertsFor(n2.j.id).length === 1 && /treated as a normal, REAL order/.test((alertsFor(n2.j.id)[0] || {}).body), 'the TEST ORDER note WITHOUT a team/QA email: not flagged, stays live, only a "suspicious" alert', [n2.status, n2.j && n2.j.error]);
+    }
+
+    console.log('\n[2e] N10 (Dot): a WRONG / expired staff token is REFUSED (403, no order created), never turned into a real order');
+    {
+      const ordersNow = () => { try { return JSON.parse(fs.readFileSync(path.join(tmp, 'data', 'orders.json'), 'utf8')).length; } catch (_) { return 0; } };
+      const n0 = ordersNow(), sb0 = sessionsBefore();
+      bridge.mails.length = 0;
+      for (const [k, body, hdr] of [
+        ['main, wrong token in the body', at(0, { staffTestToken: TOKEN + 'x', notes: 'TEST ORDER wrong ' + Date.now(), contact: { name: 'Wrong Tok', email: 'kaila@californiaartdelivery.com', phone: '415-221-0010', clientType: 'Collector' } }), {}],
+        ['main, empty token field (blocked tab)', at(0, { staffTestToken: '', notes: 'blocked ' + Date.now(), contact: { name: 'Blocked Tab', email: 'blocked.tab@gmail.com', phone: '415-221-0011', clientType: 'Collector' } }), {}],
+        ['main, wrong token in the x-cad-staff-test header', at(0, { notes: 'hdr ' + Date.now(), contact: { name: 'Hdr Tok', email: 'hdr.tok@gmail.com', phone: '415-221-0012', clientType: 'Collector' } }), { 'x-cad-staff-test': 'nope-nope-nope-nope-nope-nope' }],
+        ['main, quote-only with a wrong token', at(0, { quoteOnly: true, staffTestToken: 'short', contact: { name: 'Quote Wrong', email: 'quote.wrong@gmail.com', phone: '415-221-0013', clientType: 'Collector' } }), {}],
+      ]) {
+        const r = await post('/api/orders', body, hdr);
+        ok(r.status === 403 && r.j && r.j.staffTestInvalid === true && r.j.error === 'Test link invalid or expired. No order was placed.' && !r.j.id && !JSON.stringify(r.j).includes(TOKEN), `${k}: 403 "Test link invalid or expired. No order was placed.", no order id`, [r.status, r.j]);
+      }
+      await sleep(600);
+      ok(n0 > 0 && ordersNow() === n0 && sessionsBefore() === sb0 && bridge.mails.length === 0, 'NO order saved, no Stripe session, no mail for any refused request', [ordersNow(), n0, sessionsBefore(), sb0, bridge.mails.length]);
+      const pay = await post(`/api/orders/${h.j.id}/pay`, { method: 'stripe', staffTestToken: 'wrong-wrong-wrong-wrong-wrong' });
+      ok(pay.status === 403 && pay.j.staffTestInvalid === true && sessionsBefore() === sb0, 'Pay carrying a wrong staff token: 403, no Stripe session', [pay.status, pay.j]);
+      const good = await post('/api/orders/' + tp.j.id + '/pay', { method: 'stripe', staffTestToken: TOKEN });
+      ok(good.status !== 403, 'Pay carrying the RIGHT token is not refused by the token check', [good.status, good.j && good.j.error]);
+    }
+    console.log('\n[2f] N10: POST /api/staff-test/check answers only { valid }, constant-time, never echoes, rate-limited; N9: no Referer');
+    {
+      const c1 = await post('/api/staff-test/check', { token: TOKEN });
+      ok(c1.status === 200 && JSON.stringify(c1.j) === '{"valid":true}', 'right token: exactly {"valid":true}', c1);
+      const c2 = await post('/api/staff-test/check', { token: TOKEN + 'x' });
+      ok(c2.status === 200 && JSON.stringify(c2.j) === '{"valid":false}', 'wrong token: exactly {"valid":false} (token not echoed)', c2);
+      const c3 = await post('/api/staff-test/check', { token: { $gt: '' } });
+      ok(c3.j && c3.j.valid === false, 'non-string token: valid false');
+      const g = await fetch(BASE + '/api/staff-test/check?token=' + TOKEN);
+      const gt = await g.text();
+      ok(!/"valid":true/.test(gt), 'GET (token in the URL) never answers valid', [g.status, gt.slice(0, 80)]);
+      let last = null; for (let i = 0; i < 4; i++) last = await post('/api/staff-test/check', { token: 'guess-' + i });
+      const after = await post('/api/staff-test/check', { token: TOKEN });
+      ok(last.status === 429 && after.status === 429 && after.j.valid === false, 'after 4 wrong tries a minute (STAFF_CHECK_PER_MIN in this test) every check gets 429 {valid:false}, even the right token', [last.status, after.status]);
+      ok(!/staff|token/i.test(JSON.stringify(c1.j).replace('valid', '')), 'answer carries nothing but valid');
+      for (const pth of ['/', '/palomas/', '/index.html']) {
+        const r = await fetch(BASE + pth);
+        ok(r.headers.get('referrer-policy') === 'no-referrer', `N9: ${pth} sends Referrer-Policy: no-referrer`, r.headers.get('referrer-policy'));
+      }
+      for (const f of ['public/index.html', 'public/palomas/index.html']) ok(/<meta name="referrer" content="no-referrer">/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')), `N9: ${f} has <meta name="referrer" content="no-referrer">`);
     }
 
     console.log('\n[2c] Flagged quote request and pay-later paths are alerted at creation too');
@@ -441,6 +484,14 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
       ok(pno.status === 200 && !pno.j.order.qa && pnp.status === 200 && /checkout\.stripe\.test/.test(pnp.j.redirect || '') && sessionsBefore() === sb3 + 1, "Paloma's REGRESSION: team email + TEST ORDER (+ client-sent staffTest:true) without a token => real live Stripe checkout", [pno.status, pnp.status, pnp.j && pnp.j.error]);
       ok(await waitFor(() => alertsFor(pno.j.id).length === 1, 10000) && /Likely team test/.test((alertsFor(pno.j.id)[0] || {}).body), "Paloma's: one alert with \"Likely team test\"");
     }
+    {
+      const nOrders = () => { try { return JSON.parse(fs.readFileSync(path.join(tmp, 'data', 'orders.json'), 'utf8')).length; } catch (_) { return -1; } };
+      const before = nOrders();
+      const pw = palBase({ email: 'pat.wrong@gmail.com', phone: '(831) 624-0190', notes: 'pal wrong ' + Date.now() });
+      const pwd = await pav(pw);
+      const r = await post('/api/palomas/orders', { ...pw, staffTestToken: TOKEN.slice(0, -1) + 'Z', schedule: { date: pwd.pu, deliveryDate: pwd.de } });
+      ok(r.status === 403 && r.j && r.j.staffTestInvalid === true && !r.j.id && before > 0 && nOrders() === before, "Paloma's N10: wrong staff token => 403, no order saved", [r.status, r.j && r.j.error, before, nOrders()]);
+    }
 
     console.log('\n[4] Client pages say it (static check of both pages)');
     const app = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8'), pal = fs.readFileSync(path.join(ROOT, 'public/palomas/palomas.js'), 'utf8');
@@ -450,7 +501,7 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
     ok(/withStaffTest\(payload\(\)\)/.test(app) && /withStaffTest\(payload\(/.test(pal) && /searchParams\.delete\('staffTest'\)/.test(app + pal), 'both pages send the staff test link token with the order and strip it from the address bar');
     ok(/id="dPhoneSoft"/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')) && /fakePhoneNow\(\) && !d\.phoneConfirmed/.test(pal), "Paloma's page: the same inline check, confirm box");
     ok(!/Test booking:<\/b> this order has a test marker/.test(app + pal), 'old "this order has a test marker" wording is gone from both pages');
-    ok(/app\.js\?v=76/.test(fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8')) && /palomas\.js\?v=47/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')), 'cache stamps bumped (app.js v=76, palomas.js v=47)');
+    ok(/app\.js\?v=77/.test(fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8')) && /palomas\.js\?v=48/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')), 'cache stamps bumped (app.js v=77, palomas.js v=48)');
     ok(!/STRIPE_SECRET_KEY refused/.test(out), 'server accepted the live-mode configuration');
   } catch (e) { fail++; console.log('  FAIL: exception', e.stack); }
   finally { child.kill(); await bridge.close(); }

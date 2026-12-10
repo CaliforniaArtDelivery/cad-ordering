@@ -28,7 +28,7 @@
     "test:palomas-e2e": "node scripts/run-with-local-server.js scripts/palomas-e2e.js",
     "test:golive": "node scripts/golive-safeguards-test.js",
     "test:capture": "node scripts/test-capture-test.js",
-    "test:capture-ui": "node scripts/run-with-local-server.js scripts/test-capture-ui-test.js",
+    "test:capture-ui": "STAFF_TEST_TOKEN=ui-staff-test-token-0123456789abcd node scripts/run-with-local-server.js scripts/test-capture-ui-test.js",
     "test:2027": "node scripts/schedule-2027-real-test.js",
     "audit:2027": "node scripts/audit-2027-dates.js",
     "test:routing": "node scripts/sheet-live-routing-test.js && node scripts/real-order-routing-test.js",
