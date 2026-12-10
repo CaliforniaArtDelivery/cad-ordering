@@ -1,5 +1,6 @@
 const { detect } = require('../public/multi-item.js');
 const multi = [
+ ['3 cuadros',3],['2 cuadros grandes',2],['Mirror, 2 candle holders, a vase',4],['2 candle holders',2],
  ['15 oil paintings for a gallery wall',15],['3 prints',3],['two mirrors',2],['Set of 3 framed prints',3],['pair of sconces',2],
  ['Several paintings, various sizes',null],['multiple framed photos',null],['various artworks',null],['Prints x3',3],['x 4 canvases',4],
  ['lot of 12 etchings',12],['collection of Japanese woodblock prints',null],['Collection of 8 lithographs',8],['12 framed pieces',12],
@@ -17,6 +18,7 @@ const multi = [
  ['3 mirrors and a sculpture',4],['3 paintings and 2 mirrors',5],['2 mirrors and several chairs',null],['a mirror and several paintings',null],
 ];
 const single = [
+ 'Pair of earrings','Mirror with 2 candle holders','Painting with 2 holders','Cuadro, óleo sobre tela',
  // round 2 false positives: pairs that are one item, attached parts, what the art shows
  'one pair of earrings in a shadow box','candelabra with 5 candlesticks','painting of 2 mirrors','oil painting depicting 5 chairs','Photo of 3 children',
  // fewer false positives (Dec 9 fixes): parts of one piece, panels of one artwork, mediums listed after a piece
@@ -65,7 +67,10 @@ for (const d of ['2-piece mirror set','6 piece wall art']) { const r = detect(d)
   const n4 = M.normalize([{ choice: 'split', n: 3, kind: 'count', pieces: 1, included: 2, partial: true }])[0]; if (M.needsHold([n4]) || !M.flagged([n4]).length) { bad++; console.log('NORMALIZE partial: not held but flagged', n4); }
   const n5 = M.normalize([{ choice: 'split', n: 3, kind: 'count', pieces: 3, included: 3 }])[0]; if (M.flagged([n5]).length) { bad++; console.log('NORMALIZE complete split is clean', n5); }
   const n6 = M.normalize([{ choice: 'split', n: 2, min: 2, kind: 'list', pieces: 1, included: 2 }])[0]; if (n6.over) { bad++; console.log('NORMALIZE n=2 included=2 clean', n6); }
-  const n7 = M.normalize([{ choice: 'split', n: 3, over: 3, cap: 60, kind: 'count', pieces: 2, included: 2 }])[0]; if (!n7.short || !/COUNT SHORT/.test(M.flagLine([n7]))) { bad++; console.log('NORMALIZE client-set over below the cap is COUNT SHORT, not OVER LIMIT', n7); }
+  const n7 = M.normalize([{ choice: 'split', n: 3, over: 3, cap: 60, kind: 'count', pieces: 2, included: 2 }], 2)[0]; if (!n7.short || !/COUNT SHORT/.test(M.flagLine([n7]))) { bad++; console.log('NORMALIZE client-set over below the cap is COUNT SHORT, not OVER LIMIT', n7); }
+  const n8 = M.normalize([{ choice: 'split', n: 50, over: 50, cap: 60, kind: 'count', pieces: 30, included: 30 }], 60)[0]; if (n8.short || !/OVER LIMIT/.test(M.flagLine([n8]))) { bad++; console.log('NORMALIZE cap-driven shortfall stays OVER LIMIT', n8); }
+  const n9 = M.normalize([{ choice: 'split', n: 100, over: 100, cap: 60, kind: 'count', pieces: 1, included: 1 }], 1)[0]; if (n9.short || !/OVER LIMIT/.test(M.flagLine([n9]))) { bad++; console.log('NORMALIZE count above the cap stays OVER LIMIT', n9); }
+  const n10 = M.normalize([{ choice: 'split', n: 3, over: 3, cap: 99, kind: 'count', pieces: 1, included: 2 }])[0]; if (!n10.short) { bad++; console.log('NORMALIZE no total: judged by count alone (COUNT SHORT)', n10); }
 }
 for (const [d, n] of multi) { const r = detect(d); const ok = r && r.n === n; if (!ok) { bad++; console.log('MISS ', JSON.stringify(d), '->', JSON.stringify(r), 'want', n); } }
 for (const d of single) { const r = detect(d); if (r) { bad++; console.log('FALSE', JSON.stringify(d), '->', JSON.stringify(r)); } }

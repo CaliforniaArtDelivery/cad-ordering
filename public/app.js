@@ -3023,7 +3023,7 @@ const multiChecks = () => {
       if (g.choice === 'split') { g.included = g.pieces; delete g.members; }
       else g.included = 1;
     });
-    return window.CADMulti.normalize(out); // what the order holds decides (unclear count with one piece = unanswered; fewer pieces than the text says = held unless "book only these")
+    return window.CADMulti.normalize(out, S.items.length); // what the order holds decides (unclear count with one piece = unanswered; fewer pieces than the text says = held unless "book only these")
   } catch (_) { return []; }
 };
 const multiHold = () => { try { return !!(window.CADMulti && window.CADMulti.needsHold(multiChecks())); } catch (_) { return false; } };

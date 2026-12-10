@@ -7,10 +7,10 @@
   if (typeof module === 'object' && module.exports) module.exports = m; else root.CADMulti = m;
 })(typeof self !== 'undefined' ? self : this, function () {
   const WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, dozen: 12, 'a dozen': 12, 'a couple': 2, 'a couple of': 2, 'couple of': 2 };
-  const NOUNS = 'paintings|pieces|pcs|prints|photos|photographs|pictures|works|artworks|artwork pieces|canvases|canvasses|frames|framed pieces|mirrors|sculptures|statues|busts|items|posters|drawings|sketches|lithographs|etchings|serigraphs|watercolors|watercolours|engravings|giclees|giclées|panels|plates|platters|tapestries|textiles|rugs|chairs|stools|barstools|tables|nightstands|lamps|sconces|vases|urns|pots|bowls|boxes|crates|ceramics|figurines|objects|objets|masks|pieces of art|art pieces|wall pieces|wall hangings|weavings|quilts|maps|signs|clocks|benches|ottomans|dressers|cabinets|consoles|desks|shelves|bookcases|planters|lanterns|candlesticks|candelabras|chandeliers|globes|trunks|chests|sofas|couches|armchairs|pillows|cushions|beds|mattresses';
+  const NOUNS = 'paintings|pieces|pcs|prints|photos|photographs|pictures|works|artworks|artwork pieces|canvases|canvasses|frames|framed pieces|mirrors|sculptures|statues|busts|items|posters|drawings|sketches|lithographs|etchings|serigraphs|watercolors|watercolours|engravings|giclees|giclées|panels|plates|platters|tapestries|textiles|rugs|chairs|stools|barstools|tables|nightstands|lamps|sconces|vases|urns|pots|bowls|boxes|crates|ceramics|figurines|objects|objets|masks|pieces of art|art pieces|wall pieces|wall hangings|weavings|quilts|maps|signs|clocks|benches|ottomans|dressers|cabinets|consoles|desks|shelves|bookcases|planters|lanterns|candlesticks|candelabras|chandeliers|globes|trunks|chests|sofas|couches|armchairs|pillows|cushions|beds|mattresses|candle holders|candleholders|holders|cuadros|pinturas|espejos|esculturas|fotos|sillas|lámparas|lamparas'; // round 3b: candle holders and common Spanish plurals ("3 cuadros")
   const NUM_WORD = Object.keys(WORDS).sort((a, b) => b.length - a.length).map((w) => w.replace(/ /g, '\\s+')).join('|');
   // Up to 3 describing words between the count and the noun ("15 large framed oil paintings"). Never units or joiners.
-  const ATTACHED = /^(frames|panels|sconces|shelves|candlesticks|pillows|cushions)$/i; // parts of one piece when they follow with/in
+  const ATTACHED = /^(frames|panels|sconces|shelves|candlesticks|pillows|cushions|holders|candle holders|candleholders)$/i; // parts of one piece when they follow with/in
   const PAIR_EXCL = /^(earrings|cufflinks|gloves|shoes|boots|glasses|eyeglasses|spectacles|sunglasses|binoculars|scissors|pliers|trousers|pants|jeans|shorts|socks|slippers|sandals)$/i; // always sold as a pair: one item
   const SUBJECT_NOUN = /^(painting|paintings|photo|photos|photograph|photographs|picture|pictures|print|prints|drawing|drawings|portrait|portraits|sketch|sketches|image|images|illustration|illustrations|lithograph|etching|poster|artwork|canvas|sculpture|bust|statue|mural|watercolor|watercolour|scene|study|view|mosaic|tapestry)$/i; // "painting of 2 mirrors": what the art shows
   const GENERIC = /^(pieces|pcs|items|works|objects|objets|panels)$/i; // "Mirror, antique, 2 pieces": the count of the lead item, not another item
@@ -176,13 +176,15 @@
   const needsHold = (checks) => (Array.isArray(checks) ? checks : []).some((c) => c && (c.choice === 'ignored' || (c.over > 0 && !c.partial)));
   // Round 3: what the order actually holds decides, not which button was tapped. A split whose count is still unclear ("several chairs") with fewer than two pieces is
   // unanswered; a split that holds fewer pieces than the text says (the customer lowered the count or removed pieces) is flagged unless they chose to book only those.
-  // opts.items: number of pieces available to the checks (the server never trusts a count larger than what it received).
-  const normalize = (checks) => (Array.isArray(checks) ? checks : []).map((c) => {
+  // total: number of pieces in the whole order (main: pieces; Paloma's: sum of Qty), so a shortfall caused by the order cap stays OVER LIMIT.
+  const normalize = (checks, total) => (Array.isArray(checks) ? checks : []).map((c) => {
     if (!c || c.choice !== 'split') return c;
     const o = { ...c }; const inc = Math.max(1, Number(o.included) || Number(o.pieces) || 1);
     o.included = inc;
     if (o.over > 0 && inc >= o.over) delete o.over;
-    if (o.over > 0 && o.over <= (o.cap || 60)) o.short = true; // not a limit problem: the order simply holds fewer pieces than the text says
+    // A shortfall is COUNT SHORT (not OVER LIMIT) only when the text's count fits under the cap AND the order is not already at the cap (total = pieces in the whole
+    // order; unknown => judged by the count alone). At the cap, or with a count above it, the missing pieces are a limit problem: OVER LIMIT.
+    if (o.over > 0 && o.over <= (o.cap || 60) && (total == null || total < (o.cap || 60))) o.short = true;
     if (!(o.over > 0)) {
       if (o.n == null) { if (o.partial) return o; if (inc < Math.max(2, o.kind === 'list' ? (o.min || 0) + 1 : (o.min || 0))) o.choice = 'ignored'; }
       else if (o.n >= 2 && inc < o.n) { o.over = o.n; o.short = true; }

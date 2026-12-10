@@ -42,7 +42,7 @@ const multiChecksFrom = (b, label) => {
       desc: String(c.desc || '').replace(/[\r\n]+/g, ' ').slice(0, 200), valueTbc: (Array.isArray(c.valueTbc) ? c.valueTbc : []).map((x) => int(x, 99)).filter(Boolean).slice(0, 60),
     };
   });
-  checks = CADMulti.normalize(checks);
+  checks = CADMulti.normalize(checks, items.length ? (pal ? items.reduce((a, it) => a + qtyOf(it), 0) : items.length) : null);
   // Backstop: a piece whose description signals several pieces, and that no check covers, is an unanswered notice.
   try {
     items.slice(0, 100).forEach((it, i) => {

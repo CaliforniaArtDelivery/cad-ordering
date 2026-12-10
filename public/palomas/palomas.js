@@ -54,7 +54,7 @@ const multiChecks = () => {
       }
       out.push({ id: mc.gid, piece: k + 1, pieces: 1, choice: mc.choice, kind: mc.kind || '', n: mc.n, min: mc.min, included: i.qty || 1, cap: MULTI_LINE_MAX, desc: mc.desc, valueTbc: [] });
     });
-    return window.CADMulti ? window.CADMulti.normalize(out) : out; // what the order holds decides: fewer pieces than the text says, or an unclear count with one piece, waits for the team
+    return window.CADMulti ? window.CADMulti.normalize(out, S.items.reduce((a, it) => a + (it.qty || 1), 0)) : out; // what the order holds decides: fewer pieces than the text says, or an unclear count with one piece, waits for the team
   } catch (_) { return []; }
 };
 const multiHold = () => { try { return !!(window.CADMulti && window.CADMulti.needsHold(multiChecks())); } catch (_) { return false; } };
