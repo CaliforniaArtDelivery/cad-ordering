@@ -210,24 +210,54 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
     await ctx.close();
   }
   for (const pth of ['/', '/palomas/']) {
-    for (const frag of ['#staffTest=', '#staffTest', '#stafftest=' + encodeURIComponent(UITOK), '#STAFFTEST=' + encodeURIComponent(UITOK), '#staffTest=%E0%A4%A', '#staffTest=%20%20', '#staff', '#Staff-test=' + encodeURIComponent(UITOK)]) {
+    for (const frag of ['#staffTest=', '#staffTest', '#stafftest=' + encodeURIComponent(UITOK), '#STAFFTEST=' + encodeURIComponent(UITOK), '#staffTest=%E0%A4%A', '#staffTest=%20%20', '#Staff-test=' + encodeURIComponent(UITOK),
+      /* N20 */ '#%73taffTest=' + encodeURIComponent(UITOK), '#%20staffTest=' + encodeURIComponent(UITOK), '#/staffTest=' + encodeURIComponent(UITOK), '#!staffTest=' + encodeURIComponent(UITOK), '#?staffTest=' + encodeURIComponent(UITOK), '#&staffTest=' + encodeURIComponent(UITOK), '?stafftest=' + encodeURIComponent(UITOK), '?x=1&Staff_Test=' + encodeURIComponent(UITOK)]) {
       const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
       const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
       const checks = []; page.on('request', (r) => { if (/staff-test\/check/.test(r.url())) checks.push(r.postData()); });
       await page.goto(BASE + pth + frag); await page.waitForTimeout(700);
       const st = await stateOf(page);
-      ok(st.banner === 'invalid' && !/#/.test(st.url) && checks.length === 0, `B1: mangled staff fragment ${pth}${frag.replace(encodeURIComponent(UITOK), '<valid>')} => invalid block, fragment cleared, nothing sent`, [st, checks.length]);
+      ok(st.banner === 'invalid' && !/#/.test(st.url) && !/staff/i.test(st.url) && !st.url.includes(UITOK) && checks.length === 0, `B1: mangled staff fragment ${pth}${frag.replace(encodeURIComponent(UITOK), '<valid>')} => invalid block, fragment cleared, nothing sent`, [st, checks.length]);
       await ctx.close();
     }
   }
-  {
-    // A non-staff fragment is left alone (normal shopper, no block).
+  for (const pth of ['/', '/palomas/']) for (const frag of ['#top', '#reviews', '#staff', '#Staffing-info', '#staffing']) {
+    // N21: a fragment that does not mention "staff test" is left alone (normal shopper, no block, no check call), fresh or pasted.
     const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
     const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
-    await page.goto(BASE + '/'); await page.waitForTimeout(500); await page.goto(BASE + '/#top'); await page.waitForTimeout(700);
-    const st = await stateOf(page);
-    ok(st.banner === 'none', 'a non-staff fragment (#top) is a normal page, no block', st);
+    const checks = []; page.on('request', (r) => { if (/staff-test\/check/.test(r.url())) checks.push(1); });
+    await page.goto(BASE + pth + frag); await page.waitForTimeout(600);
+    const st1 = await stateOf(page);
+    await page.goto(BASE + pth + '#x'); await page.goto(BASE + pth + frag); await page.waitForTimeout(600);
+    const st2 = await stateOf(page);
+    ok(st1.banner === 'none' && st2.banner === 'none' && checks.length === 0, `N21 ${pth}${frag}: normal page, no block, no check call (fresh and pasted)`, [st1, st2]);
     await ctx.close();
+  }
+  // B2: sessionStorage unusable (getter throws = blocked site data; setItem throws = full quota / some in-app browsers). A staff link must
+  // never become a silent real session: it fails closed (block from memory, URL cleared), any order carries staffTestToken '' => 403.
+  // A plain shopper in such a browser still gets a working page.
+  for (const mode of ['getter', 'setItem']) {
+    const init = mode === 'getter' ? () => { Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('denied', 'SecurityError'); } }); } : () => { Storage.prototype.setItem = function () { throw new DOMException('quota', 'QuotaExceededError'); }; };
+    for (const [pth, frag] of [['/', '#staffTest=' + encodeURIComponent(UITOK)], ['/palomas/', '#staffTest=' + encodeURIComponent(UITOK)], ['/', '#staffTest=wrong-token-0123456789abcdefgh'], ['/', '?staffTest=' + encodeURIComponent(UITOK)], ['/palomas/', '?stafftest=x']]) {
+      const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } }); await ctx.addInitScript(init);
+      const page = await ctx.newPage(); const perr = []; page.on('pageerror', (e) => perr.push(e.message));
+      await page.goto(BASE + pth + frag); await page.waitForTimeout(1200);
+      const st = await stateOf(page);
+      const order = await page.evaluate(async (p) => { const body = typeof withStaffTest === 'function' ? withStaffTest({ contact: { name: 'x' } }) : null; const url = p === '/' ? '/api/orders' : '/api/palomas/orders'; const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || { staffTestToken: '' }) }); return { field: body ? Object.prototype.hasOwnProperty.call(body, 'staffTestToken') && body.staffTestToken === '' : 'n/a (Paloma\'s scope)', status: r.status }; }, pth);
+      ok(st.banner === 'invalid' && !/#|staff/i.test(st.url) && (order.field === true || order.field === "n/a (Paloma's scope)") && order.status === 403 && perr.length === 0, `B2 storage ${mode} throws, ${pth}${frag.replace(encodeURIComponent(UITOK), '<valid>')}: block, URL cleared, order carries staffTestToken '' => 403`, [st, order, perr]);
+      await ctx.close();
+    }
+    for (const pth of ['/', '/palomas/']) {
+      const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } }); await ctx.addInitScript(init);
+      const page = await ctx.newPage(); const perr = []; page.on('pageerror', (e) => perr.push(e.message));
+      await page.goto(BASE + pth); await page.waitForTimeout(1200);
+      const st = await stateOf(page);
+      let moved = true;
+      if (pth === '/') { await page.click('[data-service="pickup_delivery"]').catch(() => { moved = false; }); await page.waitForTimeout(300); await page.click('#nextBtn').catch(() => { moved = false; }); await page.waitForTimeout(500); moved = moved && await page.evaluate(() => sub !== 'service'); }
+      else { moved = await page.evaluate(() => !!document.querySelector('#placedBy')); }
+      ok(st.banner === 'none' && perr.length === 0 && moved, `B2 storage ${mode} throws, plain ${pth}: no block, no page error, the wizard works`, [st, perr, moved]);
+      await ctx.close();
+    }
   }
   for (const pth of ['/', '/palomas/']) {
     // N14: the block is modal: focus starts on its button and Tab never reaches the page behind it (the rest is inert).

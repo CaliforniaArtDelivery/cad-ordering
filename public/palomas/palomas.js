@@ -8,20 +8,31 @@ const usd = (n) => '$' + Number(n || 0).toLocaleString('en-US', { maximumFractio
 const num = (v) => { const n = Number(String(v ?? '').replace(/[,$\s]/g, '')); return Number.isFinite(n) ? n : 0; };
 
 let CFG = null;
-const staffBlocked = (j) => { if (!(j && j.staffTestInvalid)) return false; try { sessionStorage.setItem('cad-staff-test-invalid', '1'); } catch (_) { /* ignore */ } location.reload(); return true; };
+const staffBlocked = (j) => { if (!(j && j.staffTestInvalid)) return false; STAFF.forceBlock(); return true; }; // server 403: block this tab (memory + storage), no reload needed
 
 const STAFF = (() => {
-  // Staff test link (Dec 10 2026, Dot's N10 review; QA B1): <page>#staffTest=<token>. The token rides in the URL FRAGMENT, so it never
-  // reaches the server in a request URL or hosting logs. The page reads it, clears the fragment, keeps it for this tab only, and sends it
-  // only in POST bodies (the check endpoint and the order call). The SERVER decides. A wrong / expired link BLOCKS booking in this tab
-  // ("Test link invalid or expired. No order was placed."); only the deliberate "Start a real booking instead" button leaves that state.
-  // Any fragment that starts with "#staff" (any case) but is not exactly #staffTest=<non-empty, decodable value> (empty, no "=", wrong
-  // case, bad percent-escape) is treated as an invalid link and blocks. An old ?staffTest=<token> link is never accepted (its token is
-  // not even sent): it shows the same block. A staff link pasted into a tab already on the page (a same-document fragment change, where
-  // this code would not run again) reloads the page on hashchange / pageshow, so it is always parsed.
+  // Staff test link (Dec 10 2026, Dot's N10 review; QA B1/B2/N20/N21): <page>#staffTest=<token>. The token rides in the URL FRAGMENT, so
+  // it never reaches the server in a request URL or hosting logs. The page reads it, clears the fragment, keeps it for this tab only, and
+  // sends it only in POST bodies (the check endpoint and the order call). The SERVER decides. A wrong / expired link BLOCKS booking in this
+  // tab ("Test link invalid or expired. No order was placed."); only the deliberate "Start a real booking instead" button leaves that state.
+  // * Any address whose DECODED fragment or query mentions "staff test" (any case, any separator: staffTest, stafftest, staff-test,
+  //   %73taffTest, " staffTest", "/staffTest", "!", "?", "&" prefixes...) that is not exactly #staffTest=<non-empty, decodable value>
+  //   (and no staff marker in the query) is an invalid link and blocks. An old ?staffTest=<token> link is never accepted. Other fragments
+  //   (#reviews, #Staffing-info) are left alone.
+  // * A staff link pasted into a tab already on the page (same-document fragment change) reloads on hashchange / pageshow.
+  // * B2: whether the address had a staff marker is decided BEFORE anything is cleared, and the state also lives in memory, so a browser
+  //   whose sessionStorage throws (blocked site data, in-app browsers, full quota) still gets the block / staff mode, never a silent real
+  //   booking. If storage can't hold the state, even a valid link fails closed (block), since staff mode could not be kept.
   const st = { token: '', valid: false, state: '', blocked: false, reblock: () => {} };
   const KEY = 'cad-staff-test', BLOCK = 'cad-staff-test-invalid';
-  const STAFFISH = /^#staff/i;
+  const ss = {
+    get: (k) => { try { return window.sessionStorage.getItem(k); } catch (_) { return null; } },
+    set: (k, v) => { try { window.sessionStorage.setItem(k, v); return window.sessionStorage.getItem(k) === v; } catch (_) { return false; } },
+    del: (k) => { try { window.sessionStorage.removeItem(k); } catch (_) { /* ignore */ } },
+  };
+  const loose = (x) => { let v = String(x || ''); try { v = decodeURIComponent(v); } catch (_) { v = v.replace(/%([0-9a-f]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16))); } return v; };
+  const STAFF_RE = /staff[\W_]*test/i;
+  const staffish = (hash, search) => STAFF_RE.test(loose(hash)) || STAFF_RE.test(loose(search)) || STAFF_RE.test(String(hash || '')) || STAFF_RE.test(String(search || ''));
   let el = null, guard = null;
   const lockPage = (on) => {
     // N14: while blocked, everything except the block is inert (no Tab, click or screen reader focus behind it).
@@ -41,55 +52,59 @@ const STAFF = (() => {
         + '<button type="button" data-staff-real style="font:600 15px system-ui;padding:12px 18px;border-radius:10px;border:0;background:#fff;color:#7f1d17;cursor:pointer">Start a real booking instead</button></div>';
       el.style.cssText = base + 'position:fixed;inset:0;z-index:2147483647;background:#b3261e;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto';
       const btn = el.querySelector('[data-staff-real]');
-      btn.addEventListener('click', () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(BLOCK); } catch (_) { /* ignore */ } location.replace(location.pathname); });
+      btn.addEventListener('click', () => { ss.del(KEY); ss.del(BLOCK); location.replace(location.pathname); });
       lockPage(true);
       try { btn.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
     } else if (st.state === 'valid') { el.setAttribute('role', 'status'); el.textContent = 'Staff test link – nothing will be charged'; el.style.cssText = base + 'position:relative;background:#fff4e5;color:#5a3b00;border-bottom:1px solid #f0c890'; }
     else { el.setAttribute('role', 'status'); el.textContent = 'Checking staff test link…'; el.style.cssText = base + 'position:relative;background:#f1f1ee;color:#444;border-bottom:1px solid #ddd'; }
   };
-  const block = () => { st.token = ''; st.valid = false; st.state = 'invalid'; st.blocked = true; try { sessionStorage.removeItem(KEY); sessionStorage.setItem(BLOCK, '1'); } catch (_) { /* ignore */ } };
+  const block = () => { st.token = ''; st.valid = false; st.state = 'invalid'; st.blocked = true; ss.del(KEY); ss.set(BLOCK, '1'); };
   st.reblock = () => { if (st.blocked) paint(); };
+  st.forceBlock = () => { block(); paint(); window.dispatchEvent(new Event('cad-staff-test')); };
+  const show = () => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint); else paint(); };
   // B1: a staff link pasted into a tab that is already on this page only changes the fragment (no reload); reload so it is parsed.
-  window.addEventListener('hashchange', () => { if (STAFFISH.test(location.hash)) location.reload(); });
-  window.addEventListener('pageshow', (e) => { if (e.persisted && STAFFISH.test(location.hash)) location.reload(); });
+  window.addEventListener('hashchange', () => { if (staffish(location.hash, '')) location.reload(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted && staffish(location.hash, location.search)) location.reload(); });
+  // Decide from the ORIGINAL address, before anything is cleared or stored (B2).
+  const rawHash = location.hash, rawSearch = location.search;
+  const hadStaff = staffish(rawHash, rawSearch);
   try {
-    const u = new URL(location.href);
-    const staffHash = STAFFISH.test(u.hash);
-    const fromQuery = u.searchParams.has('staffTest');
-    if (staffHash || fromQuery) {
+    if (hadStaff) {
       let tok = '';
-      if (staffHash) {
-        const m = /^#staffTest=(.*)$/.exec(u.hash); // exact key, case-sensitive
-        if (m) { try { tok = decodeURIComponent(m[1]); } catch (_) { tok = ''; } } // undecodable => invalid
-        if (!tok.trim()) tok = '';
-      }
-      if (fromQuery) u.searchParams.delete('staffTest');
-      history.replaceState(history.state, '', u.pathname + u.search); // clears the fragment either way
-      sessionStorage.removeItem(KEY); sessionStorage.removeItem(BLOCK);
-      if (fromQuery || !tok) block(); else sessionStorage.setItem(KEY, tok);
-    }
-    st.token = sessionStorage.getItem(KEY) || '';
-    if (sessionStorage.getItem(BLOCK)) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
-    else if (st.token) st.state = 'checking';
-    else return st;
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint); else paint();
-    if (st.state === 'checking') {
-      const done = (valid) => {
-        if (valid === true) { st.valid = true; st.state = 'valid'; } else block();
-        paint(); window.dispatchEvent(new Event('cad-staff-test'));
-      };
-      // POST only; the server compares in constant time and answers only { valid: true|false }. Any failure blocks (never a silent real order).
-      fetch('/api/staff-test/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: st.token }), cache: 'no-store' })
-        .then((r) => r.json()).then((j) => done(!!(j && j.valid === true))).catch(() => done(false));
+      const m = /^#staffTest=(.*)$/.exec(rawHash); // exact key, case-sensitive
+      if (m && !STAFF_RE.test(loose(rawSearch))) { try { tok = decodeURIComponent(m[1]); } catch (_) { tok = ''; } } // undecodable => invalid
+      if (!tok.trim()) tok = '';
+      if (tok) { st.token = tok; st.state = 'checking'; } else { st.state = 'invalid'; st.blocked = true; }
+      // Remember it for this tab. If this browser can't keep it (sessionStorage throws or drops it), staff mode can't be trusted
+      // across steps or reloads, so it FAILS CLOSED: the block shows (kept in memory) and any order carries staffTestToken: '' (403).
+      ss.del(KEY); ss.del(BLOCK);
+      const kept = tok ? ss.set(KEY, tok) : ss.set(BLOCK, '1');
+      if (!kept) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
+      try {
+        const u = new URL(location.href);
+        for (const k of [...u.searchParams.keys()]) if (STAFF_RE.test(loose(k)) || STAFF_RE.test(loose(u.searchParams.get(k)))) u.searchParams.delete(k);
+        history.replaceState(history.state, '', u.pathname + u.search); // the fragment and any staff query are cleared either way
+      } catch (_) { /* ignore */ }
+    } else {
+      st.token = ss.get(KEY) || '';
+      if (ss.get(BLOCK)) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
+      else if (st.token) st.state = 'checking';
     }
   } catch (_) {
-    // Anything unexpected with a staff-looking address (e.g. storage unavailable) blocks instead of becoming a silent real order.
-    st.token = '';
-    if (STAFFISH.test(location.hash) || /[?&]staffTest(=|&|$)/.test(location.search)) {
-      st.state = 'invalid'; st.blocked = true;
-      try { history.replaceState(history.state, '', location.pathname); } catch (_) { /* ignore */ }
-      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint); else paint();
-    }
+    if (hadStaff) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
+  }
+  if (!st.state) return st;
+  show();
+  if (st.state === 'checking') {
+    const done = (valid) => {
+      if (valid === true) { st.valid = true; st.state = 'valid'; } else block();
+      paint(); window.dispatchEvent(new Event('cad-staff-test'));
+    };
+    // POST only; the server compares in constant time and answers only { valid: true|false }. Any failure blocks (never a silent real order).
+    try {
+      fetch('/api/staff-test/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: st.token }), cache: 'no-store' })
+        .then((r) => r.json()).then((j) => done(!!(j && j.valid === true))).catch(() => done(false));
+    } catch (_) { done(false); }
   }
   return st;
 })();
