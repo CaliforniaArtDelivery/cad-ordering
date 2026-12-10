@@ -48,7 +48,7 @@ const ok = (c, m, extra) => { res.push([!!c, m]); console.log(c ? '  PASS:' : ' 
     ok(!(await blocked()), 'values not yet confirmed, but Next is not blocked on the list (other steps stay open)');
     await page.evaluate(() => document.querySelector('[data-pclist]').scrollIntoView()); await shot('01-list-three-pieces');
     await next();
-    const VAL = { 'contact.name': 'ZZ TEST Post-Deploy 5a3033e', 'contact.email': 'test+postdeploy@example.com', 'contact.phone': '3105550199', 'pickup.street': '8678 Melrose Ave', 'pickup.city': 'West Hollywood', 'pickup.zip': '90069', 'pickup.contactName': 'Test Pickup', 'pickup.contactPhone': '3105550101', 'dropoff.street': '1200 Summit Ridge Dr', 'dropoff.city': 'Beverly Hills', 'dropoff.zip': '90210', 'dropoff.contactName': 'Test Dropoff', 'dropoff.contactPhone': '3105550199' };
+    const VAL = { 'contact.name': 'ZZ TEST Post-Deploy 5a3033e', 'contact.email': 'test+postdeploy@example.com', 'contact.phone': '3109241187', 'pickup.street': '8678 Melrose Ave', 'pickup.city': 'West Hollywood', 'pickup.zip': '90069', 'pickup.contactName': 'Test Pickup', 'pickup.contactPhone': '3105550101', 'dropoff.street': '1200 Summit Ridge Dr', 'dropoff.city': 'Beverly Hills', 'dropoff.zip': '90210', 'dropoff.contactName': 'Test Dropoff', 'dropoff.contactPhone': '3105550199' };
     for (let n = 0; n < 40 && (await panel()) !== 'review'; n++) {
       if (await page.$('[data-panel]:not([hidden]) [data-seg="heard.repeatAnswer"]') && !(await page.$('[data-seg="heard.repeatAnswer"] button.on'))) { await page.click('[data-seg="heard.repeatAnswer"] [data-v="no"]'); await page.waitForTimeout(200); }
       const v = await page.evaluate(() => { const p = [...document.querySelectorAll('[data-panel]')].find((x) => !x.hidden); return [...p.querySelectorAll('input,select,textarea,[data-seg]')].filter((e) => e.offsetParent).map((e) => ({ k: e.dataset.path || e.dataset.seg || e.id, t: e.tagName, v: e.value, opts: e.tagName === 'SELECT' ? [...e.options].map((o) => o.value) : undefined })); });
@@ -82,7 +82,7 @@ const ok = (c, m, extra) => { res.push([!!c, m]); console.log(c ? '  PASS:' : ' 
     await page.waitForFunction(() => /You’re booked/.test(document.body.textContent), null, { timeout: 30000 }).catch(() => {});
     ok(/You’re booked/.test(await page.textContent('#app')), 'booking confirmed (test payment)');
     const app = (await page.textContent('#app')).replace(/\s+/g, ' ');
-    ok(/Paid \$[\d,.]+ · Card \(test\)/.test(app), 'payment line says Card (test): no live charge', (app.match(/Paid[^·]*·[^O]{0,30}/) || [''])[0]);
+    ok(/(Paid \$[\d,.]+|TEST – nothing charged \([^)]*\)) · Card \(test\)/.test(app), 'payment line says Card (test) and, since the test-capture fix, TEST – nothing charged: no live charge', (app.match(/Paid[^·]*·[^O]{0,30}/) || [''])[0]);
     ok(/Your pieces \(3\)/.test(app), 'confirmation shows "Your pieces (3)"');
     const det = await page.$('[data-yourpieces]'); ok(det && !(await det.evaluate((d) => d.open)), 'collapsed by default');
     await det.evaluate((d) => { d.open = true; }); await page.waitForTimeout(200);

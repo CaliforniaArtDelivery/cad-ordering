@@ -4,6 +4,111 @@ if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
 const STEPS = ['What', 'Where', 'When', 'Pay', 'Done'];
+const STAFF = (() => {
+  // Staff test link (Dec 10 2026, Dot's N10 review; QA B1/B2/N20/N21): <page>#staffTest=<token>. The token rides in the URL FRAGMENT, so
+  // it never reaches the server in a request URL or hosting logs. The page reads it, clears the fragment, keeps it for this tab only, and
+  // sends it only in POST bodies (the check endpoint and the order call). The SERVER decides. A wrong / expired link BLOCKS booking in this
+  // tab ("Test link invalid or expired. No order was placed."); only the deliberate "Start a real booking instead" button leaves that state.
+  // * Any address whose DECODED fragment or query mentions "staff test" (any case, any separator: staffTest, stafftest, staff-test,
+  //   %73taffTest, " staffTest", "/staffTest", "!", "?", "&" prefixes...) that is not exactly #staffTest=<non-empty, decodable value>
+  //   (and no staff marker in the query) is an invalid link and blocks. An old ?staffTest=<token> link is never accepted. Other fragments
+  //   (#reviews, #Staffing-info) are left alone.
+  // * A staff link pasted into a tab already on the page (same-document fragment change) reloads on hashchange / pageshow.
+  // * B2: whether the address had a staff marker is decided BEFORE anything is cleared, and the state also lives in memory, so a browser
+  //   whose sessionStorage throws (blocked site data, in-app browsers, full quota) still gets the block / staff mode, never a silent real
+  //   booking. If storage can't hold the state, even a valid link fails closed (block), since staff mode could not be kept.
+  const st = { token: '', valid: false, state: '', blocked: false, reblock: () => {}, forceBlock: () => {} };
+  const KEY = 'cad-staff-test', BLOCK = 'cad-staff-test-invalid';
+  const ss = {
+    get: (k) => { try { return window.sessionStorage.getItem(k); } catch (_) { return null; } },
+    set: (k, v) => { try { window.sessionStorage.setItem(k, v); return window.sessionStorage.getItem(k) === v; } catch (_) { return false; } },
+    del: (k) => { try { window.sessionStorage.removeItem(k); } catch (_) { /* ignore */ } },
+  };
+  const loose = (x) => { let v = String(x || ''); try { v = decodeURIComponent(v); } catch (_) { v = v.replace(/%([0-9a-f]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16))); } return v; };
+  const STAFF_RE = /staff[\W_]*test/i;
+  const staffish = (hash, search) => STAFF_RE.test(loose(hash)) || STAFF_RE.test(loose(search)) || STAFF_RE.test(String(hash || '')) || STAFF_RE.test(String(search || ''));
+  let el = null, guard = null;
+  const lockPage = (on) => {
+    // N14: while blocked, everything except the block is inert (no Tab, click or screen reader focus behind it).
+    for (const c of [...document.body.children]) if (c !== el && c.tagName !== 'SCRIPT') { if (on) { c.inert = true; c.setAttribute('aria-hidden', 'true'); } else { c.inert = false; c.removeAttribute('aria-hidden'); } }
+    if (on && !guard) { guard = new MutationObserver(() => lockPage(true)); guard.observe(document.body, { childList: true }); }
+  };
+  const paint = () => {
+    if (!document.body || !st.state) return;
+    if (!el || !el.isConnected) { el = document.createElement('div'); el.setAttribute('data-staff-test-banner', ''); document.body.prepend(el); }
+    el.dataset.state = st.state;
+    const base = 'font:600 13px/1.4 system-ui;padding:8px 12px;text-align:center;';
+    if (st.state === 'invalid') {
+      // Covers the whole page: nothing behind it can be booked or paid in this tab state.
+      el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'staffInvalidMsg');
+      el.innerHTML = '<div style="max-width:420px;margin:0 auto"><p id="staffInvalidMsg" data-staff-invalid style="font:700 18px/1.35 system-ui;margin:0 0 14px">Test link invalid or expired. No order was placed.</p>'
+        + '<p style="font:14px/1.4 system-ui;margin:0 0 18px">Nothing was booked or charged. Ask the team for a new staff test link, or start a normal booking.</p>'
+        + '<button type="button" data-staff-real style="font:600 15px system-ui;padding:12px 18px;border-radius:10px;border:0;background:#fff;color:#7f1d17;cursor:pointer">Start a real booking instead</button></div>';
+      el.style.cssText = base + 'position:fixed;inset:0;z-index:2147483647;background:#b3261e;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto';
+      const btn = el.querySelector('[data-staff-real]');
+      btn.addEventListener('click', () => { ss.del(KEY); ss.del(BLOCK); location.replace(location.pathname); });
+      lockPage(true);
+      try { btn.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+    } else if (st.state === 'valid') { el.setAttribute('role', 'status'); el.textContent = 'Staff test link – nothing will be charged'; el.style.cssText = base + 'position:relative;background:#fff4e5;color:#5a3b00;border-bottom:1px solid #f0c890'; }
+    else { el.setAttribute('role', 'status'); el.textContent = 'Checking staff test link…'; el.style.cssText = base + 'position:relative;background:#f1f1ee;color:#444;border-bottom:1px solid #ddd'; }
+  };
+  const block = () => { st.token = ''; st.valid = false; st.state = 'invalid'; st.blocked = true; ss.del(KEY); ss.set(BLOCK, '1'); };
+  st.reblock = () => { if (st.blocked) paint(); };
+  st.forceBlock = () => { block(); paint(); window.dispatchEvent(new Event('cad-staff-test')); };
+  const show = () => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint); else paint(); };
+  // B1: a staff link pasted into a tab that is already on this page only changes the fragment (no reload); reload so it is parsed.
+  window.addEventListener('hashchange', () => { if (staffish(location.hash, '')) location.reload(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted && staffish(location.hash, location.search)) location.reload(); });
+  // Decide from the ORIGINAL address, before anything is cleared or stored (B2).
+  const rawHash = location.hash, rawSearch = location.search;
+  const hadStaff = staffish(rawHash, rawSearch);
+  try {
+    if (hadStaff) {
+      let tok = '';
+      const m = /^#staffTest=(.*)$/.exec(rawHash); // exact key, case-sensitive
+      if (m && !STAFF_RE.test(loose(rawSearch))) { try { tok = decodeURIComponent(m[1]); } catch (_) { tok = ''; } } // undecodable => invalid
+      if (!tok.trim()) tok = '';
+      if (tok) { st.token = tok; st.state = 'checking'; } else { st.state = 'invalid'; st.blocked = true; }
+      // Remember it for this tab. If this browser can't keep it (sessionStorage throws or drops it), staff mode can't be trusted
+      // across steps or reloads, so it FAILS CLOSED: the block shows (kept in memory) and any order carries staffTestToken: '' (403).
+      ss.del(KEY); ss.del(BLOCK);
+      const kept = tok ? ss.set(KEY, tok) : ss.set(BLOCK, '1');
+      if (!kept) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
+      try {
+        const u = new URL(location.href);
+        for (const k of [...u.searchParams.keys()]) if (STAFF_RE.test(loose(k)) || STAFF_RE.test(loose(u.searchParams.get(k)))) u.searchParams.delete(k);
+        history.replaceState(history.state, '', u.pathname + u.search); // the fragment and any staff query are cleared either way
+      } catch (_) { /* ignore */ }
+    } else {
+      st.token = ss.get(KEY) || '';
+      if (ss.get(BLOCK)) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
+      else if (st.token) st.state = 'checking';
+    }
+  } catch (_) {
+    if (hadStaff) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
+  }
+  if (!st.state) return st;
+  show();
+  if (st.state === 'checking') {
+    const done = (valid) => {
+      if (valid === true) { st.valid = true; st.state = 'valid'; } else block();
+      paint(); window.dispatchEvent(new Event('cad-staff-test'));
+    };
+    // POST only; the server compares in constant time and answers only { valid: true|false }. Any failure blocks (never a silent real order).
+    try {
+      fetch('/api/staff-test/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: st.token }), cache: 'no-store' })
+        .then((r) => r.json()).then((j) => done(!!(j && j.valid === true))).catch(() => done(false));
+    } catch (_) { done(false); }
+  }
+  return st;
+})();
+// While a staff link is pending or blocked, the token (or a blocked marker) still rides along, so the server refuses the order (403) if it fails.
+// sessionStorage can throw (blocked site data, in-app browsers, full quota): never let that break the page (QA B2).
+const ssGet = (k) => { try { return window.sessionStorage.getItem(k); } catch (_) { return null; } };
+const ssSet = (k, v) => { try { window.sessionStorage.setItem(k, v); } catch (_) { /* ignore */ } };
+const ssDel = (k) => { try { window.sessionStorage.removeItem(k); } catch (_) { /* ignore */ } };
+const withStaffTest = (body) => (STAFF.token ? { ...body, staffTestToken: STAFF.token } : STAFF.blocked ? { ...body, staffTestToken: '' } : body);
+window.addEventListener('cad-staff-test', () => { try { if (typeof paintButton === 'function' && $('#nextBtn')) paintButton(); } catch (_) { /* not ready yet */ } });
 const STEP_TITLES = { What: 'What', Where: 'Where', When: 'When', Pay: 'Review & pay' };
 
 const emptyAddr = () => ({
@@ -1858,6 +1963,7 @@ const views = {
     out.push(panel('you', `<h1>Let’s start with you</h1><div class="card">
         ${input('contact.name', 'Full name', { attrs: 'autocomplete="name"', req: true })}
         <div class="row">${input('contact.email', 'Email', { type: 'email', attrs: 'autocomplete="email" autocapitalize="off"', req: true })}${input('contact.phone', 'Mobile', { type: 'tel', ph: '(415) 555-0123', attrs: 'autocomplete="tel"', req: true })}</div>
+        <div class="phone-soft" data-phonesoft${V.fakePhone(S.contact.phone) ? '' : ' hidden'}><p class="mini" style="margin:6px 0">That mobile number looks like a placeholder. Please check it so our team can reach you about your pickup and delivery. If it is your real number, turn this on and continue.</p>${toggle('contact.phoneConfirmed', 'This is my real number')}</div>
         <p class="mini save-note" style="margin:8px 0 0">We save your progress so you don’t lose it.</p>
       </div>`));
     out.push(panel('about', `<h1>A little about you</h1><div class="card">
@@ -2107,19 +2213,22 @@ const views = {
     const p = o.payment || {};
     const ach = p.status === 'ach_processing';
     const zel = p.method === 'zelle' && p.status === 'zelle_requested';
+    const testPay = !!p.testOrder; // a test checkout: nothing was charged, so never "Paid"
+    const needsVerify = !testPay && !p.teamFreeLive && p.status === 'paid' && /^mock/.test(String(p.method || '')) && !!CFG.livemode; // marked paid without a verified Stripe payment: never "Paid"
     const how = p.method === 'zelle' ? 'Zelle' : p.method && p.method.includes('apple') ? 'Apple Pay' : p.method && p.method.includes('google') ? 'Google Pay' : p.method && p.method.includes('ach') ? 'Bank (ACH)' : 'Card';
     const shipDone = o.service === 'crating_shipping';
     const delLine = o.schedule.deliveryDate ? `<p class="sub" style="margin:-4px 0 4px"><strong>Pickup: ${esc(longDate(o.schedule.date))}</strong>${timePrefSummary(o.schedule.timePref, o.schedule.timeNote) ? ' · ' + esc(timePrefSummary(o.schedule.timePref, o.schedule.timeNote)) : ''}</p><p class="sub" style="margin:0 0 10px"><strong>Delivery: ${esc(longDate(o.schedule.deliveryDate))}</strong>${timePrefSummary(o.schedule.deliveryTimePref, o.schedule.deliveryTimeNote) ? ' · ' + esc(timePrefSummary(o.schedule.deliveryTimePref, o.schedule.deliveryTimeNote)) : ''}</p>` : '';
-    return `<div class="done"><div class="check">✓</div><h1>${shipDone ? 'Your shipment is confirmed.' : o.schedule.deliveryDate ? 'You’re booked.' : `You’re booked for ${esc(longDate(o.schedule.date))}.`}</h1>${delLine}
-      <p class="sub">Order <b>${esc(o.id)}</b> is confirmed. A confirmation was sent to ${esc(o.contact.email)}. ${shipDone ? 'Our shipping team will confirm packing and pickup dates by email.' : 'The day before, we’ll text you a 2-hour arrival window.'}</p></div>
+    return `<div class="done"><div class="check">✓</div><h1>${testPay || needsVerify ? 'Booking received.' : shipDone ? 'Your shipment is confirmed.' : o.schedule.deliveryDate ? 'You’re booked.' : `You’re booked for ${esc(longDate(o.schedule.date))}.`}</h1>${delLine}
+      <p class="sub">Order <b>${esc(o.id)}</b> is ${testPay || needsVerify ? 'received' : 'confirmed'}. A confirmation was sent to ${esc(o.contact.email)}. ${shipDone ? 'Our shipping team will confirm packing and pickup dates by email.' : 'The day before, we’ll text you a 2-hour arrival window.'}</p></div>
+      ${needsVerify ? '<p class="mini" data-needs-verification><b>Needs verification – nothing charged.</b> We have your booking, but we have not verified a payment for it yet. Our team will contact you to confirm your job and arrange payment.</p>' : ''}
+      ${testPay ? '<p class="mini" data-test-checkout><b>TEST – nothing charged.</b> This booking went through our test checkout, so no payment was taken. Our team will contact you to confirm your job and arrange payment.</p>' : ''}
       <div class="card"><div class="sum-row"><span>Service</span><span>${esc(o.serviceLabel)}</span></div>
       ${shipDone ? `<div class="sum-row"><span>Timing</span><span>${esc(timingText(o.shipping || {}))}</span></div><div class="sum-row"><span>Destination</span><span>${destText(o.dropoff)}</span></div>` : `<div class="sum-row"><span>${o.pickup && o.pickup.city && o.dropoff && o.dropoff.city && o.schedule.deliveryDate ? 'Trip' : 'Route'}</span><span>${esc(o.pickup && o.pickup.city && o.dropoff && o.dropoff.city && o.schedule.deliveryDate ? `${String(o.pickup.city).trim()} → ${String(o.dropoff.city).trim()}` : (crossRegionLine((o.quote || {}).regions, o.pickup, o.dropoff) || (regionName(((o.quote || {}).regions || {}).pickup || o.schedule.region) + ' route')))}</span></div>`}
-      <div class="sum-row"><span>Payment</span><span>${zel ? `<b>Pay by Zelle</b> · ${fmt(p.amount)}` : ach ? `<b>ACH processing</b> · ${fmt(p.amount)}` : `Paid ${fmt(p.amount)}`} · ${how}${p.method && p.method.startsWith('mock') ? ' (test)' : ''}${p.saved ? ' · saved' : ''}</span></div>
+      <div class="sum-row"><span>Payment</span><span>${zel ? `<b>Pay by Zelle</b> · ${fmt(p.amount)}` : testPay ? `<b>TEST – nothing charged</b> (${fmt(p.amount)} would have been due)` : needsVerify ? `<b>Needs verification – nothing charged</b>` : p.teamFreeLive ? `<b>No payment due</b> (team test code, nothing charged)` : ach ? `<b>ACH processing</b> · ${fmt(p.amount)}` : `Paid ${fmt(p.amount)}`} · ${how}${p.method && p.method.startsWith('mock') ? ' (test)' : ''}${p.saved ? ' · saved' : ''}</span></div>
       ${o.quote.paymentPlan === 'deposit' ? `<div class="sum-row"><span>Balance due ${esc(o.quote.balanceWhen)}</span><span class="amt"><b>${fmt(o.quote.balanceDue)}</b></span></div>` : ''}
       <div class="total"><span>${accessTbc(o.quote) ? CADAccess.TBC_TOTAL : 'Order total'}</span><span class="amt">${fmt(o.quote.total)}</span></div>
       ${accessTbc(o.quote) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${weightNoteHtml(o.items)}${feeNoteHtml(o.quote)}</div>
       ${p.teamFreeLive ? '<p class="mini" data-team-free-live><b>Team live test (free):</b> the team code made this a $0 booking. Stripe was not opened and nothing was charged. It goes to the TEST copy of the schedule.</p>' : ''}
-      ${p.testOrder ? '<p class="mini" data-test-checkout><b>Test booking:</b> this order has a test marker (555 phone, test email, a name with the word Test, or a TEST ORDER note), so it used the no-charge test checkout instead of Stripe. Nothing was charged.</p>' : ''}
       ${ach ? '<p class="mini">Your job is confirmed. The bank transfer shows as processing until it clears.</p>' : ''}
       ${zel ? `<div class="card">${zelleHtml(p.amount, o.id, p.dueBy)}</div>` : ''}
       ${yourPieces(o)}
@@ -2192,7 +2301,7 @@ function missingFields(name = STEPS[step]) {
   if (name === 'Where') {
     if (!String(S.contact.name || '').trim()) add('#f-contact.name', 'Full name', 'Please enter your full name.');
     { const em = V.emailProblem(S.contact.email); if (em) add('#f-contact.email', 'Email', em); }
-    { const pd = String(S.contact.phone || '').replace(/\D/g, '').length; if (pd < 7) add('#f-contact.phone', 'Mobile', pd ? 'Please enter the full mobile number, with area code.' : 'Please enter a mobile number.'); }
+    { const pd = String(S.contact.phone || '').replace(/\D/g, '').length; if (pd < 7) add('#f-contact.phone', 'Mobile', pd ? 'Please enter the full mobile number, with area code.' : 'Please enter a mobile number.'); else if (V.fakePhone(S.contact.phone) && !S.contact.phoneConfirmed) add('#f-contact.phone', 'Mobile', 'Please check your mobile number, or turn on “This is my real number” below.'); }
     if (!String(S.contact.clientType || '').trim()) add('#f-contact.clientType', 'I am a…', 'Please choose one.');
     if (!S.heard || !['yes', 'no'].includes(S.heard.repeatAnswer)) add('[data-seg="heard.repeatAnswer"]', 'I’ve ordered with CAD before?', 'Please tell us if you’ve ordered with CAD before.');
     else if (S.heard.repeatAnswer !== 'yes') {
@@ -2551,7 +2660,7 @@ function paintButton() {
     if (existing || !isQuoteRequest()) {
       // Longest label that fits the bar without pushing or covering anything (320–430px phones).
       const amt = q ? fmt(q.dueNow) : '';
-      const opts = q && q.teamFreeLive ? ['Book free team test'] : payMethod === 'zelle' ? ['Book and pay by Zelle', 'Book, pay by Zelle', 'Book'] : payWhat ? [`Pay ${payWhat}${amt} and book`, `Pay ${amt} and book`, `Pay ${amt}`] : [`Pay ${amt} and book`, `Pay ${amt}`];
+      const opts = STAFF.valid ? ['Book test (nothing charged)', 'Book test'] : q && q.teamFreeLive ? ['Book free team test'] : payMethod === 'zelle' ? ['Book and pay by Zelle', 'Book, pay by Zelle', 'Book'] : payWhat ? [`Pay ${payWhat}${amt} and book`, `Pay ${amt} and book`, `Pay ${amt}`] : [`Pay ${amt} and book`, `Pay ${amt}`];
       btn.textContent = opts[opts.length - 1];
       const base = dockOverflowAmount();
       btn.textContent = opts.find((t) => { btn.textContent = t; return dockOverflowAmount() <= base + 0.5; }) || opts[opts.length - 1];
@@ -2772,6 +2881,12 @@ app.addEventListener('input', (e) => {
   }
   if (p === 'dropoff.state') shipStateTyped = true;
   if (p === 'contact.name' || p === 'contact.phone') syncSameAsMe();
+  if (p === 'contact.phone') { // a changed number needs its own confirmation; the soft "looks like a placeholder" note follows the number
+    S.contact.phoneConfirmed = false; persist();
+    const w = app.querySelector('[data-phonesoft]'); if (w) { w.hidden = !V.fakePhone(S.contact.phone); const cb = w.querySelector('input[type=checkbox]'); if (cb) cb.checked = false; }
+    paintButton();
+  }
+  if (p === 'contact.phoneConfirmed') { persist(); paintButton(); }
   const m = p.match(/^(pickup|dropoff)\.contact(Name|Phone)$/);
   if (m && S[m[1]].sameAsMe) { S[m[1]].sameAsMe = false; persist(); const b = app.querySelector(`[data-same="${m[1]}"]`); if (b) b.checked = false; const rw = app.querySelector(`[data-rolewrap="${m[1]}"]`); if (rw) rw.hidden = false; paintButton(); }
   const hint = p.match(/^items\.(\d+)\.(weight|value)$/);
@@ -3321,7 +3436,7 @@ app.addEventListener('click', async (e) => {
   }
   if (t.dataset.level) { S.shipping.serviceLevel = t.dataset.level; persist(); render(); return; }
   if (t.dataset.deldate) { S.schedule.deliveryDate = t.dataset.deldate; if (S.schedule.date && !dedOn('pickup') && !pairOk(S.schedule.date, S.schedule.deliveryDate)) { S.schedule.date = ''; S.rush = false; } installFitMsg = ''; persist(); render(); return; }
-  if (t.id === 'newOrder') { sessionStorage.clear(); draftStore.clear(); location.href = '/'; }
+  if (t.id === 'newOrder') { try { window.sessionStorage.clear(); } catch (_) { /* ignore */ } draftStore.clear(); location.href = '/'; }
   if (t.dataset.startover != null) {
     if (!window.confirm('Start over? This clears what you entered on this device.')) return;
     try { DRAFT_KEYS.forEach((k) => sessionStorage.removeItem(k)); sessionStorage.removeItem('cad-done'); } catch (_) { /* ignore */ }
@@ -3391,10 +3506,13 @@ const showErr = (msg) => {
   const el = $('#err'); if (el) el.textContent = msg;
   const d = $('#dockErr'); if (d) { d.textContent = msg || ''; d.hidden = !msg; measureDock(); }
 };
+const staffBlocked = (j) => { if (!(j && j.staffTestInvalid)) return false; STAFF.forceBlock(); return true; }; // server 403: block this tab (memory + storage), no reload needed
 async function placeOrder() {
+  if (STAFF.blocked) { STAFF.reblock(); return { ok: false, error: 'Test link invalid or expired. No order was placed.' }; }
   const sig = JSON.stringify(payload());
   if (orderId && orderSig === sig) return { ok: true };
-  const { ok, j } = await api('/api/orders', payload());
+  const { ok, j } = await api('/api/orders', withStaffTest(payload()));
+  if (!ok && staffBlocked(j)) return { ok: false, error: j.error };
   if (!ok) return { ok: false, error: j.error || 'Something went wrong. Please try again.', timeConflict: !!j.timeConflict, pickAgain: !!j.pickAgain, installFit: !!j.installFit };
   orderId = j.id; orderSig = sig; quoteData = j.quote;
   if (j.status === 'pending_approval') return { ok: true, pending: j.order };
@@ -3435,7 +3553,7 @@ async function pay(method) {
         sub = 'review'; render(); return;
       }
       if (!r.ok) return showErr(r.error);
-      if (r.pending) { confirmed = r.pending; sessionStorage.setItem('cad-done', confirmed.id); step = STEPS.indexOf('Done'); render(); return; }
+      if (r.pending) { confirmed = r.pending; ssSet('cad-done', confirmed.id); step = STEPS.indexOf('Done'); render(); return; }
     }
     const id = existing ? existing.id : orderId;
     const body = { method, card: $('#card')?.value, routing: $('#routing')?.value, account: $('#account')?.value, save: !!($('#saveMethod') && $('#saveMethod').checked) };
@@ -3443,7 +3561,7 @@ async function pay(method) {
     if (!ok && j && j.timeConflict && !existing) { orderId = null; orderSig = null; return j.pickAgain ? pickDatesAgain(j.error) : backToTimes(j.error); }
     if (!ok) return showErr(j.error || 'Payment failed. Please try again.');
     if (j.redirect) { location.href = j.redirect; return; }
-    confirmed = j.order; existing = null; sessionStorage.setItem('cad-done', confirmed.id); step = STEPS.indexOf('Done'); render();
+    confirmed = j.order; existing = null; ssSet('cad-done', confirmed.id); step = STEPS.indexOf('Done'); render();
   } finally { busy = false; if (STEPS[step] !== 'Done') updateNext(); }
 }
 
@@ -3558,15 +3676,15 @@ app.addEventListener('keydown', (e) => {
     const id = qs.get('order');
     const url = qs.get('session_id') ? `/api/orders/${id}/verify?session_id=${encodeURIComponent(qs.get('session_id'))}` : `/api/orders/${id}`;
     const o = (await api(url)).j.order;
-    if (o && (o.status === 'confirmed' || o.status === 'pending_approval')) { confirmed = o; quoteData = o.quote; step = STEPS.indexOf('Done'); if (o.status === 'confirmed') sessionStorage.setItem('cad-done', o.id); }
+    if (o && (o.status === 'confirmed' || o.status === 'pending_approval')) { confirmed = o; quoteData = o.quote; step = STEPS.indexOf('Done'); if (o.status === 'confirmed') ssSet('cad-done', o.id); }
     else if (o && o.status === 'awaiting_payment') { existing = o; payCanceled = qs.get('canceled') === '1'; step = STEPS.indexOf('Pay'); }
     history.replaceState(null, '', '/');
-  } else if (sessionStorage.getItem('cad-done')) {
+  } else if (ssGet('cad-done')) {
     // Refresh after booking: show the same confirmation, never a prefilled form that could book it again.
-    const o = (await api(`/api/orders/${encodeURIComponent(sessionStorage.getItem('cad-done'))}`)).j.order;
+    const o = (await api(`/api/orders/${encodeURIComponent(ssGet('cad-done'))}`)).j.order;
     if (o && (o.status === 'confirmed' || o.status === 'pending_approval')) { confirmed = o; quoteData = o.quote; step = STEPS.indexOf('Done'); }
     else if (o && o.status === 'awaiting_payment') { existing = o; step = STEPS.indexOf('Pay'); }
-    else sessionStorage.removeItem('cad-done');
+    else ssDel('cad-done');
   } else if (S.service) {
     // Returning mid-booking: land on the step they were on (never past one that still needs answers).
     try { const u = JSON.parse(draftStore.getItem('cad-ui') || 'null'); if (u) { UI.showContact = Array.isArray(u.showContact) ? u.showContact.filter((k) => k === 'pickup' || k === 'dropoff') : []; UI.showPayer = !!u.showPayer; UI.showList = !!u.showList; returnToReview = !!u.rtr; if (u.installUpsell === 'ask' || u.installUpsell === 'no' || u.installUpsell === 'done') UI.installUpsell = u.installUpsell; } } catch (_) { /* ignore */ }

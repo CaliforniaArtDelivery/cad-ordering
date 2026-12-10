@@ -141,7 +141,7 @@ const nextTo = async (page, id) => {
     await page.locator('#sec-items').screenshot({ path: `${OUT}/palomas-${name}-items.png` });
     // delivery (client step, then address)
     await nextTo(page, 'client');
-    await page.fill('#dName', 'Pat Client'); await page.fill('#dPhone', '8315550123'); await page.fill('#dEmail', 'pat@example.com');
+    await page.fill('#dName', 'Pat Client'); await page.fill('#dPhone', '8316241123'); await page.fill('#dEmail', 'pat@example.com');
     // client block: name, phone, email in one column; second client is optional behind "+ Add client"
     const yOf = async (sel) => (await page.locator(sel).boundingBox()).y;
     ok((await yOf('#dName')) < (await yOf('#dPhone')) && (await yOf('#dPhone')) < (await yOf('#dEmail')), 'client: name, then phone directly under it, then email under that');
@@ -343,7 +343,7 @@ const nextTo = async (page, id) => {
       await page.fill('#search', 'coffee table'); await page.locator('.pcard').first().click(); await page.fill('#search', '');
       await page.locator('.irow [data-f=value]').first().fill('1500'); // declared value is required (ddc0b38)
       await nextTo(page, 'client');
-      await page.fill('#dName', 'Lee Buyer'); await page.fill('#dPhone', '8315550188'); await page.fill('#dEmail', 'lee@example.com');
+      await page.fill('#dName', 'Lee Buyer'); await page.fill('#dPhone', '8316241188'); await page.fill('#dEmail', 'lee@example.com');
       await nextTo(page, 'address');
       await page.fill('#dStreet', '5 Dolores St'); await page.fill('#dCity', 'Carmel-by-the-Sea'); await page.fill('#dZip', '93921');
       await page.fill('#dNotes', name + ' ' + Date.now() + Math.random());

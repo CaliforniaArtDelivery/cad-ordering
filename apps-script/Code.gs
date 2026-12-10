@@ -117,7 +117,10 @@ function daysSh_() {
   if (!sh) throw new Error('Days tab "' + name + '" is missing on the days spreadsheet.');
   return sh;
 }
-function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+// Version stamp (Dec 10 2026): every answer carries codeGsVersion so the site (/api/sync-status, server log) shows which Code.gs is live.
+// Bump it on every change to this file.
+var CODE_GS_VERSION = '2026-12-10.test-capture.1';
+function json_(o) { if (o && typeof o === 'object' && !Array.isArray(o)) o.codeGsVersion = CODE_GS_VERSION; return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function authOk_(s) {
   var want = String(props_().getProperty('SECRET') || ''), got = String(s || '');
   if (!want || want.length < 16 || got.length !== want.length) return false;
@@ -142,13 +145,13 @@ function doGet(e) {
     var p = (e && e.parameter) || {};
     if (!authOk_(p.secret)) return json_({ ok: false, error: 'unauthorized' });
     if (p.action === 'days') return json_(handleDays_());
-    return json_({ ok: true, hello: 'CAD schedule bridge (one tab)', time: new Date().toISOString() });
+    return json_({ ok: true, hello: 'CAD schedule bridge (one tab)', version: CODE_GS_VERSION, time: new Date().toISOString() });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
 
 // WB-44 (Dec 7 2026, CAD-CHXS4Y): defense in depth. The site decides test/real, and this file re-checks the order itself: a
-// payload that looks like a test (flagged test, qa flag, example.com / QA / staff-typo emails, 555 or repeated-digit phones,
-// a name with the word "test", "TEST ORDER" / "not a real job" notes) is written to the TEST copy, never the live SCHEDULE,
+// payload that is an EXPLICIT staff test (flagged test, qa flag, or o.staffTest set by the site after a valid staff test link;
+// guessed markers such as a 555 phone, the word "test" or a typed "TEST ORDER" never count, nor do recipient or pickup contacts) is written to the TEST copy, never the live SCHEDULE,
 // even if the server said live:true. Optional script property LIVE_ALLOWED_ORIGIN: when set, live writes also need the same
 // origin from the site (b.origin); a script posting from anywhere else with the shared secret only reaches the TEST copy.
 function testEmail_(e) {
@@ -169,17 +172,12 @@ function looksTest_(b) {
   // A mock payment alone is NOT a test marker here: while LIVE_PAYMENTS is off a real client on the test checkout is a real job
   // (Chad, Nov 29 2026; the site sends test:true for mock payments once live payments are on).
   if (o.qa === true || o.qaMarked === true) return true;
-  var c = o.contact || {}, c2 = o.contact2 || {}, pu = o.pickup || {}, dr = o.dropoff || {}, dl = o.delivery || {}, pi = o.partnerInfo || {};
-  var emails = [c.email, c2.email, pu.contactEmail, dr.contactEmail, dl.email, pi.email];
-  var phones = [c.phone, c2.phone, pu.contactPhone, dr.contactPhone, dl.phone];
-  var names = [c.name, c2.name, pu.contactName, dr.contactName, dl.name];
-  var i;
-  for (i = 0; i < emails.length; i++) if (testEmail_(emails[i])) return true;
-  for (i = 0; i < phones.length; i++) if (testPhone_(phones[i])) return true;
-  for (i = 0; i < names.length; i++) if (testName_(names[i])) return true;
-  var blob = [o.notes, c.name, o.customDate && o.customDate.note, dl.notes].filter(function (x) { return typeof x === 'string'; }).join('\n');
-  return /\bnot a real job\b/i.test(blob) || /\bTEST ORDER\b/i.test(blob);
+  // Test-capture fix (Chad t550u, Dec 10 2026; CAD-HEIGZL; Dot's reviews): guessed markers (a 555 or repeated-digit phone, the word
+  // "test", example.com, a team email or a "TEST ORDER" note typed into the form) NEVER move an order to the TEST copy. Only the
+  // server-verified staff test link does: the site sets o.staffTest after checking STAFF_TEST_TOKEN (and sends b.test / o.qa).
+  return o.staffTest === true;
 }
+
 function originOk_(b) {
   var want = String(props_().getProperty('LIVE_ALLOWED_ORIGIN') || '').trim().replace(/\/+$/, '').toLowerCase();
   if (!want) return true;

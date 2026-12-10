@@ -66,7 +66,7 @@ exports.uiTests = async (H) => {
 
   // ---------------- U0: legacy draft in the browser ----------------
   async function toReview(onPanel) {
-    const VAL = { 'contact.name': 'Jordan Lee', 'contact.email': 'jordan@example.com', 'contact.phone': '3105550199', 'pickup.street': '8678 Melrose Ave', 'pickup.city': 'West Hollywood', 'pickup.zip': '90069', 'pickup.contactName': 'Andrea B', 'pickup.contactPhone': '3105550101', 'dropoff.street': '1200 Summit Ridge Dr', 'dropoff.city': 'Beverly Hills', 'dropoff.zip': '90210', 'dropoff.contactName': 'Jordan Lee', 'dropoff.contactPhone': '3105550199' };
+    const VAL = { 'contact.name': 'Jordan Lee', 'contact.email': 'jordan@example.com', 'contact.phone': '3109241187', 'pickup.street': '8678 Melrose Ave', 'pickup.city': 'West Hollywood', 'pickup.zip': '90069', 'pickup.contactName': 'Andrea B', 'pickup.contactPhone': '3105550101', 'dropoff.street': '1200 Summit Ridge Dr', 'dropoff.city': 'Beverly Hills', 'dropoff.zip': '90210', 'dropoff.contactName': 'Jordan Lee', 'dropoff.contactPhone': '3105550199' };
     await next(); // list -> Where
     for (let n = 0; n < 40 && (await panel()) !== 'review'; n++) {
       // address checks and /api/availability finish after Next: let them land so the panel read below is the real one

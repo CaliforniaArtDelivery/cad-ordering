@@ -8,6 +8,109 @@ const usd = (n) => '$' + Number(n || 0).toLocaleString('en-US', { maximumFractio
 const num = (v) => { const n = Number(String(v ?? '').replace(/[,$\s]/g, '')); return Number.isFinite(n) ? n : 0; };
 
 let CFG = null;
+const staffBlocked = (j) => { if (!(j && j.staffTestInvalid)) return false; STAFF.forceBlock(); return true; }; // server 403: block this tab (memory + storage), no reload needed
+
+const STAFF = (() => {
+  // Staff test link (Dec 10 2026, Dot's N10 review; QA B1/B2/N20/N21): <page>#staffTest=<token>. The token rides in the URL FRAGMENT, so
+  // it never reaches the server in a request URL or hosting logs. The page reads it, clears the fragment, keeps it for this tab only, and
+  // sends it only in POST bodies (the check endpoint and the order call). The SERVER decides. A wrong / expired link BLOCKS booking in this
+  // tab ("Test link invalid or expired. No order was placed."); only the deliberate "Start a real booking instead" button leaves that state.
+  // * Any address whose DECODED fragment or query mentions "staff test" (any case, any separator: staffTest, stafftest, staff-test,
+  //   %73taffTest, " staffTest", "/staffTest", "!", "?", "&" prefixes...) that is not exactly #staffTest=<non-empty, decodable value>
+  //   (and no staff marker in the query) is an invalid link and blocks. An old ?staffTest=<token> link is never accepted. Other fragments
+  //   (#reviews, #Staffing-info) are left alone.
+  // * A staff link pasted into a tab already on the page (same-document fragment change) reloads on hashchange / pageshow.
+  // * B2: whether the address had a staff marker is decided BEFORE anything is cleared, and the state also lives in memory, so a browser
+  //   whose sessionStorage throws (blocked site data, in-app browsers, full quota) still gets the block / staff mode, never a silent real
+  //   booking. If storage can't hold the state, even a valid link fails closed (block), since staff mode could not be kept.
+  const st = { token: '', valid: false, state: '', blocked: false, reblock: () => {} };
+  const KEY = 'cad-staff-test', BLOCK = 'cad-staff-test-invalid';
+  const ss = {
+    get: (k) => { try { return window.sessionStorage.getItem(k); } catch (_) { return null; } },
+    set: (k, v) => { try { window.sessionStorage.setItem(k, v); return window.sessionStorage.getItem(k) === v; } catch (_) { return false; } },
+    del: (k) => { try { window.sessionStorage.removeItem(k); } catch (_) { /* ignore */ } },
+  };
+  const loose = (x) => { let v = String(x || ''); try { v = decodeURIComponent(v); } catch (_) { v = v.replace(/%([0-9a-f]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16))); } return v; };
+  const STAFF_RE = /staff[\W_]*test/i;
+  const staffish = (hash, search) => STAFF_RE.test(loose(hash)) || STAFF_RE.test(loose(search)) || STAFF_RE.test(String(hash || '')) || STAFF_RE.test(String(search || ''));
+  let el = null, guard = null;
+  const lockPage = (on) => {
+    // N14: while blocked, everything except the block is inert (no Tab, click or screen reader focus behind it).
+    for (const c of [...document.body.children]) if (c !== el && c.tagName !== 'SCRIPT') { if (on) { c.inert = true; c.setAttribute('aria-hidden', 'true'); } else { c.inert = false; c.removeAttribute('aria-hidden'); } }
+    if (on && !guard) { guard = new MutationObserver(() => lockPage(true)); guard.observe(document.body, { childList: true }); }
+  };
+  const paint = () => {
+    if (!document.body || !st.state) return;
+    if (!el || !el.isConnected) { el = document.createElement('div'); el.setAttribute('data-staff-test-banner', ''); document.body.prepend(el); }
+    el.dataset.state = st.state;
+    const base = 'font:600 13px/1.4 system-ui;padding:8px 12px;text-align:center;';
+    if (st.state === 'invalid') {
+      // Covers the whole page: nothing behind it can be booked or paid in this tab state.
+      el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'staffInvalidMsg');
+      el.innerHTML = '<div style="max-width:420px;margin:0 auto"><p id="staffInvalidMsg" data-staff-invalid style="font:700 18px/1.35 system-ui;margin:0 0 14px">Test link invalid or expired. No order was placed.</p>'
+        + '<p style="font:14px/1.4 system-ui;margin:0 0 18px">Nothing was booked or charged. Ask the team for a new staff test link, or start a normal booking.</p>'
+        + '<button type="button" data-staff-real style="font:600 15px system-ui;padding:12px 18px;border-radius:10px;border:0;background:#fff;color:#7f1d17;cursor:pointer">Start a real booking instead</button></div>';
+      el.style.cssText = base + 'position:fixed;inset:0;z-index:2147483647;background:#b3261e;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto';
+      const btn = el.querySelector('[data-staff-real]');
+      btn.addEventListener('click', () => { ss.del(KEY); ss.del(BLOCK); location.replace(location.pathname); });
+      lockPage(true);
+      try { btn.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+    } else if (st.state === 'valid') { el.setAttribute('role', 'status'); el.textContent = 'Staff test link – nothing will be charged'; el.style.cssText = base + 'position:relative;background:#fff4e5;color:#5a3b00;border-bottom:1px solid #f0c890'; }
+    else { el.setAttribute('role', 'status'); el.textContent = 'Checking staff test link…'; el.style.cssText = base + 'position:relative;background:#f1f1ee;color:#444;border-bottom:1px solid #ddd'; }
+  };
+  const block = () => { st.token = ''; st.valid = false; st.state = 'invalid'; st.blocked = true; ss.del(KEY); ss.set(BLOCK, '1'); };
+  st.reblock = () => { if (st.blocked) paint(); };
+  st.forceBlock = () => { block(); paint(); window.dispatchEvent(new Event('cad-staff-test')); };
+  const show = () => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint); else paint(); };
+  // B1: a staff link pasted into a tab that is already on this page only changes the fragment (no reload); reload so it is parsed.
+  window.addEventListener('hashchange', () => { if (staffish(location.hash, '')) location.reload(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted && staffish(location.hash, location.search)) location.reload(); });
+  // Decide from the ORIGINAL address, before anything is cleared or stored (B2).
+  const rawHash = location.hash, rawSearch = location.search;
+  const hadStaff = staffish(rawHash, rawSearch);
+  try {
+    if (hadStaff) {
+      let tok = '';
+      const m = /^#staffTest=(.*)$/.exec(rawHash); // exact key, case-sensitive
+      if (m && !STAFF_RE.test(loose(rawSearch))) { try { tok = decodeURIComponent(m[1]); } catch (_) { tok = ''; } } // undecodable => invalid
+      if (!tok.trim()) tok = '';
+      if (tok) { st.token = tok; st.state = 'checking'; } else { st.state = 'invalid'; st.blocked = true; }
+      // Remember it for this tab. If this browser can't keep it (sessionStorage throws or drops it), staff mode can't be trusted
+      // across steps or reloads, so it FAILS CLOSED: the block shows (kept in memory) and any order carries staffTestToken: '' (403).
+      ss.del(KEY); ss.del(BLOCK);
+      const kept = tok ? ss.set(KEY, tok) : ss.set(BLOCK, '1');
+      if (!kept) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
+      try {
+        const u = new URL(location.href);
+        for (const k of [...u.searchParams.keys()]) if (STAFF_RE.test(loose(k)) || STAFF_RE.test(loose(u.searchParams.get(k)))) u.searchParams.delete(k);
+        history.replaceState(history.state, '', u.pathname + u.search); // the fragment and any staff query are cleared either way
+      } catch (_) { /* ignore */ }
+    } else {
+      st.token = ss.get(KEY) || '';
+      if (ss.get(BLOCK)) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
+      else if (st.token) st.state = 'checking';
+    }
+  } catch (_) {
+    if (hadStaff) { st.token = ''; st.state = 'invalid'; st.blocked = true; }
+  }
+  if (!st.state) return st;
+  show();
+  if (st.state === 'checking') {
+    const done = (valid) => {
+      if (valid === true) { st.valid = true; st.state = 'valid'; } else block();
+      paint(); window.dispatchEvent(new Event('cad-staff-test'));
+    };
+    // POST only; the server compares in constant time and answers only { valid: true|false }. Any failure blocks (never a silent real order).
+    try {
+      fetch('/api/staff-test/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: st.token }), cache: 'no-store' })
+        .then((r) => r.json()).then((j) => done(!!(j && j.valid === true))).catch(() => done(false));
+    } catch (_) { done(false); }
+  }
+  return st;
+})();
+// While a staff link is pending or blocked, the token (or a blocked marker) still rides along, so the server refuses the order (403) if it fails.
+const withStaffTest = (body) => (STAFF.token ? { ...body, staffTestToken: STAFF.token } : STAFF.blocked ? { ...body, staffTestToken: '' } : body);
+window.addEventListener('cad-staff-test', () => { try { if (CFG && S.quote) renderSummary(); } catch (_) { /* not ready yet */ } });
 const S = {
   placedBy: '', placedOther: '', pickup: 'salinas', items: [], courtesy: false, staffOpen: false, payOpen: false, unlocked: false, pin: '', pinFor: '', pinVal: '', puMore: false, deMore: false, undo: null, staffMsg: '', staffVal: '', puFrom: '', deFrom: '',
   payer: 'client', card: '', exp: '', cvc: '', payError: '', quoteBusy: false, payLaterOpen: false, payLaterMethod: '', payLaterTried: false,
@@ -25,9 +128,17 @@ const client2 = () => {
   const c = { name: $('#c2Name').value.trim(), phone: $('#c2Phone').value.trim(), email: $('#c2Email').value.trim() };
   return c.name || c.phone || c.email ? c : null;
 };
+// A phone that looks like a placeholder only prompts a soft "this is the client's real number" check; it never stops payment or marks a test.
+const fakePhoneNow = () => !!(window.CADValidate && CADValidate.fakePhone && CADValidate.fakePhone($('#dPhone').value));
+function paintPhoneSoft(reset) {
+  const w = $('#dPhoneSoft'); if (!w) return;
+  if (reset && $('#dPhoneReal')) $('#dPhoneReal').checked = false;
+  w.hidden = !fakePhoneNow();
+}
 const delivery = () => ({
   name: $('#dName').value.trim(), phone: $('#dPhone').value.trim(), email: $('#dEmail').value.trim(), street: $('#dStreet').value.trim(),
   unit: $('#dUnit').value.trim(), city: $('#dCity').value.trim(), state: ($('#dState').value.trim() || 'CA').toUpperCase(), zip: $('#dZip').value.trim(), notes: $('#dNotes').value.trim(), client2: client2(),
+  ...($('#dPhoneReal') && $('#dPhoneReal').checked && fakePhoneNow() ? { phoneConfirmed: true } : {}),
 });
 const access = () => ({ shape: $('#aShape').value, tight: $('#aTight').value, mode: $('#aMode').value, flights: $('#aFlights').value, flightsCount: $('#aFlightsN').value.trim(), floor: $('#aFloor').value.trim(), elevatorType: $('#aElevType').value, elevatorReserve: $('#aElevRes').checked, elevSteps: $('#aElevSteps').value, elevStepsN: $('#aElevStepsN').value.trim(), hours: $('#aHours').value.trim() });
 const outOfState = () => { const d = delivery(); const z = parseInt(d.zip.slice(0, 3), 10); return (d.state && d.state !== 'CA') || (/^\d{5}/.test(d.zip) && !(z >= 900 && z <= 961)); };
@@ -242,6 +353,7 @@ function problems() {
   const d = delivery();
   if (!d.name) add('Client name', '#dName', 'Please enter the client’s name.');
   if (d.phone.replace(/\D/g, '').length < 7) add('Client phone', '#dPhone', 'Please enter the client’s phone number.');
+  else if (fakePhoneNow() && !d.phoneConfirmed) add('Client phone: please check it', '#dPhone', 'Please check the client’s phone number, or tick “This is the client’s real number” below.');
   { const em = (window.CADValidate && CADValidate.emailProblem) ? CADValidate.emailProblem(d.email) : (!/\S+@\S+\.\S+/.test(d.email) ? 'Please enter a valid email address.' : null); if (em) add('Client email', '#dEmail', em); }
   const c2 = d.client2;
   if (c2) {
@@ -364,7 +476,7 @@ function payBlock(q) {
   } else if (!offline) h += `<p class="mini" style="margin:8px 0">You'll finish on our secure Stripe checkout page: card, Apple Pay, Google Pay, Link and more.</p>`;
   else h += `<p class="mini" style="margin:8px 0">Online payment isn't available right now. Please reach us through our <a href="https://californiaartdelivery.com/pages/contact">Contact Us page</a> at californiaartdelivery.com/pages/contact.</p>`;
   if (S.payError) h += `<div class="errs" role="alert"><b>Payment didn't go through.</b>${esc(S.payError)}</div>`;
-  h += `<button type="button" class="btn primary wide" id="place" ${S.submitting || offline || S.quoteBusy ? 'disabled' : ''}>${S.submitting ? 'Processing…' : S.quoteBusy ? 'Updating estimate…' : 'Pay &amp; lock in delivery'}</button>`;
+  h += `<button type="button" class="btn primary wide" id="place" ${S.submitting || offline || S.quoteBusy ? 'disabled' : ''}>${S.submitting ? 'Processing…' : S.quoteBusy ? 'Updating estimate…' : STAFF.valid ? 'Book test (nothing charged)' : 'Pay &amp; lock in delivery'}</button>`;
   h += payLaterBlock();
   return h;
 }
@@ -718,7 +830,9 @@ async function place(mode = 'now', wallet = '') {
   if (!special && mode === 'now' && !wallet && !CFG.pay.stripe && CFG.pay.testMode && !/^\d{15,16}$/.test(card)) { S.payError = 'Enter a card number (test: 4242 4242 4242 4242), or use Apple Pay / Google Pay.'; renderSummary(); return; }
   S.submitting = true; renderSummary();
   const fail = (msg, title) => { S.submitting = false; renderSummary(); $('#sumBody').insertAdjacentHTML('afterbegin', `<div class="errs" role="alert"><b>${title}</b>${esc(msg || 'Please try again.')}</div>`); };
-  const created = await api('/api/palomas/orders', payload(special ? 'now' : mode));
+  if (STAFF.blocked) { STAFF.reblock(); return fail('Nothing was booked or charged. Use “Start a real booking instead” for a normal booking.', 'Test link invalid or expired. No order was placed.'); }
+  const created = await api('/api/palomas/orders', withStaffTest(payload(special ? 'now' : mode)));
+  if (!created.ok && staffBlocked(created.j)) return;
   if (!created.ok && created.j && created.j.installFit) {
     S.submitting = false;
     if (S.service === 'delivery_install') { S.service = 'pickup_delivery'; S.installUpsell = ''; }
@@ -766,6 +880,9 @@ function showDone(j, how) {
   const heavy = o.reviewReason === 'heavy';
   const paySt = (o.payment || {}).status;
   const reallyPaid = how === 'paid' && paySt === 'paid';
+  const testPay = !!(o.payment || {}).testOrder; // a test checkout: nothing was charged, so never "Paid"
+  const pm = o.payment || {};
+  const needsVerify = !testPay && !pm.teamFreeLive && pm.status === 'paid' && /^mock/.test(String(pm.method || '')) && !!(CFG.pay && CFG.pay.livemode); // marked paid without a verified Stripe payment: never "Paid"
   const processing = how === 'paid' && paySt === 'ach_processing';
   const linkOk = !!(j.linkEmail && j.linkEmail.ok);
   const hasInvoice = !!(o.invoice && (o.invoice.issuedAt || o.invoice.number || o.invoice.id));
@@ -781,13 +898,14 @@ function showDone(j, how) {
     : shipping ? (heavy ? ' · Our team reviews the heavy piece and will email your quote within 1 business day. Nothing is charged until you authorize payment.' : ' · Our team will email your shipping quote within 1 business day. Nothing is charged until you authorize payment.')
     : how === 'link' && linkOk ? ` · we emailed ${esc(d.email)} a payment link. <b>Awaiting payment — not scheduled until paid.</b>`
     : how === 'link' ? ` · <b>The payment link email did not go through.</b> Nothing was sent to ${esc(d.email)}. Our team has been alerted and will send it.${j.linkEmail && j.linkEmail.payUrl ? ` You can also share this link with the client: <a href="${esc(j.linkEmail.payUrl)}">${esc(j.linkEmail.payUrl)}</a>` : ''} <b>Not scheduled until paid.</b>`
-    : reallyPaid && (o.payment || {}).testOrder ? ' · <b>Test booking:</b> this order has a test marker (555 phone, test email, a name with the word Test, or a TEST ORDER note), so it used the no-charge test checkout instead of Stripe. Nothing was charged.'
+    : reallyPaid && needsVerify ? ' · <b>Needs verification – nothing charged.</b> We have the booking but have not verified a payment for it yet. Our team will contact the client to confirm the job and arrange payment.'
+    : reallyPaid && testPay ? ' · <b>TEST – nothing charged.</b> This booking went through our test checkout, so no payment was taken. Our team will contact the client to confirm the job and arrange payment.'
     : reallyPaid ? ' · paid, and we have it from here.'
     : processing ? ' · payment processing. Your booking is confirmed.'
     : hasInvoice ? ' · invoiced. Payment is still pending.'
     : ' · booked, payment pending.';
   $('#main').innerHTML = `<div class="done"><div class="ck">✓</div>
-    <h2>${later ? 'Booked.' : customReq ? 'Custom date requested' : reviewHold ? 'Date held, team confirming' : shipping ? (heavy ? 'Sent for team review' : 'Shipping quote requested') : how === 'link' ? (linkOk ? 'Payment link sent' : 'Payment link not sent') : reallyPaid ? 'Delivery locked in' : processing ? 'Payment processing' : hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</h2>
+    <h2>${later ? 'Booked.' : customReq ? 'Custom date requested' : reviewHold ? 'Date held, team confirming' : shipping ? (heavy ? 'Sent for team review' : 'Shipping quote requested') : how === 'link' ? (linkOk ? 'Payment link sent' : 'Payment link not sent') : reallyPaid && needsVerify ? 'Booking received, needs verification' : reallyPaid && testPay ? 'Test booking, nothing charged' : reallyPaid ? 'Delivery locked in' : processing ? 'Payment processing' : hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</h2>
     ${later ? `<p class="sub">${esc(d.name)} is scheduled for ${esc(day(S.deliveryDate || S.pickupDate))}. Our team will contact them to finalize the booking.</p><p class="sub">Order <b>${esc(o.id || j.id)}</b></p>` : `<p class="sub">Order <b>${esc(o.id || j.id)}</b>${sub}</p>`}
     <div class="box">
       <p><b>Placed by</b> ${esc(S.placedBy === 'Other' ? S.placedOther : S.placedBy)}</p>
@@ -797,7 +915,7 @@ function showDone(j, how) {
       ${shipping ? '' : (((j.order || {}).quote || {}).lines || []).filter((l) => l.label === "Manager's courtesy").map((l) => `<p><b>Manager's courtesy</b> −${usd(Math.abs(l.amount))}</p>`).join('')}
       ${shipping ? '' : `<p><b>${reviewHold || customReq ? 'Estimated total' : 'Total'}</b> ${usd(q.total)}${S.courtesy ? " (Manager's courtesy)" : ''}</p>`}
       ${shipping ? '' : `<p class="mini">${esc(q.accessFeeNote || (j.order && j.order.quote && j.order.quote.accessFeeNote) || '')}</p>`}
-      ${later ? `<p><b>Amount due</b> ${usd(q.total)} · our team will call the client to arrange payment</p>` : shipping || reviewHold || how === 'link' ? '' : (reallyPaid ? `<p><b>Paid</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}${o.quote && o.quote.balanceDue ? ' · balance ' + usd(o.quote.balanceDue) + ' due ' + esc(o.quote.balanceWhen || '') : ''} · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : processing ? `<p><b>Payment processing</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}</p>` : `<p><b>${hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</b> ${usd(q.dueNow || q.total)}</p>`)}
+      ${later ? `<p><b>Amount due</b> ${usd(q.total)} · our team will call the client to arrange payment</p>` : shipping || reviewHold || how === 'link' ? '' : (reallyPaid && needsVerify ? `<p><b>Needs verification – nothing charged</b> · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : reallyPaid && testPay ? `<p><b>TEST – nothing charged</b> (${usd((o.payment && o.payment.amount) || q.dueNow || q.total)} would have been due) · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : reallyPaid ? `<p><b>Paid</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}${o.quote && o.quote.balanceDue ? ' · balance ' + usd(o.quote.balanceDue) + ' due ' + esc(o.quote.balanceWhen || '') : ''} · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : processing ? `<p><b>Payment processing</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}</p>` : `<p><b>${hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</b> ${usd(q.dueNow || q.total)}</p>`)}
     </div>
     <button class="btn primary" id="again" type="button">Place another order</button></div>`;
   $('#bar').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1340,6 +1458,7 @@ function bind() {
   // delivery fields
   ['dName', 'dPhone', 'dEmail', 'dStreet', 'dUnit', 'dCity', 'dState', 'dZip', 'dNotes', 'aFlightsN', 'aFloor', 'aHours', 'aElevStepsN', 'c2Name', 'c2Phone', 'c2Email'].forEach((id) => $('#' + id).addEventListener('input', (e) => {
     e.target.classList.remove('bad');
+    if (id === 'dPhone') paintPhoneSoft(true);
     if (id === 'dName' || id === 'dEmail') { const pl = $('#payerLine'); if (pl) pl.innerHTML = payerLineHtml(); }
     if (id === 'dZip' || id === 'dState') { scheduleQuote(); scheduleAvail(); renderDatesVisibility(); }
   }));

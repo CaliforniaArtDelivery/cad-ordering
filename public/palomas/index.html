@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f5f1">
 <meta name="robots" content="noindex">
@@ -109,6 +110,7 @@
       <div class="clientblock" id="client1">
         <label class="field"><span class="lbl">Client name</span><input id="dName" type="text" autocomplete="off" maxlength="100"></label>
         <label class="field"><span class="lbl">Client phone</span><input id="dPhone" type="tel" inputmode="tel" maxlength="30" placeholder="(831) 555-0123"></label>
+        <div class="field" id="dPhoneSoft" hidden><p class="mini" style="margin:0 0 6px">That phone number looks like a placeholder. Please check it so our team can reach the client about the pickup and delivery. If it is the client’s real number, tick the box and continue.</p><label class="chk"><input type="checkbox" id="dPhoneReal"> This is the client’s real number</label></div>
         <label class="field"><span class="lbl">Client email</span><input id="dEmail" type="email" inputmode="email" maxlength="120" placeholder="name@email.com"></label>
       </div>
       <div class="clientblock second" id="client2" role="group" aria-label="Second client" hidden>
@@ -185,8 +187,8 @@
 </div>
 <script src="/access.js?v=34"></script>
 <script src="/zones.js?v=3"></script>
-<script src="/validate.js?v=5"></script>
+<script src="/validate.js?v=6"></script>
 <script src="/multi-item.js?v=8"></script>
-<script src="/palomas/palomas.js?v=44"></script>
+<script src="/palomas/palomas.js?v=50"></script>
 </body>
 </html>

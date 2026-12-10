@@ -22,7 +22,7 @@ async function toReview(page, n) {
   await page.locator('.irow [data-f=value]').first().fill('900');
   for (let i = 0; i < 12 && (await stepOf(page)) !== 'review'; i++) {
     const st = await stepOf(page);
-    if (st === 'client' && !(await page.inputValue('#dName'))) { await page.fill('#dName', `Pat Uitest${n}`); await page.fill('#dPhone', '83155501' + String(20 + n)); await page.fill('#dEmail', process.env.CLIENT_EMAIL || `pat.ui${n}.${RUN}@example.com`); }
+    if (st === 'client' && !(await page.inputValue('#dName'))) { await page.fill('#dName', `Pat Uitest${n}`); await page.fill('#dPhone', '831624' + String(1100 + n)); await page.fill('#dEmail', process.env.CLIENT_EMAIL || `pat.ui${n}.${RUN}@example.com`); }
     if (st === 'address' && !(await page.inputValue('#dStreet'))) { await page.fill('#dStreet', '100 Ocean Ave'); await page.fill('#dCity', 'Carmel-by-the-Sea'); await page.fill('#dZip', '93921'); await page.fill('#dNotes', 'QA not a real job ' + RUN); }
     if (st === 'access' && await page.locator('#aMode').isVisible()) { await page.selectOption('#aMode', 'ground').catch(() => {}); }
     if (st === 'dates') { await page.waitForSelector('[data-col=del] [data-de]', { timeout: 30000 }); await page.waitForTimeout(1500); }

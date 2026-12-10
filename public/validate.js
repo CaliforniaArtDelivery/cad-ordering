@@ -271,5 +271,14 @@
     return { list, more: list.length < inRange.length && extra < MONTHS_MAX - MONTHS_FIRST, hidden: inRange.length - list.length, cap, cut };
   }
 
-  return { MONTHS_FIRST, MONTHS_MAX, addMonthsISO, monthWindow, MIN_DIM, TYPE_MIN, FURNITURE_MIN, minDimsFor, REVIEW_DIM, MAX_DIM, num, parseDim, dimState, dimMessage, dimProblem, optionalDimProblem, belowMinWarning, hasSizeClassOnly, dimFilledCount, largestSide, isOversized, sizeClassFromDims, zipOk, cityOk, streetHasNumber, noStreetNumberOk, needsAddressReview, isUS, addressProblems, addressOk, emailProblem, typoEmail, EMAIL_RX };
+  // A phone number that looks like a placeholder (a 555 exchange, ten of the same digit, 1234567890). Used only to ASK the customer to
+  // double-check it; it never blocks payment and never switches an order into test mode (Chad t550u, Dec 10 2026; CAD-HEIGZL).
+  function fakePhone(p) {
+    const d = String(p == null ? '' : p).replace(/\D/g, '');
+    if (d.length < 10) return false;
+    const t = d.slice(-10);
+    return /555\d{4}$/.test(t) || /^(\d)\1{9}$/.test(t) || t === '1234567890';
+  }
+
+  return { fakePhone, MONTHS_FIRST, MONTHS_MAX, addMonthsISO, monthWindow, MIN_DIM, TYPE_MIN, FURNITURE_MIN, minDimsFor, REVIEW_DIM, MAX_DIM, num, parseDim, dimState, dimMessage, dimProblem, optionalDimProblem, belowMinWarning, hasSizeClassOnly, dimFilledCount, largestSide, isOversized, sizeClassFromDims, zipOk, cityOk, streetHasNumber, noStreetNumberOk, needsAddressReview, isUS, addressProblems, addressOk, emailProblem, typoEmail, EMAIL_RX };
 });

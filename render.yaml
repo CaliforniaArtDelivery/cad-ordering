@@ -22,5 +22,9 @@ services:
         value: "1"
       # Go-live switch (Chad t2127u), set only in the dashboard, never here: LIVE_PAYMENTS=1 + STRIPE_SECRET_KEY (live) +
       # STRIPE_WEBHOOK_SECRET. It overrides TEST_MODE (no mock payments, no TEST tag, rows on the real SCHEDULE).
+      # Staff test link (Dec 10 2026): staff open <site>/#staffTest=<token> (or /palomas#staffTest=<token>) for a no-charge test booking.
+      # 24+ random characters, set only in the dashboard. Unset = no staff test link works (fails closed; every order is real).
+      - key: STAFF_TEST_TOKEN
+        sync: false
       - key: BASE_URL                  # used in payment links inside outbox emails; update if Render assigns another name
         value: https://cad-ordering-test.onrender.com

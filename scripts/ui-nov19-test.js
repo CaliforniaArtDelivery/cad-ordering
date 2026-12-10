@@ -43,7 +43,7 @@ const hdr = (t) => console.log('\n[' + t + ']');
   const shot = async (n) => { await page.waitForTimeout(250); await page.screenshot({ path: path.join(SHOTS, n + '.png') }); };
   const state = () => page.evaluate(() => JSON.parse(localStorage.getItem('cad-order') || 'null'));
   const priceText = () => page.evaluate(() => (document.querySelector('[data-price]') || {}).innerText || '');
-  const VAL = { 'contact.name': 'Jordan Lee', 'contact.email': 'jordan@example.com', 'contact.phone': '3105550199', 'pickup.street': '2 Henry Adams St', 'pickup.city': 'San Francisco', 'pickup.zip': '94103', 'dropoff.street': '1 Main St', 'dropoff.city': 'San Francisco', 'dropoff.zip': '94110' };
+  const VAL = { 'contact.name': 'Jordan Lee', 'contact.email': 'jordan@example.com', 'contact.phone': '3109241187', 'pickup.street': '2 Henry Adams St', 'pickup.city': 'San Francisco', 'pickup.zip': '94103', 'dropoff.street': '1 Main St', 'dropoff.city': 'San Francisco', 'dropoff.zip': '94110' };
   async function walkTo(stopAt, valOver = {}) {
     const V = { ...VAL, ...valOver };
     for (let n = 0; n < 40 && (await panel()) !== stopAt; n++) {
