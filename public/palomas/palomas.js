@@ -15,7 +15,7 @@ const STAFF_TEST = (() => {
     const u = new URL(location.href); const t = u.searchParams.get('staffTest');
     if (t) { sessionStorage.setItem('cad-staff-test', t); u.searchParams.delete('staffTest'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
     const v = sessionStorage.getItem('cad-staff-test') || '';
-    const banner = () => { const d = document.createElement('div'); d.setAttribute('data-staff-test-banner', ''); d.textContent = 'Staff test link: the server checks this link; if it is valid, this booking uses the no-charge TEST checkout.'; d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#fff4e5;color:#222;font:12px/1.4 system-ui;padding:6px 10px;text-align:center'; document.body.appendChild(d); };
+    const banner = () => { const d = document.createElement('div'); d.setAttribute('data-staff-test-banner', ''); d.textContent = 'Staff test link: the server checks this link; if it is valid, this booking uses the no-charge TEST checkout.'; d.style.cssText = 'position:relative;background:#fff4e5;color:#222;font:12px/1.4 system-ui;padding:6px 10px;text-align:center;border-bottom:1px solid #f0c890'; document.body.prepend(d); };
     if (v) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', banner); else banner(); }
     return v;
   } catch (_) { return ''; }

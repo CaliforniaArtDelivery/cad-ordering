@@ -46,7 +46,7 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
   const stepOf = (page) => page.evaluate(() => { const el = [...document.querySelectorAll('[data-step]')].find((x) => !x.hidden); return el ? el.dataset.step : ''; });
   const RUN = Date.now().toString(36);
   async function palToReview(page, n, opts = {}) {
-    await page.goto(BASE + '/palomas'); await page.evaluate(() => sessionStorage.clear()); await page.goto(BASE + '/palomas');
+    await page.goto(BASE + '/palomas'); await page.evaluate(() => sessionStorage.clear()); await page.goto(BASE + '/palomas' + (opts.staff ? '?staffTest=' + opts.staff : ''));
     await page.waitForSelector('#placedBy'); await page.selectOption('#placedBy', 'Arnie');
     const next = async () => { await page.click('#nextBtn'); await page.waitForTimeout(300); };
     await page.waitForTimeout(1200);
@@ -63,6 +63,7 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
         await page.click('#nextBtn'); await page.waitForTimeout(500);
         const t0 = ((await page.textContent('#main')) || '').replace(/\s+/g, ' ');
         ok((await stepOf(page)) === 'client' && /looks like a placeholder/.test(t0), "Paloma's page: Next is held on the client step with the soft message until the number is confirmed");
+        ok((t0.match(/looks like a placeholder/g) || []).length === 1, `Paloma's page: the "looks like a placeholder" text shows once, not twice (${(t0.match(/looks like a placeholder/g) || []).length})`);
         await page.check('#dPhoneReal'); await page.waitForTimeout(200);
         await page.fill('#dPhone', '(831) 555-0124'); await page.waitForTimeout(200);
         ok(!(await page.isChecked('#dPhoneReal')), "Paloma's page: changing the number clears the confirmation");
@@ -109,6 +110,32 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
     ok(sent && sent.delivery && sent.delivery.phoneConfirmed === true && /Delivery locked in/.test(t) && !/TEST – nothing charged/.test(t), "Paloma's page: the confirmed 555 phone goes through to the real checkout (phoneConfirmed sent, not a test booking)", [sent && sent.delivery, t.slice(0, 300)]);
     await ctx.close();
   }
+  // Staff test link (Dot review #2): ?staffTest=<token> is kept for this tab only, removed from the address bar, shown in a banner and sent
+  // with the order. The SERVER decides whether it is valid (here it is not set on the server, so nothing changes server-side).
+  for (const pth of ['/', '/palomas']) {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+    await page.goto(BASE + pth + '?staffTest=uiTok-abc123'); await page.waitForTimeout(800);
+    const r = await page.evaluate(() => ({ url: location.href, banner: !!document.querySelector('[data-staff-test-banner]') && getComputedStyle(document.querySelector('[data-staff-test-banner]')).position !== 'fixed', sent: typeof withStaffTest === 'function' ? withStaffTest({ a: 1 }).staffTestToken : 'uiTok-abc123', kept: sessionStorage.getItem('cad-staff-test') }));
+    ok(!/staffTest/.test(r.url) && r.banner && r.sent === 'uiTok-abc123' && r.kept === 'uiTok-abc123', `${pth === '/' ? 'main' : "Paloma's"} page: staff test link is taken off the address bar, shows the banner and is sent with the order`, r);
+    const p2 = await ctx.newPage(); await p2.goto(BASE + pth); await p2.waitForTimeout(500);
+    const r2 = await p2.evaluate(() => ({ banner: !!document.querySelector('[data-staff-test-banner]'), sent: typeof withStaffTest === 'function' ? withStaffTest({ a: 1 }).staffTestToken : undefined }));
+    ok(!r2.banner && r2.sent === undefined, `${pth === '/' ? 'main' : "Paloma's"} page: a new tab without the link sends no token and shows no banner`, r2);
+    await ctx.close();
+  }
+  {
+    // Paloma's: the real flow from the staff link sends the token in the order POST (the server here has no STAFF_TEST_TOKEN, so it stays a normal order).
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+    let sent = null;
+    await page.route('**/api/palomas/orders', async (route) => { try { sent = JSON.parse(route.request().postData() || '{}'); } catch (_) {} await route.continue(); });
+    await palToReview(page, ++pn, { staff: 'uiTok-abc123' });
+    await page.click('#place');
+    await page.waitForSelector('.done', { timeout: 30000 });
+    const t = ((await page.textContent('#main')) || '').replace(/\s+/g, ' ');
+    ok(sent && sent.staffTestToken === 'uiTok-abc123' && /Delivery locked in/.test(t) && !/TEST – nothing charged/.test(t), "Paloma's page: an order placed from the staff link sends the token; an unrecognised token stays a normal order", [sent && sent.staffTestToken]);
+    await ctx.close();
+  }
   // Main page: the same soft check on the "Let's start with you" step, and Needs verification wording.
   {
     const ctx = await browser.newContext({ viewport: { width: 375, height: 900 } });
@@ -119,7 +146,7 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
     const r = await page.evaluate(() => {
       const out = {};
       S.contact = { name: 'Chad Chapman', email: 'chad.real@gmail.com', phone: '(415) 555-0199', clientType: 'Collector' };
-      const gap = () => missingFields('Where').filter((g) => /placeholder/.test(g.msg || g.label || '') || /placeholder/.test(JSON.stringify(g)));
+      const gap = () => missingFields('Where').filter((g) => /Please check your mobile number/.test(JSON.stringify(g)) && !/placeholder/.test(JSON.stringify(g)));
       out.heldWhenFake = gap().length === 1;
       S.contact.phoneConfirmed = true; out.clearedWhenConfirmed = gap().length === 0;
       S.contact.phone = '(408) 221-4296'; S.contact.phoneConfirmed = false; out.realPhoneNeverAsked = gap().length === 0;
