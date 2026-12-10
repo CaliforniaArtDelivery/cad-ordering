@@ -284,18 +284,18 @@ const payload = () => {
   else delete o.shipping;
   o.items.forEach((it) => { cleanFraming(it); delete it.framedGlass; tidyItemWeight(it); });
   try {
-    o.items.forEach((it) => { delete it.multiCheck; delete it.multiFirstValue; });
+    // Recomputed from the final text of every piece (a stale answer for text that was edited is dropped).
     const mc = multiChecks();
-    if (mc.length) {
-      o.multi_item_checks = mc;
-      const one = mc.filter((c) => c.choice === 'one');
-      if (one.length) { o.multi_item_dismissed = true; o.multi_item_text = one.map((c) => `Piece ${c.piece}: ${c.text}`).join('; '); }
-    }
+    o.items.forEach((it) => { ['multiCheck', 'multiFirstValue', 'multiLabel', 'multiHint', 'multiMixed', 'typePending', 'valueSplitBlank', 'valueTbc', 'checkValueWas'].forEach((k) => delete it[k]); });
+    if (mc.length) o.multi_item_checks = mc;
+    // Team flag (CHECK PIECE COUNT): notice not answered, kept as one piece, or pieces beyond the order limit (counts are structured; the server builds the line).
+    if (window.CADMulti && window.CADMulti.flagged(mc).length) { o.multi_item_dismissed = true; o.multi_item_text = multiFlagText(mc); }
+    if (window.CADMulti && window.CADMulti.needsHold(mc)) o.quoteOnly = true; // never charged for an incomplete count: the team confirms it first
   } catch (_) { /* ignore */ }
   syncHeardPayload(o);
   // No member rate (Chad, Nov 19 2026). Protection is included unless the customer explicitly removed it; the discount code is the applied one only.
   ['member', 'memberCode', 'memberVerified', 'memberCompany', 'memberError', 'discountInput', 'discountMsg'].forEach((k) => delete o[k]);
-  delete o.protectionDeclined; // always included (Chad, Nov 23 2026)
+  delete o.protectionDeclined; delete o.quoteViaValues; // always included (Chad, Nov 23 2026)
   if (!String(o.discountCode || '').trim()) delete o.discountCode;
   if (isQuoteRequest()) {
     o.quoteOnly = true;
@@ -401,7 +401,7 @@ const set = (path, v) => { const ks = path.split('.'); const last = ks.pop(); ks
 const isQuote = (q) => !!(q && q.paymentPlan === 'quote');
 const special = () => !!(isShip() || S.rush || S.crating || (S.customDate && dedAny()) || isQuote(quoteData));
 // Genuine quote-request fallback only (no bookable paid checkout): unverified / no dates / quote-only. Paid bookings stay "Pay $X and book".
-const isQuoteRequest = () => !!(special() || S.quoteOnly || (avail && (avail.requestQuote || avail.unverified || avail.calendarUnavailable || avail.quote)));
+const isQuoteRequest = () => !!(special() || S.quoteOnly || multiHold() || (avail && (avail.requestQuote || avail.unverified || avail.calendarUnavailable || avail.quote)));
 const hasInstall = () => !!svc().install;
 // Only wall-hung pieces get hung. Sculpture, furniture and freestanding pieces are placed (never hung or installed).
 const DEFAULT_HUNG_DECOR = ['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mirror', 'Chandelier', 'Sconces'];
@@ -1560,7 +1560,7 @@ const pieceFacts = (it) => {
 // The panel that holds a missing answer, so "fix it" lands on the right screen.
 const gapPanelFor = (i, g) => {
   const lab = (g && g.label) || '';
-  if (/^Description/.test(lab)) return `p${i}a`;
+  if (/^(Description|Type)/.test(lab)) return `p${i}a`;
   if (/^(Size|Framed|Glass|Frame type)/.test(lab)) return pieceHasSize(S.items[i], shipService()) ? `p${i}b` : `p${i}c`;
   return `p${i}c`;
 };
@@ -1586,7 +1586,7 @@ const pieceListRow = (it, i) => {
     <div class="pc-main"><b class="pc-title">${esc(pieceTitle0(it, i))}</b>
       ${compact ? `<span class="muted pc-val">${num(it.value) > 0 ? fmt(num(it.value)) : ''}</span>` : ''}
       <span class="muted pc-facts">${esc(pieceFacts(it))}</span>
-      ${it.checkValue ? '<span class="tag warn" data-checkvalue>Check value</span>' : ''}
+      ${it.checkValue ? '<span class="tag warn" data-checkvalue>Check value</span>' : ''}${it.valueTbc && !(num(it.value) > 0) ? '<span class="tag warn" data-valuetbc>Value to confirm</span>' : ''}
       ${gaps.length ? `<span class="tag bad">Needs details</span> <button type="button" class="link" data-fixpiece="${i}" data-fixpanel="${gapPanelFor(i, gaps[0])}">${esc(gaps[0].msg)}</button>` : ''}</div>
     <div class="pc-actions">${editBtn(`0:p${i}a`)}<span class="dot">·</span><button type="button" class="link" data-dupopen="${id}">Duplicate</button>${S.items.length > 1 ? `<span class="dot">·</span><button type="button" class="link muted" data-removeask="${id}">Remove</button>` : ''}${toggle}</div>
     ${confirm}${dup}</div>`;
@@ -1752,13 +1752,14 @@ const views = {
       const kindRow = (type === 'furniture' || type === 'decor') ? `<div class="field">${select(`${p}.furnitureKind`, type === 'decor' ? 'Type of décor' : 'Item', kinds, { rerender: true })}</div>` : '';
       return `<div class="card"><div class="item-head"><b>Piece ${i + 1}</b><span class="item-actions">
           ${S.items.length > 1 ? `<button type="button" class="link muted" data-removeask="${esc(item.id)}">Remove this piece</button>` : ''}</span></div>
-        <div class="field"><div class="chips" data-itemtype="${i}">${itemTypes().map(([v, l]) => `<button type="button" class="chip ${type === v ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div></div>
+        <div class="field"><div class="chips" data-itemtype="${i}">${itemTypes().map(([v, l]) => `<button type="button" class="chip ${type === v && !item.typePending ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div></div>
         ${type === 'photograph' ? `<p class="mini" style="margin:-4px 0 10px">Prints and photographs${hasInstall() ? '. Hung on a wall, so we can install it.' : ', framed or unframed.'}</p>` : ''}
         ${type === 'wallart' ? `<p class="mini" style="margin:-4px 0 10px">Mixed media, wall sculpture, etc.${hasInstall() ? ' Hung on a wall, so we can install it.' : ''}</p>` : ''}
         ${kindRow}
         ${input(`${p}.description`, type === 'custom' ? 'Your request' : 'Description of this piece', { ph, req: true })}
         ${type === 'custom' ? '<p class="mini" style="margin:0 0 6px">Tell us what you need in the description. CAD reviews it and sends a custom quote; nothing is charged until you authorize payment.</p>'
           : `<p class="mini desc-hint" data-deschint style="margin:-4px 0 10px">${descHint(type)}</p>`}
+        ${item.multiHint ? `<p class="mini multi-hint" data-multihint>${esc(item.multiHint)}</p>` : ''}
         <div data-multichk="${i}">${(() => { try { return multiNotice(i); } catch (_) { return ''; } })()}</div>
       </div>`;
     };
@@ -1776,6 +1777,7 @@ const views = {
       });
       // One piece: no list screen (Add another piece is on the value screen). Two or more: the list screen to check, copy or remove.
       if (S.items.length > 1 || UI.showList) panels.push(panel('pieces-more', `<h1>Anything else to ${svcVerbShort()}?</h1>
+        ${multiHoldCard()}${multiBlankCard()}
         ${flaggedPieces().length > 1 ? valueConfirmCard('list') : ''}
         ${listSummary()}
         <div class="card pc-list" data-pclist>${S.items.map((it, i) => pieceListRow(it, i)).join('')}</div>
@@ -2013,7 +2015,7 @@ const views = {
     const payerCard = payerCardHtml();
     const payerName = payerNameLabel();
     return (payerShown() ? panel('payer', `<h1>Who’s paying?</h1>${payerCard}`) : '')
-      + panel('review', `<h1>${sp ? 'Review your quote request' : 'Review & pay'}</h1><p class="sub">${sp ? 'Check the details, then send a quote request. Nothing is charged until approved.' : 'Your job is booked as soon as payment goes through.'}</p>${valueConfirmCard('review')}
+      + panel('review', `<h1>${sp ? 'Review your quote request' : 'Review & pay'}</h1><p class="sub">${sp ? 'Check the details, then send a quote request. Nothing is charged until approved.' : 'Your job is booked as soon as payment goes through.'}</p>${multiHoldCard()}${multiBlankCard()}${valueConfirmCard('review')}
       ${promiseCard(tripLine() || (date && date.routeLabel) || (avail && avail.region ? avail.region + ' route' : 'Route day'), 'margin-top:0', '2:date')}
       ${installUpsellCard()}${installAddedCard()}
       <div class="card">
@@ -2156,12 +2158,13 @@ function itemGapList(it, i, name) {
     const add = (sel, label, msg) => { if (sel && label) out.push({ sel, label, msg }); };
     const p = pieceName(i);
     if (!String(it.description || '').trim()) add(`#f-items.${i}.description`, `Description — ${p}`, 'Please add a short description of this piece.');
+    if (it.typePending) add(`[data-itemtype="${i}"]`, `Type — ${p}`, 'Please choose what kind of piece this is.');
     if (shipService() || (name === 'When' && isShip())) {
       // Out-of-state pieces show weight as required and the server refuses an order without it, so ask for it here too (was only enforced for the Shipping service).
       if (!(weightOk(it) && (shipService() || it.weightUnsure || num(it.weight) > 0))) add(`[data-weight="${i}"]`, `Weight — ${p}`, 'Please enter the weight, or tap Not sure.');
       if (!(num(it.value) > 0)) add(`#f-items.${i}.value`, `Declared value — ${p}`, 'Please enter the value of this piece.');
     } else {
-      if (it.type !== 'custom' && !(num(it.value) > 0)) add(`#f-items.${i}.value`, `Declared value — ${p}`, 'Please enter the value of this piece.');
+      if (it.type !== 'custom' && !(num(it.value) > 0) && !(it.valueTbc && isQuoteRequest())) add(`#f-items.${i}.value`, `Declared value — ${p}`, 'Please enter the value of this piece.');
       if (!weightOk(it)) add(`[data-weight="${i}"]`, `Weight — ${p}`, 'Please enter the weight, or tap Not sure.');
     }
     if (!shipService() && wallTooHeavy(it)) add(`[data-heavywall="${i}"]`, `Weight — ${p}`, `Pieces this heavy need a custom quote. Wall pieces over ${wallWeightCfg().maxLb} lb can’t be booked online.`);
@@ -2424,18 +2427,19 @@ let qTimer, qSeq = 0, quotePending = false;
 function paintEstimate() {
   const el = $('#estTotal'), lbl = $('#estLabel');
   const q = existing ? existing.quote : quoteData;
-  const name = STEPS[step];
+  const name = STEPS[step]; let quoteBar = false;
   { const pn = $('#estNote'); if (pn) pn.hidden = true; }
   if (!S.service && !existing) { el.textContent = '—'; lbl.textContent = 'Total'; return; }
   if ((!existing && isShip()) || (q && q.shipping && !q.approvedPrice)) { el.textContent = 'Quote'; lbl.textContent = 'Shipping'; paintButton(); return; }
   if (!q) return;
   if (isQuote(q) && !q.tripPremium) { el.textContent = 'Quote'; lbl.textContent = 'Priced by CAD'; }
   else if (isQuote(q) && q.quoteRange) { el.textContent = `${fmt(q.quoteRange.low)}–${fmt(q.quoteRange.high)}`; lbl.textContent = 'Price range'; }
+  else if (name === 'Pay' && isQuoteRequest()) { el.textContent = fmt(0); lbl.textContent = 'Due now'; quoteBar = true; } // a held order goes to the team as a quote request: nothing is charged now
   else if (name === 'Pay') { el.textContent = fmt(q.dueNow); lbl.textContent = accessTbc(q) ? 'Due today (base)' : q.paymentPlan === 'deposit' ? 'Due today (50%)' : 'Total due'; }
   else { el.textContent = fmt(q.total); lbl.textContent = name === 'What' ? 'Total so far' : accessTbc(q) ? 'Total (base)' : 'Total'; }
   el.classList.toggle('long', el.textContent.length > 9 && el.textContent.length <= 13); el.classList.toggle('xlong', el.textContent.length > 13);
   // The bar's price includes the protection charge (unless declined): say so under it.
-  const pn = $('#estNote'); if (pn) { const on = !!(q.protection && q.protection.amount > 0 && !isQuote(q)); pn.hidden = !on; pn.textContent = on ? PROTECTION_DOCK : ''; }
+  const pn = $('#estNote'); if (pn) { const on = !!(q.protection && q.protection.amount > 0 && !isQuote(q)) || quoteBar; pn.hidden = !on; pn.textContent = quoteBar ? `Quote request: nothing is charged until approved. Estimate ${fmt(q.total)}.` : on ? PROTECTION_DOCK : ''; }
   // Refresh the value hints on the pieces step once the live quote is in.
   if (name === 'What') S.items.forEach((_, i) => updateItemHints(i));
   paintButton();
@@ -2573,6 +2577,7 @@ let lastStep = -1, lastSub = null, poppingStep = false;
 const applyPanel = () => panelEls().forEach((p) => { p.hidden = p.dataset.panel !== sub; });
 function render() {
   normShipState();
+  multiQuoteRelease();
   if ((S.items || []).some(routeDecorMirror)) persist();
   const name = STEPS[step];
   // Done: forget the draft so a refresh or Continue can't book (or charge) the same job twice; a refresh shows this order again.
@@ -2908,7 +2913,7 @@ function syncOosNote() {
 }
 let dupPhotos = false;
 // Duplicate: N separate new pieces, each prefilled with this piece's details (value kept but flagged "check value"; photos are not copied unless asked).
-function createCopies(srcId) {
+function createCopies(srcId, opts = {}) {
   const idx = S.items.findIndex((x) => x.id === srcId);
   const n = Math.min(Math.max(1, dupCount), dupMax());
   if (idx < 0 || n < 1) { dupAsk = null; render(); return; }
@@ -2917,88 +2922,267 @@ function createCopies(srcId) {
     const c = JSON.parse(JSON.stringify(src));
     c.id = newPieceId(); c.checkValue = num(c.value) > 0;
     if (!dupPhotos) { c.photos = []; c.hangPhotos = []; }
+    if (c.multiCheck && c.multiCheck.choice !== 'split') c.multiCheck = { ...c.multiCheck, gid: multiGid() }; // an answered notice is per piece
     return c;
   });
+  if (src.multiMixed && src.multiCheck && src.multiCheck.kind === 'list' && !opts.quiet) { // mixed list, count chosen by the customer: blank, required pieces
+    const mc0 = src.multiCheck, v0 = num(src.value), nAll = copies.length + 1;
+    [src, ...copies].forEach((x) => { const keep = x.id; const fresh = emptyItem(); Object.keys(fresh).forEach((k) => { x[k] = fresh[k]; }); x.id = keep; x.multiCheck = { ...mc0 }; x.typePending = true; x.multiMixed = true; x.multiHint = `From your list: “${String(mc0.desc).slice(0, 120)}”${v0 > 0 ? ` (you entered ${fmt(v0)} for all ${nAll}; please enter each piece’s own value)` : ''}. Describe this piece.`; });
+  }
   S.items.splice(idx + 1, 0, ...copies);
   dupAsk = null; dupCount = 1; dupPhotos = false; removeAskId = '';
   persist(); sub = 'pieces-more'; render();
   const first = app.querySelector(`[data-piece-id="${copies[0].id}"]`); if (first) first.scrollIntoView({ block: 'center' });
-  uploadToast(`${n} piece${n === 1 ? '' : 's'} added. Check each copy’s size and value.`);
+  if (!opts.quiet) uploadToast(`${n} piece${n === 1 ? '' : 's'} added. Check each copy’s size and value.`);
 }
-// ---------- multi-item check (Dec 9 2026) ----------
+// ---------- multi-item check (Dec 9 2026; round 2 fixes) ----------
 // One piece's description that names several items ("15 oil paintings") gets a soft prompt to split it, so every piece is priced
 // and protected on its own. Everything here is wrapped: if it fails, the form behaves exactly as before (never blocks booking).
+// Round 2 rules: an order is never charged for an incomplete count. A notice that was skipped, or pieces beyond the order limit, send the
+// order down the existing quote-request path (the team confirms the full count first) unless the customer books only the pieces that fit.
 const MULTI_NOTE_PER_PIECE = 'Prices are per piece. If the number or size of pieces differs on site, we’ll re-quote before work starts.';
 const multiNudged = new Set(); // UI only: piece ids whose Next was already held once for the notice
-const multiFor = (it) => {
+const multiWord = (n) => (['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][n] || String(n));
+const multiCap = () => Math.max(1, MAX_PIECES - S.items.length + 1); // pieces this one can become (it replaces itself)
+// Detection on the text as it is now, ignoring any earlier answer.
+const multiRaw = (it) => {
   try {
     if (!it || it.type === 'custom' || !window.CADMulti) return null;
-    const desc = String(it.description || '').trim();
-    if (!desc) return null;
-    const mc = it.multiCheck;
-    if (mc && mc.desc === desc && mc.choice) return null; // already answered for this exact text
-    const skipSets = (it.type === 'furniture' || it.type === 'decor');
-    const r = window.CADMulti.detect(desc, { skipSets });
+    const desc = String(it.description || '').trim(); if (!desc) return null;
+    const r = window.CADMulti.detect(desc, { skipSets: (it.type === 'furniture' || it.type === 'decor') });
     if (!r) return null;
     if (r.n != null && /\(set of (\d+)\)/i.test(String(it.furnitureKind || '')) && it.type === 'furniture') return null;
     return r;
   } catch (_) { return null; }
 };
-const multiTarget = (it, r) => (r && r.n ? Math.min(r.n, MAX_PIECES - S.items.length + 1) : null);
+// A piece made by "Make this N pieces" carries its generated label; it is only re-checked when the customer types something else.
+const multiIsOwnLabel = (it) => !!(it.multiLabel && String(it.description || '').trim() === it.multiLabel);
+const multiFor = (it) => {
+  try {
+    if (multiIsOwnLabel(it)) return null;
+    const mc = it && it.multiCheck;
+    if (mc && mc.choice && mc.desc === String(it.description || '').trim()) return null; // already answered for this exact text
+    return multiRaw(it);
+  } catch (_) { return null; }
+};
+const multiTarget = (it, r) => (r && r.n ? Math.min(r.n, multiCap()) : null);
 const multiNotice = (i) => {
   try {
     const it = S.items[i]; const r = multiFor(it); if (!r) return '';
-    const n = multiTarget(it, r);
-    const head = n && n > 1 ? `Looks like this may be ${n} pieces.` : 'Looks like this may be more than one piece.';
-    const go = n && n > 1 ? `Make this ${n} pieces` : 'Add the other pieces';
-    return `<div class="note multi-note${multiNudged.has(it.id) ? ' nudge' : ''}" role="status" data-multinote="${esc(it.id)}"><b>${esc(head)}</b> Each piece needs its own entry so we can price and protect it correctly.
-      <span class="multi-btns"><button type="button" class="pill-btn" data-multisplit="${esc(it.id)}">${esc(go)}</button><button type="button" class="pill-btn" data-multione="${esc(it.id)}">It’s just one piece</button></span></div>`;
+    const cap = multiCap(); const n = multiTarget(it, r);
+    const over = !!(r.n && r.n > cap && r.kind !== 'panels'); // more than an order can hold
+    let head, tail, go, goAttr = `data-multisplit="${esc(it.id)}"`, extra = '';
+    if (r.kind === 'panels') {
+      if (r.noun === 'pieces') { head = `This looks like a ${r.n}-piece item.`; tail = ` Do the ${multiWord(r.n)} pieces stay joined together as one, or will we move and hang them separately?`; }
+      else { head = `This looks like ${r.n} panels.`; tail = ` Are the ${multiWord(r.n)} panels joined together, or will we move and hang them separately?`; }
+      go = `Separate: ${r.n} pieces`; extra = `<button type="button" class="pill-btn" data-multijoined="${esc(it.id)}">Joined: 1 piece</button>`;
+    } else if (r.kind === 'list') {
+      head = r.n ? `Looks like this may be ${r.n} different pieces.` : 'Looks like this may be more than one piece.';
+      tail = ` Each piece needs its own details so we can price and protect it correctly.${r.n ? ' We’ll add a blank entry for each one.' : ''}`;
+      go = n && n > 1 ? `Add ${n} pieces to fill in` : 'Add the other pieces';
+    } else if (over && cap > 1) {
+      head = `Looks like this may be ${r.n} pieces.`;
+      tail = ` Only ${cap} of your ${r.n} pieces fit in this online order. The other ${r.n - cap} aren’t included in this price, and we’ll send it as a quote request so our team can confirm all ${r.n}.`;
+      go = `Make this ${cap} pieces`;
+    } else if (over) {
+      head = `Looks like this may be ${r.n} pieces.`;
+      tail = ` This order already holds ${MAX_PIECES} pieces, so these ${r.n} can’t be added online and aren’t included in this price. We’ll send it as a quote request so our team can confirm all ${r.n}.`;
+      go = `Have our team quote all ${r.n}`;
+    } else {
+      head = n && n > 1 ? `Looks like this may be ${n} pieces.` : 'Looks like this may be more than one piece.';
+      tail = ' Each piece needs its own entry so we can price and protect it correctly.';
+      go = n && n > 1 ? `Make this ${n} pieces` : 'Add the other pieces';
+    }
+    return `<div class="note multi-note${multiNudged.has(it.id) ? ' nudge' : ''}" role="status" data-multinote="${esc(it.id)}"><b>${esc(head)}</b>${esc(tail)}
+      <span class="multi-btns"><button type="button" class="pill-btn" ${goAttr}>${esc(go)}</button>${extra}${r.kind === 'panels' ? '' : `<button type="button" class="pill-btn" data-multione="${esc(it.id)}">It’s just one piece</button>`}</span></div>`;
   } catch (_) { return ''; }
 };
 const paintMulti = (i) => { try { const box = app.querySelector(`[data-multichk="${i}"]`); if (box) box.innerHTML = multiNotice(i); } catch (_) { /* ignore */ } };
-// Summary for the order: what was flagged and what the customer chose (dismissals let the team check the piece count).
+const multiGid = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+// Summary for the order, one entry per notice (a split's copies share one entry through their group id; two separate "40 prints" never merge).
+// Counts stay structured; only the quoted text is shortened later. Stale answers are dropped: the final text decides, not what was typed before.
 const multiChecks = () => {
   try {
-    const seen = new Set();
-    return S.items.map((it, i) => {
-      const mc = it.multiCheck; if (!mc || !mc.choice) return null;
-      const k = `${mc.choice}|${mc.desc}`; if (mc.choice === 'split' && seen.has(k)) return null; seen.add(k); // a split's copies share one entry
-      return { piece: i + 1, text: mc.text, n: mc.n, choice: mc.choice, description: mc.desc };
-    }).filter(Boolean);
+    const out = []; const groups = new Map();
+    S.items.forEach((it, i) => {
+      const mc = it.multiCheck; const desc = String(it.description || '').trim();
+      if (mc && mc.choice === 'split' && mc.gid) {
+        let g = groups.get(mc.gid);
+        if (!g) { g = { id: mc.gid, piece: i + 1, pieces: 0, choice: 'split', kind: mc.kind || '', n: mc.n, min: mc.min, ...(mc.over ? { over: mc.over } : {}), cap: MAX_PIECES, partial: !!mc.partial, desc: mc.desc, valueTbc: [], members: [] }; groups.set(mc.gid, g); out.push(g); }
+        g.pieces++; g.members.push(i + 1); if (it.valueTbc && !(num(it.value) > 0)) g.valueTbc.push(i + 1);
+        return;
+      }
+      if (mc && (mc.choice === 'one' || mc.choice === 'joined') && mc.desc === desc) { // still the text the customer answered for
+        const r = multiRaw(it);
+        out.push({ id: mc.gid || it.id, piece: i + 1, pieces: 1, choice: mc.choice, kind: mc.kind || '', n: r ? r.n : mc.n, min: r ? r.min : mc.min, desc, valueTbc: [] });
+        return;
+      }
+      const r = multiRaw(it); if (!r || multiIsOwnLabel(it)) return; // single now (or a generated label): nothing to flag
+      out.push({ id: it.id, piece: i + 1, pieces: 1, choice: 'ignored', kind: r.kind, n: r.n, min: r.min, desc, valueTbc: [] });
+    });
+    out.forEach((g) => {
+      if (g.choice === 'split') { g.included = g.pieces; delete g.members; }
+      else g.included = 1;
+    });
+    return window.CADMulti.normalize(out, S.items.length); // what the order holds decides (unclear count with one piece = unanswered; fewer pieces than the text says = held unless "book only these")
   } catch (_) { return []; }
+};
+const multiHold = () => { try { return !!(window.CADMulti && window.CADMulti.needsHold(multiChecks())); } catch (_) { return false; } };
+const multiFlagText = (checks) => { try { return window.CADMulti.flagLine(checks); } catch (_) { return ''; } };
+// What the customer sees while the order waits for the team (Review step, and the piece list).
+function multiHoldCard() {
+  try {
+    const cs = multiChecks().filter((c) => c.choice === 'ignored' || (c.over > 0));
+    const held = cs.filter((c) => c.choice === 'ignored' || !c.partial);
+    const partial = cs.filter((c) => c.over > 0 && c.partial);
+    let h = '';
+    held.forEach((c) => {
+      const idx = c.piece - 1;
+      if (c.choice === 'ignored') {
+        const sug = c.n ? `${c.n} pieces` : 'more than one piece';
+        h += `<div class="card multi-hold" data-multihold="${esc(c.id)}"><h2>Please confirm the piece count</h2>
+          <p class="mini">Piece ${c.piece} says “${esc(String(c.desc).slice(0, 80))}”, which looks like ${esc(sug)}, but it’s entered as 1. Until you confirm, we’ll send this as a quote request so our team can check the count. Nothing is charged until it’s confirmed.</p>
+          <div class="multi-btns"><button type="button" class="pill-btn" data-multione="${esc(c.id)}">It’s just one piece</button><button type="button" class="pill-btn" data-fixpiece="${idx}" data-fixpanel="p${idx}a">Fix this piece</button></div></div>`;
+      } else {
+        const rest = c.over - c.included;
+        const short = !!c.short; // fewer pieces than the description says (not an order-limit overflow)
+        h += `<div class="card multi-hold" data-multihold="${esc(c.id)}"><h2>${short ? `Your description says ${c.over} pieces, but this order has ${c.included}` : `Only ${c.included} of your ${c.over} pieces fit in this online order`}</h2>
+          <p class="mini">${short ? `The other ${rest} ${rest === 1 ? 'isn’t' : 'aren’t'} included in this price. We’ll send this as a quote request so our team can confirm all ${c.over} pieces before anything is charged. You can also add the missing ${rest === 1 ? 'piece' : 'pieces'}, or book just ${c.included === 1 ? 'this one' : `these ${c.included}`} now.` : `The other ${rest} ${rest === 1 ? 'isn’t' : 'aren’t'} included in this price. We’ll send this as a quote request so our team can confirm all ${c.over} pieces before anything is charged. Or you can book just ${c.included === 1 ? 'this one' : `these ${c.included}`} now.`}</p>
+          <div class="multi-btns"><button type="button" class="pill-btn" data-multipartial="${esc(c.id)}">Book only ${c.included === 1 ? 'this one' : `these ${c.included}`}</button><button type="button" class="pill-btn" data-fixpiece="${idx}" data-fixpanel="pieces-more">Review pieces</button></div></div>`;
+      }
+    });
+    partial.forEach((c) => { h += `<div class="note multi-note" data-multipartialnote="${esc(c.id)}"><b>Booking ${c.included} of ${c.over} pieces.</b> The other ${c.over - c.included} ${c.over - c.included === 1 ? 'isn’t' : 'aren’t'} included in this price. <button type="button" class="link" data-multiundopartial="${esc(c.id)}">Send all ${c.over} as a quote request instead</button></div>`; });
+    return h;
+  } catch (_) { return ''; }
+}
+// Pieces whose split left no whole dollars to give them: a way forward that does not need invented values.
+const multiBlankValues = () => S.items.map((it, i) => [it, i]).filter(([it]) => it.valueSplitBlank && !(num(it.value) > 0));
+function multiBlankCard() {
+  try {
+    const b = multiBlankValues(); if (!b.length) return '';
+    const tbc = b.filter(([it]) => it.valueTbc).length;
+    return `<div class="card multi-blank" data-multiblank><h2>${b.length} piece${b.length === 1 ? '' : 's'} need a declared value</h2>
+      <p class="mini">Enter a declared value for each piece, or request a quote if you only know the total.</p>
+      ${tbc === b.length ? '<p class="mini">We’ll send this as a quote request and the team will set these values with you. Nothing is charged until it’s approved.</p><div class="multi-btns"><button type="button" class="pill-btn" data-multivalueundo>I’ll enter the values instead</button></div>'
+        : '<div class="multi-btns"><button type="button" class="pill-btn" data-multivaluequote>Request a quote instead</button></div>'}</div>`;
+  } catch (_) { return ''; }
+}
+const multiItemLabel = (desc, kind, text, k, n, noun) => {
+  let base = String(desc || '').trim();
+  const t = String(text || '').trim();
+  if (kind === 'panels' && t) { // "Triptych, 3 panels" -> "Triptych (panel 2 of 3)"
+    const stem = base.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').replace(/\s+/g, ' ').trim().replace(/^[,;:\-–\s]+|[,;:\-–\s]+$/g, '');
+    const w = noun === 'pieces' ? 'piece' : 'panel';
+    return `${stem || (noun === 'pieces' ? 'Piece' : 'Panel')} (${w} ${k} of ${n})`;
+  }
+  if (t && base.toLowerCase().includes(t.toLowerCase())) {
+    const esc1 = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rest = kind === 'count' ? t.replace(/^(?:\d{1,3}|[a-z]+)\s+(?=\S)/i, '') : ''; // "15 oil paintings" keeps "oil paintings"; "Qty 4", "x3", "Pair of" just drop out
+    base = base.replace(new RegExp(`(?:\\b(?:set|lot|group|series|collection|suite)\\s+of\\s+)?${esc1}${kind === 'pair' ? '\\s*' : ''}`, 'i'), rest);
+  }
+  base = base.replace(/\s+/g, ' ').trim().replace(/^[,;:\-–\s]+|[,;:\-–\s]+$/g, '');
+  return `${base || String(desc || '').trim()} (${k} of ${n})`;
 };
 function multiSplit(id) {
   const idx = S.items.findIndex((x) => x.id === id); if (idx < 0) return;
   const it = S.items[idx]; const r = multiFor(it); if (!r) { render(); return; }
   const desc = String(it.description || '').trim();
-  const n = multiTarget(it, r);
-  it.multiCheck = { desc, text: r.text, n: r.n, choice: 'split' };
+  const cap = multiCap(); const n = multiTarget(it, r);
+  const gid = multiGid();
+  const mc = { gid, desc, text: r.text, n: r.n, min: r.min, kind: r.kind, ...(r.noun ? { noun: r.noun } : {}), choice: 'split' };
+  const asked = r.n && r.n > cap && r.kind !== 'panels' ? r.n : 0; // more than an order can hold: the rest goes to the team
+  if (asked) mc.over = asked;
+  it.multiCheck = mc;
   multiNudged.delete(id);
+  const mixed = r.kind === 'list';
   if (!n || n < 2) {
+    if (asked) { it.multiLabel = ''; persist(); render(); uploadToast(`This order is full. Our team will quote all ${asked} pieces.`); return; }
     // Count unclear: open the Duplicate control so they choose how many.
-    UI.showList = true; saveUi(); dupAsk = id; dupCount = 1; dupPhotos = false; removeAskId = ''; persist(); sub = 'pieces-more'; render();
+    UI.showList = true; saveUi(); dupAsk = id; dupCount = 1; dupPhotos = false; removeAskId = ''; if (mixed) it.multiMixed = true; persist(); sub = 'pieces-more'; render();
     const box = $('#dup-n'); if (box) { box.scrollIntoView({ block: 'center' }); box.focus(); box.select(); }
     return;
   }
-  // Split the declared value evenly (whole dollars, remainder on the first piece); copies get the usual "Check value" tag.
+  // The value split is for identical pieces only. Mixed lists get blank, required entries; panels split the one artwork value; copies are tagged "Check value".
   const v = num(it.value);
-  if (v > 0) { const each = Math.floor(v / n); const first = Math.round((v - each * (n - 1)) * 100) / 100; it.value = String(each); it.multiFirstValue = String(first); }
+  if (!mixed && v > 0) { const each = Math.floor(v / n); const first = Math.round((v - each * (n - 1)) * 100) / 100; it.value = String(each); it.multiFirstValue = String(first); }
   UI.showList = true; saveUi(); dupCount = n - 1; dupPhotos = false;
-  createCopies(id);
-  if (v > 0) { const src = S.items.find((x) => x.id === id); if (src) { src.value = src.multiFirstValue; delete src.multiFirstValue; src.checkValue = true; } S.items.forEach((x) => { delete x.multiFirstValue; }); persist(); render(); }
-  else S.items.forEach((x) => { delete x.multiFirstValue; });
+  createCopies(id, { quiet: true });
+  const i0 = S.items.findIndex((x) => x.id === id);
+  const group = S.items.slice(i0, i0 + n);
+  group.forEach((x, k) => {
+    x.multiCheck = { ...mc };
+    if (mixed) { // different pieces: nothing is copied except what the customer typed, and each piece must be described on its own
+      const fresh = emptyItem(); const keepId = x.id;
+      Object.keys(fresh).forEach((key) => { x[key] = fresh[key]; }); x.id = keepId; x.multiCheck = { ...mc };
+      x.description = ''; x.typePending = true; x.multiMixed = true; x.multiLabel = '';
+      x.multiHint = `From your list: “${desc.slice(0, 120)}”${v > 0 ? ` (you entered ${fmt(v)} for all ${n}; please enter each piece’s own value)` : ''}. Describe this piece.`;
+      x.checkValue = false;
+    } else {
+      const label = multiItemLabel(desc, r.kind, r.text, k + 1, n, r.noun); x.description = label; x.multiLabel = label;
+      if (r.kind === 'panels') x.artworkId = gid;
+    }
+  });
+  if (!mixed && v > 0) {
+    const src = S.items[i0]; if (src) { src.value = src.multiFirstValue; }
+    // A tiny total can round down to $0 each: leave those values blank (a value is required) and still tag every piece "Check value".
+    group.forEach((x) => { x.checkValue = true; if (!(num(x.value) > 0)) { x.value = ''; x.valueSplitBlank = true; } });
+  }
+  S.items.forEach((x) => { delete x.multiFirstValue; });
+  persist(); render();
+  const first = app.querySelector(`[data-piece-id="${group[0].id}"]`); if (first) first.scrollIntoView({ block: 'center' });
+  uploadToast(asked ? `${n} pieces added. Only ${n} of your ${asked} fit in this online order; the other ${asked - n} aren’t included, and our team will confirm them.` : mixed ? `${n} pieces added. Describe each one and choose its type.` : `${n} pieces added. Check each copy’s size and value.`);
 }
 function multiOne(id) {
+  const it = S.items.find((x) => x.id === id) || S.items.find((x) => x.multiCheck && x.multiCheck.gid === id); if (!it) return;
+  const r = multiRaw(it);
+  if (r) it.multiCheck = { gid: multiGid(), desc: String(it.description || '').trim(), text: r.text, n: r.n, min: r.min, kind: r.kind, choice: 'one' };
+  multiNudged.delete(id); persist();
+  const box = app.querySelector(`[data-multinote="${id}"]`); if (box) box.remove();
+  if (app.querySelector('[data-multihold]')) render();
+}
+function multiJoined(id) {
   const it = S.items.find((x) => x.id === id); if (!it) return;
-  const r = multiFor(it);
-  if (r) it.multiCheck = { desc: String(it.description || '').trim(), text: r.text, n: r.n, choice: 'one' };
+  const r = multiRaw(it);
+  if (r) it.multiCheck = { gid: multiGid(), desc: String(it.description || '').trim(), text: r.text, n: r.n, kind: r.kind, choice: 'joined' };
   multiNudged.delete(id); persist();
   const box = app.querySelector(`[data-multinote="${id}"]`); if (box) box.remove();
 }
+function multiPartial(gid, on) {
+  S.items.forEach((x) => { if (x.multiCheck && x.multiCheck.gid === gid) x.multiCheck.partial = !!on; });
+  persist(); render();
+}
+function multiValueQuote(on) {
+  const blank = multiBlankValues(); const gids = new Set(blank.map(([it]) => it.multiCheck && it.multiCheck.gid).filter(Boolean));
+  blank.forEach(([it]) => { it.valueTbc = !!on; if (on) it.checkValue = false; else if (it.valueSplitBlank) it.checkValue = true; });
+  // The other pieces of the same split keep no "Check value" tag while the team sets the values (a quote needs no confirmation of a value they will set); undo puts it back.
+  S.items.forEach((it) => {
+    if (!(it.multiCheck && gids.has(it.multiCheck.gid))) return;
+    if (on && it.checkValue) { it.checkValue = false; it.checkValueWas = true; }
+    else if (!on && it.checkValueWas) { it.checkValue = true; delete it.checkValueWas; }
+  });
+  if (on) { S.quoteViaValues = !S.quoteOnly; S.quoteOnly = true; } else { S.quoteOnly = false; S.quoteViaValues = false; }
+  persist(); render();
+}
+// Quote mode that was turned on only because the customer did not know each value: once every value is filled in, go back to a normal payable order.
+function multiQuoteRelease() {
+  try {
+    if (!S.quoteViaValues) return;
+    if (S.items.some((it) => it.valueTbc && !(num(it.value) > 0))) return;
+    S.quoteOnly = false; S.quoteViaValues = false;
+    S.items.forEach((it) => { delete it.valueTbc; delete it.checkValueWas; });
+    persist(); setTimeout(() => uploadToast('All values are in, so this is a regular order again.'), 0);
+  } catch (_) { /* ignore */ }
+}
 app.addEventListener('click', (e) => {
   try {
-    const t = e.target.closest && e.target.closest('[data-multisplit],[data-multione]'); if (!t) return;
-    if (t.dataset.multisplit) multiSplit(t.dataset.multisplit); else multiOne(t.dataset.multione);
+    const t = e.target.closest && e.target.closest('[data-multisplit],[data-multione],[data-multijoined],[data-multipartial],[data-multiundopartial],[data-multivaluequote],[data-multivalueundo]'); if (!t) return;
+    if (t.dataset.multisplit) multiSplit(t.dataset.multisplit);
+    else if (t.dataset.multione) multiOne(t.dataset.multione);
+    else if (t.dataset.multijoined) multiJoined(t.dataset.multijoined);
+    else if (t.dataset.multipartial) multiPartial(t.dataset.multipartial, true);
+    else if (t.dataset.multiundopartial) multiPartial(t.dataset.multiundopartial, false);
+    else if (t.dataset.multivaluequote != null) multiValueQuote(true);
+    else if (t.dataset.multivalueundo != null) multiValueQuote(false);
   } catch (_) { /* fall back to the normal form */ }
 });
 const itemKey = () => S.items.map((i) => itemPhotoReason(i) + (num(i.value) > 50000 ? 2 : num(i.value) > 0 ? 1 : 0)).join('|');
@@ -3042,6 +3226,7 @@ app.addEventListener('click', async (e) => {
   const itc = t.closest('[data-itemtype]');
   if (itc) {
     const it = S.items[+itc.dataset.itemtype]; const v = t.dataset.v;
+    it.typePending = false;
     if (it.type !== v) { it.type = v; it.furnitureKind = v === 'decor' ? decorKinds()[0] : v === 'furniture' ? (CFG.pricing.furnitureKinds || [])[0] : it.furnitureKind; cleanFraming(it); }
     persist(); render(); return;
   }
@@ -3051,7 +3236,7 @@ app.addEventListener('click', async (e) => {
     if (it.weightUnsure) it.weight = '';
     persist(); render(); return;
   }
-  if (t.id === 'addItem') { returnToList = false; S.items.push(emptyItem()); persist(); sub = `p${S.items.length - 1}a`; render(); return; }
+  if (t.id === 'addItem') { if (S.items.length >= MAX_PIECES) { uploadToast(`An online order holds up to ${MAX_PIECES} pieces. For more, email ${QUOTE_EMAIL()} for a quote.`); return; } returnToList = false; S.items.push(emptyItem()); persist(); sub = `p${S.items.length - 1}a`; render(); return; }
   // Remove asks first; the quote recalculates right away. Labels renumber, the internal id never changes.
   if (t.dataset.removeask != null) { if (S.items.length > 1) { removeAskId = t.dataset.removeask; dupAsk = null; sub = 'pieces-more'; render(); const row = app.querySelector(`[data-piece-id="${removeAskId}"]`); if (row) row.scrollIntoView({ block: 'center' }); } return; }
   if (t.dataset.removeno != null) { removeAskId = ''; render(); return; }
@@ -3065,8 +3250,8 @@ app.addEventListener('click', async (e) => {
   if (t.dataset.dupcancel != null) { dupAsk = null; render(); return; }
   if (t.dataset.dupgo != null) { createCopies(t.dataset.dupgo); return; }
   if (t.dataset.pcopen != null) { const k = t.dataset.pcopen; if (openRows.has(k)) openRows.delete(k); else openRows.add(k); render(); return; }
-  if (t.dataset.valall != null) { S.items.forEach((it) => { it.checkValue = false; }); persist(); render(); return; }
-  if (t.dataset.valok != null) { const it = S.items.find((x) => x.id === t.dataset.valok); if (it) { it.checkValue = false; persist(); render(); } return; }
+  if (t.dataset.valall != null) { S.items.forEach((it) => { if (num(it.value) > 0) it.checkValue = false; }); persist(); render(); return; } // a piece with no value yet keeps its tag until the customer enters one
+  if (t.dataset.valok != null) { const it = S.items.find((x) => x.id === t.dataset.valok); if (it) { if (num(it.value) > 0) it.checkValue = false; persist(); render(); } return; }
   if (t.dataset.fixpiece != null) { returnToList = true; step = 0; sub = t.dataset.fixpanel || `p${t.dataset.fixpiece}a`; keepAttempt = true; render(); return; }
   if (t.dataset.same) {
     const a = S[t.dataset.same];

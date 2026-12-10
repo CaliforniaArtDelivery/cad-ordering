@@ -563,5 +563,6 @@ details.handling .handling-body .toggle{padding-bottom:0}
 /* multi-item check (Dec 9 2026) */
 .multi-note{margin:4px 0 12px;color:#5a4300;background:#fff6dc;border:1px solid #edd9a0}
 .multi-note.nudge{border-color:#c79a2b;box-shadow:0 0 0 3px rgba(199,154,43,.25)}
+.multi-hold h2{margin:0 0 6px} /* round 3d: no 28px gap above the hold card heading (the global h2 top margin) */
 .multi-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .multi-btns .pill-btn{flex:1 1 auto;white-space:normal;text-align:center}

@@ -35,10 +35,67 @@ const HUNG_PAL = ['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mir
 const isHungPal = (it) => !!(it && (HUNG_PAL.includes(it.kind) || /^(painting|photograph|print|drawing|canvas|poster|wall art)/i.test(String(it.kind || ''))));
 const hungPalItems = () => S.items.filter(isHungPal);
 const track = (name, extra) => { try { fetch('/api/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, ...(extra || {}) }) }); } catch (_) { /* ignore */ } };
+// Multi-item check (custom item name only; catalog pieces are picked, not typed). A name that reads like several pieces gets a notice.
+// A kept-as-one answer goes to the team as CHECK PIECE COUNT; a skipped notice sends the order down the quote-request path (the team confirms
+// the count before anything is charged). Qty tops out at 99 PER LINE (client and server), not per order: more pieces simply take another line.
+// Everything here is wrapped: a failure never blocks an order.
+const MULTI_LINE_MAX = 99;
+const multiGid = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const multiChecks = () => {
+  try {
+    const out = []; const groups = new Map();
+    S.items.forEach((i, k) => {
+      const mc0 = i.multiCheck; if (!mc0) return;
+      const qn = Math.max(1, Number(i.qty) || 1); const mc = mc0.choice === 'ignored' && qn > 1 ? { ...mc0, choice: 'split' } : mc0; // the customer raised the Qty themselves: counted
+      if (mc.choice === 'split') {
+        let g = groups.get(mc.gid);
+        if (!g) { g = { id: mc.gid, piece: k + 1, pieces: 0, choice: 'split', kind: mc.kind || '', n: mc.n, min: mc.min, cap: MULTI_LINE_MAX, included: 0, partial: !!mc.partial, desc: mc.desc, valueTbc: [] }; groups.set(mc.gid, g); out.push(g); }
+        g.pieces++; g.included += qn; return;
+      }
+      out.push({ id: mc.gid, piece: k + 1, pieces: 1, choice: mc.choice, kind: mc.kind || '', n: mc.n, min: mc.min, included: qn, cap: MULTI_LINE_MAX, desc: mc.desc, valueTbc: [] });
+    });
+    return window.CADMulti ? window.CADMulti.normalize(out, null, { perLine: true }) : out; // 99 is a per-line Qty limit (customers add lines), so the order's total Qty is never compared to it // what the order holds decides: fewer pieces than the text says, or an unclear count with one piece, waits for the team
+  } catch (_) { return []; }
+};
+const multiHold = () => { try { return !!(window.CADMulti && window.CADMulti.needsHold(multiChecks())); } catch (_) { return false; } };
+const multiPayload = () => {
+  try {
+    const cs = multiChecks(); if (!cs.length) return {};
+    const out = { multi_item_checks: cs };
+    if (window.CADMulti.flagged(cs).length) { out.multi_item_dismissed = true; out.multi_item_text = window.CADMulti.flagLine(cs, { label: 'Item' }); }
+    return out;
+  } catch (_) { return {}; }
+};
+// Shown above the button while the order waits for the team (a skipped notice).
+const multiHoldHtml = () => {
+  try {
+    const cs = multiChecks();
+    let h = cs.filter((c) => c.choice === 'ignored').map((c) => {
+      const sug = c.n ? `${c.n} pieces` : 'more than one piece';
+      const canQty = c.n && c.n > 1 && c.n <= MULTI_LINE_MAX && /^(count|set|pair|times|qty)$/.test(c.kind);
+      return `<div class="multi-note multi-hold" role="status" data-pmultihold="${esc(c.id)}"><b>Please confirm the piece count.</b> Item ${c.piece} says “${esc(String(c.desc).slice(0, 80))}”, which looks like ${esc(sug)}, but it’s entered as 1. Until you confirm, we’ll send this as a quote request so our team can check the count. Nothing is charged until it’s confirmed.
+        <span class="multi-btns"><button type="button" class="btn ghost" data-pmultione="${esc(c.id)}">It’s just one item</button>${canQty ? `<button type="button" class="btn ghost" data-pmultiqty="${esc(c.id)}" data-n="${c.n}">Set Qty to ${c.n}</button>` : ''}<button type="button" class="btn ghost" data-pmultiedit="${esc(c.id)}">Edit this item</button></span></div>`;
+    }).join('');
+    // Fewer pieces than the description says (Qty lowered, or lines removed): held until the customer adds them back or books only those on purpose.
+    // 99 is the limit PER LINE, so the way to add more is a higher Qty (up to 99) or another line for the rest.
+    h += cs.filter((c) => c.choice !== 'ignored' && c.over > 0 && !c.partial && c.short).map((c) => {
+      const rest = c.over - c.included;
+      const fix = c.over <= MULTI_LINE_MAX ? `Raise the Qty to ${c.over} or add another line for the rest` : `One line holds up to ${MULTI_LINE_MAX}, so use a Qty of ${MULTI_LINE_MAX} and add another line for the rest`;
+      return `<div class="multi-note multi-hold" role="status" data-pmultihold="${esc(c.id)}"><b>Your description says ${c.over} pieces, but this order has ${c.included}.</b> Item ${c.piece} says “${esc(String(c.desc).slice(0, 80))}”. ${fix}, or book just ${c.included === 1 ? 'this one' : `these ${c.included}`}. Until then we’ll send this as a quote request so our team can confirm all ${c.over} before anything is charged.
+        <span class="multi-btns"><button type="button" class="btn ghost" data-pmultiqty="${esc(c.id)}" data-n="${c.over}">${c.over <= MULTI_LINE_MAX ? `Set Qty to ${c.over}` : `Make this ${c.over} pieces`}</button><button type="button" class="btn ghost" data-pmultipartial="${esc(c.id)}">Book only ${c.included === 1 ? 'this one' : `these ${c.included}`}</button><button type="button" class="btn ghost" data-pmultiedit="${esc(c.id)}">Edit this item</button></span></div>`;
+    }).join('');
+    // More pieces than the form can book online (not fixable here): always a quote request, so the order never sits held with no explanation.
+    h += cs.filter((c) => c.choice !== 'ignored' && c.over > 0 && !c.partial && !c.short).map((c) => `<div class="multi-note multi-hold" role="status" data-pmultihold="${esc(c.id)}"><b>${c.over} pieces is more than we can book online.</b> Item ${c.piece} says “${esc(String(c.desc).slice(0, 80))}”. We’ll send this as a quote request so our team can confirm the full count and the price. Nothing is charged until it’s confirmed. You can also book just ${c.included === 1 ? 'the one' : `the ${c.included}`} in this order.
+        <span class="multi-btns"><button type="button" class="btn ghost" data-pmultipartial="${esc(c.id)}">Book only ${c.included === 1 ? 'this one' : `these ${c.included}`}</button><button type="button" class="btn ghost" data-pmultiedit="${esc(c.id)}">Edit this item</button></span></div>`).join('');
+    h += cs.filter((c) => c.over > 0 && c.partial).map((c) => `<div class="multi-note" role="status" data-pmultipartialnote="${esc(c.id)}"><b>Booking ${c.included} of ${c.over} pieces.</b> The other ${c.over - c.included} ${c.over - c.included === 1 ? 'isn’t' : 'aren’t'} included in this price. <button type="button" class="link" data-pmultiundo="${esc(c.id)}">Send all ${c.over} as a quote request instead</button></div>`).join('');
+    return h;
+  } catch (_) { return ''; }
+};
 const payload = (payMode = 'now') => ({
+  ...multiPayload(),
   payer: S.payer, payMode: payMode === 'later' ? 'now' : payMode, ...(payMode === 'later' ? { payLater: { method: S.payLaterMethod } } : {}), service: (S.service === 'delivery_install' || S.installUpsell === 'ask') ? 'delivery_install' : 'pickup_delivery',
   placedBy: { name: S.placedBy, other: S.placedOther }, pickupLocation: S.pickup, courtesy: S.courtesy, ...(S.unlocked ? { pin: S.pin } : {}),
-  items: S.items.map((i) => ({ name: i.name, kind: i.kind, qty: i.qty, catalogId: i.catalogId, custom: !!i.custom, w: i.w, h: i.h, value: i.value, ...(i.custom ? { d: i.d, weight: i.weight, weightUnsure: !!i.weightUnsure, photos: i.photos || [], photoLater: !!i.photoLater } : {}), ...(isHungPal(i) ? { hardware: i.hardware || '', hangHeight: i.hangHeight || '', hangWhere: i.hangWhere || '', hangWhereOther: i.hangWhereOther || '', centerHeight: i.centerHeight || '' } : {}) })),
+  items: S.items.map((i) => ({ name: i.name, kind: i.kind, qty: i.qty, catalogId: i.catalogId, custom: !!i.custom, w: i.w, h: i.h, value: i.value, ...(i.custom && i.multiCheck && i.multiCheck.gid && (i.multiCheck.choice === 'split' || (i.multiCheck.choice === 'ignored' && (Number(i.qty) || 1) > 1)) ? { splitGid: i.multiCheck.gid } : {}), ...(i.custom ? { d: i.d, weight: i.weight, weightUnsure: !!i.weightUnsure, photos: i.photos || [], photoLater: !!i.photoLater } : {}), ...(isHungPal(i) ? { hardware: i.hardware || '', hangHeight: i.hangHeight || '', hangWhere: i.hangWhere || '', hangWhereOther: i.hangWhereOther || '', centerHeight: i.centerHeight || '' } : {}) })),
   delivery: { ...delivery(), wallType: S.wallType || '' }, access: needsDeliveryAccess() ? access() : { mode: 'ground', hours: ($('#aHours') && $('#aHours').value.trim()) || '' },
   dedicatedPickup: !!S.dedicatedPickup, dedicatedDelivery: !!S.dedicatedDelivery, customDate: !!S.customDate,
   schedule: { date: S.pickupDate, deliveryDate: S.deliveryDate, customDateNote: S.customDateNote },
@@ -124,6 +181,10 @@ function addFromCatalog(key) {
   itemsChanged(true);
 }
 const VALUE_PROTECTION_LINE = "Declared value protection: 1% of this piece's declared value";
+// Panels that travel and hang separately are one artwork: the customer gives its value once and each panel carries an even share (never the whole value times the count).
+const panelTotal = (i) => !!(i && i.custom && i.multiCheck && i.multiCheck.kind === 'panels' && i.multiCheck.choice === 'split' && (i.qty || 1) > 1);
+const syncPanelValue = (i) => { if (!panelTotal(i)) return; const t = num(i.valueTotal); i.value = t > 0 ? String(Math.round((t / i.qty) * 100) / 100) : ''; };
+const panelHint = (i) => `Enter the value of the whole artwork once. We divide it across the ${i.qty} panels${num(i.value) > 0 ? ` ($${Math.round(num(i.value) * 100) / 100} each)` : ''}. ${VALUE_PROTECTION_LINE}`;
 const valueHint = (it) => (num((it && it.value) || 0) > 50000 ? 'The value of this one piece.' : VALUE_PROTECTION_LINE);
 function renderItems() {
   const box = $('#items');
@@ -139,14 +200,21 @@ function renderItems() {
         </div>
         ${i.custom ? `<div class="cspec">${[i.w && i.d && i.h ? `<b>${esc(i.w)} × ${esc(i.d)} × ${esc(i.h)} in</b>` : '', i.weightUnsure ? 'weight not sure' : i.weight ? `<b>~${esc(i.weight)} lb</b>` : '', (i.photos || []).length ? `${i.photos.length} photo${i.photos.length > 1 ? 's' : ''}` : i.photoLater ? 'photo to follow' : ''].filter(Boolean).join(' · ')}</div>` : ''}
         ${isMirror(i.kind) && !i.custom ? `<div class="dims">Face size, optional: <input data-f="w" value="${esc(i.w)}" inputmode="numeric" placeholder="W"> × <input data-f="h" value="${esc(i.h)}" inputmode="numeric" placeholder="H"> in</div>` : ''}
-        <div class="dims">Declared value $ <input data-f="value" value="${esc(i.value || '')}" inputmode="decimal" placeholder="e.g. 2500" aria-label="Declared value for ${esc(i.name)}"></div>
-        <p class="info-note" data-valhint>${esc(valueHint(i))}</p>
+        ${panelTotal(i) ? `<div class="dims">Declared value of the whole artwork $ <input data-f="valueTotal" value="${esc(i.valueTotal || '')}" inputmode="decimal" placeholder="e.g. 3000" aria-label="Declared value of the whole artwork, all ${i.qty} panels, for ${esc(i.name)}"></div>
+        <p class="info-note" data-valhint>${esc(panelHint(i))}</p>`
+        : `<div class="dims">Declared value $ <input data-f="value" value="${esc(i.value || '')}" inputmode="decimal" placeholder="e.g. 2500" aria-label="Declared value for ${esc(i.name)}"></div>
+        <p class="info-note" data-valhint>${esc(valueHint(i))}</p>`}
         ${i.custom && i.weightUnsure ? `<p class="mini">Price may be adjusted once the actual weight is confirmed; we’ll get your approval before charging any additional fees.</p>` : ''}
         ${isMirror(i.kind) ? `<p class="mini">Mirrors and works on panel are often heavier than they look.</p>` : ''}
         <div class="rmrow"><button type="button" class="rm" data-rm="1" aria-label="Remove ${esc(i.name)}"><span aria-hidden="true">✕</span> Remove</button></div>
       </div></div>`;
-  }).join('');
+  }).join('') + `<div data-multiholds>${itemsStepHolds()}</div>`;
 }
+// Round 3d: the hold cards live in the Items step; on Review & pay the same cards are drawn above the button, so the (hidden) Items copy is left empty there. Two copies of one card would answer to the same buttons.
+const onReviewStep = () => { try { return visibleSteps()[stepI] === 'review'; } catch (_) { return false; } };
+const itemsStepHolds = () => (onReviewStep() ? '' : multiHoldHtml());
+const reviewStepHolds = () => (onReviewStep() ? multiHoldHtml() : '');
+const refreshHolds = () => { try { const h = document.querySelector('#items [data-multiholds]'); if (h) h.innerHTML = itemsStepHolds(); const r = document.querySelector('[data-sumholds]'); if (r) r.innerHTML = reviewStepHolds(); } catch (_) { /* ignore */ } };
 function itemsChanged(rerenderRows) {
   if (rerenderRows) renderItems();
   renderCatalog();
@@ -267,7 +335,7 @@ function clearStaff() {
 const payerInfo = () => (S.payer === 'palomas' ? { name: "Paloma's Home Furnishings", email: CFG.pay.partnerEmail } : { name: delivery().name, email: delivery().email });
 function payerLineHtml() { const p = payerInfo(); return p.name || p.email ? `Payer: <b>${esc(p.name || '—')}</b>${p.email ? ' · ' + esc(p.email) : ''}` : 'Payer: fill in the client name and email above.'; }
 const isHeavyReview = () => !!(S.quote && S.quote.special && S.quote.review === 'heavy');
-const isQuoteRequest = () => !!(isHeavyReview() || outOfState() || (S.quote && S.quote.special) || S.customDate || S.quoteOnly || (S.avail && (S.avail.requestQuote || S.avail.unverified || S.avail.calendarUnavailable || S.avail.quote)));
+const isQuoteRequest = () => !!(multiHold() || isHeavyReview() || outOfState() || (S.quote && S.quote.special) || S.customDate || S.quoteOnly || (S.avail && (S.avail.requestQuote || S.avail.unverified || S.avail.calendarUnavailable || S.avail.quote)));
 function shippingButton() {
   const custom = !!S.customDate;
   const label = S.submitting ? 'Sending…' : isHeavyReview() ? 'Send for team review' : custom ? 'Send date request' : (outOfState() || (S.quote && S.quote.special)) ? 'Request shipping quote' : 'Send quote request';
@@ -349,13 +417,14 @@ function renderSummary() {
     if (S.installUpsell !== 'ask') html += `<div class="sl big rule"><span>${esc(q.totalLabel || 'Total')}</span><span class="a">${q.standard !== q.total ? `<s>${usd(q.standard)}</s>` : ''}${usd(q.total)}</span></div>`;
     html += staffBlock(q);
     if (q.notes && q.notes.length) html += q.notes.filter((n) => !/access/i.test(n)).map((n) => `<p class="mini">${esc(n)}</p>`).join('');
-    barTotal.textContent = S.quoteBusy ? 'Updating…' : usd(q.total);
+    barTotal.textContent = S.quoteBusy ? 'Updating…' : isQuoteRequest() ? usd(0) : usd(q.total); // a quote request charges nothing now: the bar says $0 due now, not the estimate
   }
+  { const bl = $('#barTot .bar-l'); if (bl) bl.textContent = !q.special && isQuoteRequest() ? 'Due now' : 'Total'; }
   $('#barTot').hidden = false;
   const errs = S.showErrors ? problems() : [];
   if (errs.length) html += `<div class="errs" role="alert"><b>Still needed:</b>${errs.map((e) => esc(e.msg)).join(' · ')}</div>`;
   if (q.includesDedicated && !S.customDate) html += `<p class="mini">Includes a dedicated trip.</p>`;
-  if (S.installUpsell !== 'ask') html += isQuoteRequest() ? shippingButton() : payBlock(q);
+  if (S.installUpsell !== 'ask') html += isQuoteRequest() ? `<div data-sumholds>${reviewStepHolds()}</div>` + shippingButton() : payBlock(q);
   box.innerHTML = html;
 }
 
@@ -835,6 +904,7 @@ function showStep(i, { push = true } = {}) {
   const goingBack = palLastIndex >= 0 && i < palLastIndex;
   stepI = i; stepReady = true;
   const id = visibleSteps()[i], isLast = id === 'review';
+  refreshHolds(); // the Items step shows its hold cards, Review & pay shows its own (never both)
   document.querySelectorAll('[data-step]').forEach((el) => { el.hidden = el.dataset.step !== id; });
   $('#main').classList.toggle('single', !isLast);
   document.body.classList.toggle('compact', i > 0);
@@ -1130,6 +1200,76 @@ function bind() {
   ['#cKind', '#cL', '#cW', '#cH'].forEach((id) => $(id).addEventListener('input', () => { syncCustomWeight(); syncCustomPhoto(); }));
   $('#cKind').addEventListener('change', () => { syncCustomWeight(); syncCustomPhoto(); });
   syncCustomWeight(); syncCustomPhoto();
+  // ---- multi-item check on the custom item name (Dec 9 2026; round 2) ----
+  const multi = { desc: '', choice: '', nudged: false, plan: null, n: null, kind: '' };
+  const multiRaw = () => {
+    try {
+      const n = $('#cName').value.trim();
+      if (!n || !window.CADMulti) return null;
+      return window.CADMulti.detect(n, { skipSets: !isHungPal({ kind: $('#cKind').value }) }); // furniture and accents already take "set of" and pairs as one item
+    } catch (_) { return null; }
+  };
+  const multiFor = () => { const n = $('#cName').value.trim(); if (multi.choice && multi.desc === n) return null; return multiRaw(); }; // already answered for this exact text
+  const wordN = (n) => (['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][n] || String(n));
+  const lineSplit = (n) => { const out = []; for (let left = n; left > 0; left -= MULTI_LINE_MAX) out.push(Math.min(left, MULTI_LINE_MAX)); return out; };
+  const paintMulti = () => {
+    try {
+      const box = $('#cMulti'); if (!box) return;
+      const r = multiFor();
+      if (!r) { box.innerHTML = ''; return; }
+      let head, tail, go = '', extra = '', one = '<button type="button" class="btn ghost" data-multione>It’s just one piece</button>';
+      if (r.kind === 'panels') {
+        if (r.noun === 'pieces') { head = `This looks like a ${r.n}-piece item.`; tail = ` Do the ${wordN(r.n)} pieces stay joined together as one, or will we deliver and hang them separately?`; }
+        else { head = `This looks like ${r.n} panels.`; tail = ` Are the ${wordN(r.n)} panels joined together, or will we deliver and hang them separately?`; }
+        go = `Separate: ${r.n} pieces`; extra = '<button type="button" class="btn ghost" data-multijoined>Joined: 1 piece</button>'; one = '';
+      } else if (r.kind === 'list') { // different items: never one Qty row with a shared size
+        head = r.n ? `Looks like this may be ${r.n} different items.` : 'Looks like this may be more than one item.';
+        tail = ' Each item needs its own size and weight, so please add them one at a time.'; go = 'I’ll add them one at a time';
+      } else if (r.n && r.n >= 1000) { // too many for an online order: the team quotes it
+        head = `Looks like this may be ${r.n} pieces.`; tail = ' That is more than we can add online, so we’ll send it as a quote request and our team will confirm the full count and the price.'; go = 'Send as a quote request';
+      } else if (r.n && r.n > 1) {
+        const lines = lineSplit(r.n);
+        head = `Looks like this may be ${r.n} pieces.`;
+        tail = lines.length > 1 ? ` One line holds up to ${MULTI_LINE_MAX}, so we’ll add them as ${lines.length} lines (${lines.join(' + ')}).` : ' Each piece needs its own entry so we can price and protect it correctly.';
+        go = `Make this ${r.n} pieces`;
+      } else { head = 'Looks like this may be more than one piece.'; tail = ' Each piece needs its own entry so we can price and protect it correctly.'; go = 'Add them one at a time'; }
+      box.innerHTML = `<div class="multi-note${multi.nudged ? ' nudge' : ''}" role="status" data-multinote><b>${esc(head)}</b>${esc(tail)}
+        <span class="multi-btns"><button type="button" class="btn ghost" data-multisplit>${esc(go)}</button>${extra}${one}</span></div>`;
+    } catch (_) { /* ignore */ }
+  };
+  $('#cName').addEventListener('input', () => { if (multi.desc !== $('#cName').value.trim()) { multi.nudged = false; multi.plan = null; } paintMulti(); });
+  $('#cKind').addEventListener('change', paintMulti);
+  $('#cMulti').addEventListener('click', (e) => {
+    try {
+      const b = e.target.closest('[data-multisplit],[data-multione],[data-multijoined]'); if (!b) return;
+      const n = $('#cName').value.trim(); const r = multiFor();
+      if (b.hasAttribute('data-multione') || b.hasAttribute('data-multijoined')) { if (r) { multi.desc = n; multi.choice = b.hasAttribute('data-multijoined') ? 'joined' : 'one'; multi.n = r.n; multi.kind = r.kind; } multi.nudged = false; paintMulti(); return; }
+      if (r && r.n && r.n >= 1000 && r.kind !== 'list') { multi.plan = { lines: [1], n: r.n, kind: r.kind, lead: 0, hold: true }; $('#cAdd').click(); return; }
+      if (r && r.n && r.n > 1 && r.kind !== 'list') { multi.plan = { lines: r.kind === 'panels' ? [r.n] : lineSplit(r.n), n: r.n, kind: r.kind, lead: r.kind === 'count' ? r.n : 0 }; $('#cAdd').click(); return; } // Qty N lines; size, weight and type are shared by those pieces
+      const f = $('#cName'); f.focus(); f.select(); // mixed list or unclear count: they add the pieces one at a time
+    } catch (_) { /* fall back to the normal form */ }
+  });
+  // The held-for-the-team note above the quote button (a skipped notice): confirm one item, set the quantity, or edit the item.
+  document.addEventListener('click', (e) => {
+    try {
+      const b = e.target.closest && e.target.closest('[data-pmultione],[data-pmultiqty],[data-pmultiedit],[data-pmultipartial],[data-pmultiundo]'); if (!b) return;
+      const id = b.dataset.pmultione || b.dataset.pmultiqty || b.dataset.pmultiedit || b.dataset.pmultipartial || b.dataset.pmultiundo;
+      const it = S.items.find((x) => x.multiCheck && x.multiCheck.gid === id); if (!it) return;
+      if (b.dataset.pmultione) { it.multiCheck.choice = 'one'; renderItems(); scheduleQuote(); return; }
+      if (b.dataset.pmultipartial || b.dataset.pmultiundo) { it.multiCheck.partial = !!b.dataset.pmultipartial; renderItems(); scheduleQuote(); return; }
+      if (b.dataset.pmultiqty) {
+        // Add the missing pieces: raise the Qty on the lines of this item (up to 99 each), then add extra lines for the rest (same details). Never removes anything.
+        const want = Math.max(1, Number(b.dataset.n) || 1); it.multiCheck.choice = 'split';
+        const grp = S.items.filter((x) => x.multiCheck && x.multiCheck.gid === id);
+        let need = want - grp.reduce((a, x) => a + Math.max(1, Number(x.qty) || 1), 0);
+        grp.forEach((x) => { const q = Math.max(1, Number(x.qty) || 1); const add = Math.max(0, Math.min(MULTI_LINE_MAX - q, need)); x.qty = q + add; need -= add; syncPanelValue(x); });
+        const lastG = grp[grp.length - 1]; let at = S.items.indexOf(lastG);
+        while (need > 0 && S.items.length < 60) { const q = Math.min(MULTI_LINE_MAX, need); need -= q; S.items.splice(++at, 0, { ...lastG, uid: uid++, qty: q, catalogId: 'custom-' + uid }); }
+        itemsChanged(true); return;
+      }
+      S.items.splice(S.items.indexOf(it), 1); itemsChanged(true); const f = $('#cName'); if (f) { f.value = it.name; f.focus(); f.dispatchEvent(new Event('input')); f.scrollIntoView({ block: 'center' }); }
+    } catch (_) { /* ignore */ }
+  });
   $('#cAdd').addEventListener('click', async () => {
     const n = $('#cName').value.trim(); const err = $('#cErr'); const bad = [];
     const mark = (id, isBad) => { $(id).classList.toggle('bad', isBad); if (isBad) bad.push(id); };
@@ -1144,6 +1284,17 @@ function bind() {
       const f = $(bad[0]); if (f && f.focus) f.focus({ preventScroll: true }); return;
     }
     err.hidden = true;
+    let mchk = null; let lines = [1];
+    try {
+      const r = multiFor();
+      if (r && !multi.plan && !multi.nudged) { // first Add on a name that reads like several pieces: show the notice and hold once
+        multi.nudged = true; paintMulti(); const nb = $('#cMulti [data-multinote]'); if (nb) { nb.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+      }
+      const gid = multiGid();
+      if (r && multi.plan) { mchk = { gid, desc: n.slice(0, 200), text: r.text, n: r.n, min: r.min, kind: r.kind, choice: 'split' }; lines = multi.plan.lines; }
+      else if (r) mchk = { gid, desc: n.slice(0, 200), text: r.text, n: r.n, min: r.min, kind: r.kind, choice: 'ignored' }; // a second Add without answering: the order waits for the team
+      else if (multi.choice && multi.desc === n) mchk = { gid, desc: n.slice(0, 200), text: n, n: multi.n, kind: multi.kind, choice: multi.choice };
+    } catch (_) { mchk = null; lines = [1]; }
     let photos = [];
     if (files.length) {
       const fd = new FormData(); files.slice(0, 10).forEach((f) => fd.append('photos', f));
@@ -1153,9 +1304,14 @@ function bind() {
       if (!photos.length && !$('#cLater').checked) { err.hidden = false; err.textContent = 'The photo didn’t upload. Try again, or tick “I’ll send a photo”.'; return; }
     }
     S.undo = null;
-    S.items.push({ uid: uid++, name: n, kind: kind.value, qty: 1, catalogId: 'custom-' + uid, custom: true, thumb: '', dims: '', w: String(cNum('#cL')), d: String(cNum('#cW')), h: String(cNum('#cH')), weight: $('#cWtUnsure').checked ? '' : String(cNum('#cWt')), weightUnsure: $('#cWtUnsure').checked, photos, photoLater: $('#cLater').checked && !photos.length });
+    let nm = n;
+    if (mchk && mchk.choice === 'split' && multi.plan && multi.plan.lead) { const lead = n.match(/^(\d{1,3})\s+(\S.*)$/); if (lead && Number(lead[1]) === multi.plan.lead) nm = lead[2]; } // "15 oil paintings" becomes "oil paintings" with Qty 15
+    multi.plan = null; multi.n = null; multi.kind = ''; multi.desc = ''; multi.choice = ''; multi.nudged = false;
+    lines.forEach((qty) => {
+      S.items.push({ uid: uid++, name: nm, kind: kind.value, qty, ...(mchk ? { multiCheck: mchk } : {}), catalogId: 'custom-' + uid, custom: true, thumb: '', dims: '', w: String(cNum('#cL')), d: String(cNum('#cW')), h: String(cNum('#cH')), weight: $('#cWtUnsure').checked ? '' : String(cNum('#cWt')), weightUnsure: $('#cWtUnsure').checked, photos, photoLater: $('#cLater').checked && !photos.length });
+    });
     ['#cName', '#cL', '#cW', '#cH', '#cWt', '#cPhoto'].forEach((id) => { $(id).value = ''; $(id).classList.remove('bad'); });
-    $('#cWtUnsure').checked = false; $('#cWt').disabled = false; $('#cLater').checked = false; syncCustomWeight(); syncCustomPhoto();
+    $('#cWtUnsure').checked = false; $('#cWt').disabled = false; $('#cLater').checked = false; syncCustomWeight(); syncCustomPhoto(); paintMulti();
     itemsChanged(true);
   });
   // item rows
@@ -1170,13 +1326,15 @@ function bind() {
     // Remove takes the piece out at once (totals, dates and the estimate refresh) and offers Undo. Removing the last piece simply
     // empties the list: the order summary clears and Next stays blocked until a piece is added again.
     if (e.target.closest('[data-rm]')) { S.undo = { item: it, index: S.items.indexOf(it) }; S.items = S.items.filter((x) => x !== it); itemsChanged(true); return; }
-    const q = e.target.closest('[data-q]'); if (q) { it.qty = Math.max(1, Math.min(99, it.qty + Number(q.dataset.q))); itemsChanged(true); }
+    const q = e.target.closest('[data-q]'); if (q) { it.qty = Math.max(1, Math.min(99, it.qty + Number(q.dataset.q))); syncPanelValue(it); itemsChanged(true); refreshHolds(); }
   });
   $('#items').addEventListener('input', (e) => {
     const it = rowOf(e.target); const f = e.target.dataset.f; if (!it || !f) return;
     if (f === 'qty') { it.qty = Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 1)); }
     else it[f] = e.target.value;
-    if (f === 'value') { const vh = e.target.closest('.irow') && e.target.closest('.irow').querySelector('[data-valhint]'); if (vh) vh.textContent = valueHint(it); }
+    if (f === 'valueTotal' || f === 'qty') syncPanelValue(it);
+    if (f === 'qty') { refreshHolds(); $('#itemCount').textContent = S.items.length ? `(${S.items.reduce((s, i) => s + i.qty, 0)})` : ''; } // typed Qty: keep the "Your items (N)" count in step
+    if (f === 'value' || f === 'valueTotal') { const vh = e.target.closest('.irow') && e.target.closest('.irow').querySelector('[data-valhint]'); if (vh) vh.textContent = f === 'valueTotal' ? panelHint(it) : valueHint(it); }
     scheduleQuote(); if (f === 'qty') scheduleAvail(); renderCatalog();
   });
   // delivery fields

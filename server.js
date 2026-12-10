@@ -18,6 +18,60 @@ const inCaliforniaUS = (a) => {
 const schedule = require('./lib/schedule');
 const sheetSync = require('./lib/sheets-sync');
 const email = require('./lib/email');
+const CADMulti = require('./public/multi-item.js'); // one detector and one flag wording for the browser, the server, the Schedule note and the team digest
+// Multi-item check (Dec 9 2026): the browser sends one structured entry per notice. Sanitized here; the team line is built from the counts, so a
+// long description can never push a count or a later piece out. A skipped notice, or pieces beyond the order limit, hold the order for the team (quote path).
+// Round 3: the server does not rely on the browser having asked. Counts are re-derived from the pieces actually received (a split can't claim more pieces than were sent),
+// and any piece whose own description signals several pieces with no check covering it (a stale tab, a custom client) is treated as an unanswered notice.
+const multiChecksFrom = (b, label) => {
+  const pal = label === 'Item';
+  const items = Array.isArray(b && b.items) ? b.items.filter((x) => x && typeof x === 'object') : [];
+  const arr = Array.isArray(b && b.multi_item_checks) ? b.multi_item_checks.slice(0, 40) : [];
+  const int = (v, max = 100000) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : 0; };
+  const qtyOf = (it) => Math.max(1, Math.min(99, parseInt(String((it && it.qty) ?? '1').replace(/,/g, ''), 10) || 1));
+  let checks = arr.filter((c) => c && typeof c === 'object' && ['ignored', 'one', 'joined', 'split'].includes(c.choice)).map((c) => {
+    const piece = int(c.piece, 99) || 1;
+    let pieces = int(c.pieces, 99) || 1; let included = int(c.included, 99) || 1;
+    if (items.length && c.choice === 'split') {
+      pieces = Math.max(1, Math.min(pieces, items.length - piece + 1));
+      included = pal ? items.slice(piece - 1, piece - 1 + pieces).reduce((a, it) => a + qtyOf(it), 0) : pieces; // what is really in the order, not what the browser says
+    }
+    return {
+      id: String(c.id || '').slice(0, 40), piece, pieces, choice: c.choice, kind: String(c.kind || '').slice(0, 12),
+      n: int(c.n) || null, min: int(c.min) || null, over: int(c.over) || 0, included, cap: int(c.cap, 99) || (pal ? 99 : 60), partial: c.partial === true,
+      desc: String(c.desc || '').replace(/[\r\n]+/g, ' ').slice(0, 200), valueTbc: (Array.isArray(c.valueTbc) ? c.valueTbc : []).map((x) => int(x, 99)).filter(Boolean).slice(0, 60),
+    };
+  });
+  checks = CADMulti.normalize(checks, items.length ? items.length : null, pal ? { perLine: true } : undefined); // main: the 60-piece cap is for the whole order; Paloma's: 99 is a per-line Qty limit (customers add lines), so no order-wide total
+  // Round 3d: the lines of one genuine split (Paloma's "Make this 150 pieces" = 99 + 51) carry the same page-issued split id (splitGid) and are copies of each other (same name, kind and size).
+  // Only those lines add up. Two lines that merely share a name ("3 framed prints" Qty 1 + Qty 2, or different sizes) are never combined, so an undercount can't look complete.
+  const GID_OK = /^m[a-z0-9]{6,24}$/;
+  const sameLine = (a, b) => String(a.name || '').trim().toLowerCase() === String(b.name || '').trim().toLowerCase() && String(a.kind || '') === String(b.kind || '') && ['w', 'd', 'h'].every((k) => String(a[k] ?? '') === String(b[k] ?? ''));
+  const splitGroupQty = (it) => {
+    const gid = it && typeof it.splitGid === 'string' && GID_OK.test(it.splitGid) ? it.splitGid : '';
+    if (!gid) return qtyOf(it);
+    return items.filter((x) => x && x.custom && x.splitGid === gid && sameLine(x, it)).reduce((a, x) => a + qtyOf(x), 0);
+  };
+  // Backstop: a piece whose description signals several pieces, and that no check covers, is an unanswered notice.
+  try {
+    items.slice(0, 100).forEach((it, i) => {
+      if (checks.length >= 60) return;
+      if (checks.some((c) => c.piece <= i + 1 && i + 1 < c.piece + c.pieces)) return;
+      let desc, r;
+      if (pal) { if (!it.custom) return; desc = String(it.name || '').trim(); r = desc && CADMulti.detect(desc, { skipSets: !(['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mirror'].includes(it.kind) || /^(painting|photograph|print|drawing|canvas|poster|wall art)/i.test(String(it.kind || ''))) }); if (r && r.n && r.kind !== 'panels' && r.kind !== 'list' && (r.n === qtyOf(it) || r.n === splitGroupQty(it))) return; } // a count above one line's Qty is covered only when the page marked these lines as one split (99 + 51 = 150); two lines that merely share a name are judged one by one (round 3d)
+      else { if (it.type === 'custom') return; desc = String(it.description || '').trim(); r = desc && CADMulti.detect(desc, { skipSets: it.type === 'furniture' || it.type === 'decor' }); if (r && r.n != null && /\(set of (\d+)\)/i.test(String(it.furnitureKind || '')) && it.type === 'furniture') r = null; }
+      if (!r) return;
+      checks.push({ id: 'srv' + (i + 1), piece: i + 1, pieces: 1, choice: 'ignored', kind: String(r.kind || '').slice(0, 12), n: r.n || null, min: r.min || null, over: 0, included: 1, cap: pal ? 99 : 60, partial: false, desc: desc.slice(0, 200), valueTbc: [], server: true });
+    });
+  } catch (_) { /* ignore */ }
+  return checks;
+};
+const multiItemField = (b, label) => {
+  const checks = multiChecksFrom(b, label);
+  if (CADMulti.flagged(checks).length) return { multiItemCheck: { dismissed: true, text: CADMulti.flagLine(checks, { label }).slice(0, 600), checks, hold: CADMulti.needsHold(checks) } };
+  if (b.multi_item_dismissed === true) return { multiItemCheck: { dismissed: true, text: String(b.multi_item_text || '').replace(/[\r\n]+/g, ' ').slice(0, 300), ...(checks.length ? { checks } : {}) } }; // old browser page
+  return checks.length ? { multiItemCheck: { dismissed: false, text: '', checks, hold: false } } : {};
+};
 const DRAFTS = require('./lib/drafts');
 // Abandoned-order capture (Chad t2277u): a new order marks the client's saved draft as submitted (never contacts anyone).
 const draftSubmitted = (order, b) => { try { DRAFTS.markSubmitted({ ...order, captureId: b && typeof b.captureId === 'string' ? b.captureId : '' }); } catch (e) { console.error('drafts: submit mark failed', e.message); } };
@@ -570,7 +624,9 @@ function validate(o) {
     else if (o.customDate) { const cp = DEDICATED.customNoteProblem(o); if (cp) errs.push(`other dates for your custom date request (${cp.replace(/\.$/, '')})`); }
     // In-California white glove jobs: every piece needs a declared value (protection / high-value handling depend on it).
     // $0 (or blank) is never accepted as a declared value; only a custom request, which CAD always quotes itself, has none.
-    forPieces('a declared value above $0', (it) => it.type !== 'custom' && !(numVal(it.value) > 0));
+    // Exception: a quote request whose pieces the customer marked "value to confirm" (a split of a total they only know as a total). The team sets those values; nothing is charged.
+    const valueTbc = new Set(); if (o.quoteOnly) { try { multiChecksFrom(o, 'Piece').forEach((c) => c.valueTbc.forEach((n) => valueTbc.add(n))); } catch (_) { /* ignore */ } }
+    forPieces('a declared value above $0', (it, i) => it.type !== 'custom' && !(numVal(it.value) > 0) && !valueTbc.has(i + 1));
     if (!skipDates) {
       const twoDates = SERVICES[o.service]?.needsPickup && SERVICES[o.service]?.needsDropoff;
       if (twoDates && (!o.schedule?.deliveryDate || o.schedule.deliveryDate < o.schedule.date)) errs.push('delivery date');
@@ -684,6 +740,7 @@ const payerCopy = (o) => (!o.partnerOrder && o.payer === 'other' && o.payerOther
 
 app.post('/api/orders', async (req, res) => {
   const b = req.body;
+  try { if (b && CADMulti.needsHold(multiChecksFrom(b, 'Piece'))) b.quoteOnly = true; } catch (_) { /* ignore */ } // never charged for an unconfirmed piece count
   // Shipping is for destinations outside California (QA audit Nov 22): a CA-to-CA job booked as Shipping is refused with a clear way forward.
   if (b && SERVICES[b.service] && SERVICES[b.service].shipping && !b.partnerOrder && inCaliforniaUS(b.pickup) && inCaliforniaUS(b.dropoff))
     return res.status(400).json({ error: 'Shipping is for destinations outside California. For a delivery within California, choose Pickup + Delivery.', caToCa: true });
@@ -748,7 +805,7 @@ app.post('/api/orders', async (req, res) => {
       : { date: '', region: 'Quote', deliveryLater: false, deliveryDate: '', timePref: 'none', timeNote: '', deliveryTimePref: 'none', deliveryTimeNote: '' },
     notes: b.notes || '',
     // Multi-item check (Dec 9 2026): the description named several items and the customer chose "It's just one piece".
-    ...(b.multi_item_dismissed === true ? { multiItemCheck: { dismissed: true, text: String(b.multi_item_text || '').replace(/[\r\n]+/g, ' ').slice(0, 300) } } : {}),
+    ...multiItemField(b, 'Piece'),
     ...((rv.kinds.length || sizeWarn.length) ? { review: sizeWarn.length ? { needed: true, kinds: [...(rv.kinds || []), 'size_check'], reasons: [...(rv.reasons || []), { kind: 'size_check', text: sizeWarn[0].message }] } : rv } : {}),
     emails: [],
   };
@@ -1269,6 +1326,7 @@ app.post('/api/palomas/availability', async (req, res) => {
 });
 app.post('/api/palomas/orders', async (req, res) => {
   const b = req.body || {};
+  try { if (CADMulti.needsHold(multiChecksFrom(b, 'Item'))) b.quoteOnly = true; } catch (_) { /* ignore */ }
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object');
   if ((b.courtesy || b.payer === 'palomas' || b.payLater) && (codeBlocked(req) || !PAL.staffCodeOk(b.pin))) { codeMiss(req); return res.status(403).json({ error: 'That option isn’t available.' }); }
@@ -1336,6 +1394,8 @@ app.post('/api/palomas/orders', async (req, res) => {
     contact: { name: b.delivery.name.trim(), email: b.delivery.email.trim(), phone: b.delivery.phone.trim(), company: '', clientType: `Partner: ${PAL.PARTNER_NAME}` },
     partner: { type: 'Partner', name: PAL.PARTNER_NAME, email: PAL.PARTNER_EMAIL, phone: PAL.PARTNER_PHONE },
     contact2: (b.delivery.client2 && String(b.delivery.client2.name || '').trim()) ? { name: String(b.delivery.client2.name).trim(), phone: String(b.delivery.client2.phone || '').trim(), email: String(b.delivery.client2.email || '').trim() } : null,
+    // Multi-item check (Dec 9 2026): a custom item name read like several pieces and the client confirmed one piece -> CHECK PIECE COUNT on the SCHEDULE row.
+    ...multiItemField(b, 'Item'),
     partnerOrder: true, partnerInfo, payer: palomasPays ? 'other' : 'me', payerOther: palomasPays ? { name: PAL.PARTNER_NAME, email: PAL.PARTNER_EMAIL, phone: PAL.PARTNER_PHONE } : {},
     notes: [`Partner order placed by ${placedName} (${PAL.PARTNER_NAME}); pickup: ${partnerInfo.pickupLocation}.`, (dropoff.accessMode === 'not_sure' || PAL.accessUnsure(b.access)) ? 'TEAM REVIEW: access is NOT CONFIRMED (customer was not sure). Confirm access with the client before the job; any extra fee needs their approval first.' : '', String(b.delivery.notes || '').trim()].filter(Boolean).join(' '),
     emails: [],
