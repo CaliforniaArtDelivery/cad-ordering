@@ -45,7 +45,7 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
   // Paloma's page: the real booking flow in the browser; the pay answer is rewritten to a flagged test checkout (payment.testOrder) for the test case
   const stepOf = (page) => page.evaluate(() => { const el = [...document.querySelectorAll('[data-step]')].find((x) => !x.hidden); return el ? el.dataset.step : ''; });
   const RUN = Date.now().toString(36);
-  async function palToReview(page, n) {
+  async function palToReview(page, n, opts = {}) {
     await page.goto(BASE + '/palomas'); await page.evaluate(() => sessionStorage.clear()); await page.goto(BASE + '/palomas');
     await page.waitForSelector('#placedBy'); await page.selectOption('#placedBy', 'Arnie');
     const next = async () => { await page.click('#nextBtn'); await page.waitForTimeout(300); };
@@ -55,7 +55,22 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
     await page.locator('.irow [data-f=value]').first().fill('900');
     for (let i = 0; i < 12 && (await stepOf(page)) !== 'review'; i++) {
       const st = await stepOf(page);
-      if (st === 'client' && !(await page.inputValue('#dName'))) { await page.fill('#dName', `Pat Uitest${n}`); await page.fill('#dPhone', '83155501' + String(20 + n)); await page.fill('#dEmail', `pat.ui${n}.${RUN}@gmail.com`); }
+      if (st === 'client' && !(await page.inputValue('#dName'))) { await page.fill('#dName', `Pat Uitest${n}`); await page.fill('#dPhone', opts.fake ? '(831) 555-0123' : '831624' + String(1100 + n)); await page.fill('#dEmail', `pat.ui${n}.${RUN}@gmail.com`); }
+      if (st === 'client' && opts.fake && !opts.checked) {
+        opts.checked = true;
+        const soft = page.locator('#dPhoneSoft');
+        ok(await soft.isVisible() && /looks like a placeholder/.test(await soft.textContent()), "Paloma's page: a 555 client phone shows the soft 'looks like a placeholder' check");
+        await page.click('#nextBtn'); await page.waitForTimeout(500);
+        const t0 = ((await page.textContent('#main')) || '').replace(/\s+/g, ' ');
+        ok((await stepOf(page)) === 'client' && /looks like a placeholder/.test(t0), "Paloma's page: Next is held on the client step with the soft message until the number is confirmed");
+        await page.check('#dPhoneReal'); await page.waitForTimeout(200);
+        await page.fill('#dPhone', '(831) 555-0124'); await page.waitForTimeout(200);
+        ok(!(await page.isChecked('#dPhoneReal')), "Paloma's page: changing the number clears the confirmation");
+        await page.check('#dPhoneReal');
+        await page.fill('#dPhone', '(831) 624-1188'); await page.waitForTimeout(200);
+        ok(!(await soft.isVisible()), "Paloma's page: a normal number hides the soft check");
+        await page.fill('#dPhone', '(831) 555-0123'); await page.check('#dPhoneReal');
+      }
       if (st === 'address' && !(await page.inputValue('#dStreet'))) { await page.fill('#dStreet', '100 Ocean Ave'); await page.fill('#dCity', 'Carmel-by-the-Sea'); await page.fill('#dZip', '93921'); await page.fill('#dNotes', 'ui note ' + RUN); }
       if (st === 'access' && await page.locator('#aMode').isVisible()) { await page.selectOption('#aMode', 'ground').catch(() => {}); }
       if (st === 'dates') { await page.waitForSelector('[data-col=del] [data-de]', { timeout: 30000 }); await page.waitForTimeout(1500); }
@@ -80,6 +95,62 @@ const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST',
       else ok(/Delivery locked in/.test(t) && /Paid \$/.test(t) && !/TEST – nothing charged/.test(t), `Paloma's page @${vw}: an ordinary paid order still says "Delivery locked in" and "Paid $"`, t.slice(0, 700));
       await ctx.close();
     }
+  }
+  // Soft phone check: a fake-looking payer phone is held with a soft message until "This is my real number"; the order then goes to the real checkout.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+    let sent = null;
+    await page.route('**/api/palomas/orders', async (route) => { try { sent = JSON.parse(route.request().postData() || '{}'); } catch (_) {} await route.continue(); });
+    await palToReview(page, ++pn, { fake: true });
+    await page.click('#place');
+    await page.waitForSelector('.done', { timeout: 30000 });
+    const t = ((await page.textContent('#main')) || '').replace(/\s+/g, ' ');
+    ok(sent && sent.delivery && sent.delivery.phoneConfirmed === true && /Delivery locked in/.test(t) && !/TEST – nothing charged/.test(t), "Paloma's page: the confirmed 555 phone goes through to the real checkout (phoneConfirmed sent, not a test booking)", [sent && sent.delivery, t.slice(0, 300)]);
+    await ctx.close();
+  }
+  // Main page: the same soft check on the "Let's start with you" step, and Needs verification wording.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 900 } });
+    const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+    await page.goto(BASE); await page.evaluate(() => { sessionStorage.clear(); localStorage.clear(); }); await page.goto(BASE);
+    await page.waitForSelector('#app');
+    await page.evaluate(() => { step = 1; render(); }); // the "Where" step, which holds the 'Let\u2019s start with you' card
+    const r = await page.evaluate(() => {
+      const out = {};
+      S.contact = { name: 'Chad Chapman', email: 'chad.real@gmail.com', phone: '(415) 555-0199', clientType: 'Collector' };
+      const gap = () => missingFields('Where').filter((g) => /placeholder/.test(g.msg || g.label || '') || /placeholder/.test(JSON.stringify(g)));
+      out.heldWhenFake = gap().length === 1;
+      S.contact.phoneConfirmed = true; out.clearedWhenConfirmed = gap().length === 0;
+      S.contact.phone = '(408) 221-4296'; S.contact.phoneConfirmed = false; out.realPhoneNeverAsked = gap().length === 0;
+      out.hasWidget = !!document.querySelector('[data-phonesoft]');
+      return out;
+    }).catch((e) => ({ err: String(e) }));
+    ok(r.heldWhenFake && r.clearedWhenConfirmed && r.realPhoneNeverAsked, 'main page: a 555 payer phone is held with the soft placeholder message; "This is my real number" clears it; a real number is never asked', r);
+    ok(r.hasWidget === true, 'main page: the inline "This is my real number" control is on the page (hidden until the number looks fake)', r);
+    // typing a fake number in the real field shows the control; the checkbox stores phoneConfirmed
+    await page.evaluate(() => { const el = document.querySelector('[id="f-contact.phone"]'); el.value = '4155550199'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    const shown = await page.evaluate(() => { const w = document.querySelector('[data-phonesoft]'); return w && !w.hidden; });
+    ok(shown === true, 'main page: typing a placeholder-looking number reveals the soft check');
+    await page.evaluate(() => { const cb = document.querySelector('[data-phonesoft] input[type=checkbox]'); cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); cb.dispatchEvent(new Event('input', { bubbles: true })); });
+    const conf = await page.evaluate(() => S.contact.phoneConfirmed === true);
+    ok(conf, 'main page: ticking "This is my real number" records phoneConfirmed on the order data');
+    await page.evaluate(() => { const el = document.querySelector('[id="f-contact.phone"]'); el.value = '4155550123'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    ok(await page.evaluate(() => S.contact.phoneConfirmed === false), 'main page: changing the number clears the confirmation');
+    await page.screenshot({ path: path.join(SHOTS, 'main-phone-soft-375.png'), fullPage: false });
+    await ctx.close();
+  }
+  for (const vw of [320, 375, 768, 1280]) {
+    const ctx = await browser.newContext({ viewport: { width: vw, height: 900 } });
+    const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+    await page.route('**/api/config', async (route) => { const r = await route.fetch(); const j = await r.json(); j.livemode = true; await route.fulfill({ response: r, json: j }); });
+    await page.route(`**/api/orders/${id}`, async (route) => { const r = await route.fetch(); const j = await r.json(); j.order.payment = { ...j.order.payment, method: 'mock_card', status: 'paid', testOrder: false }; await route.fulfill({ response: r, json: j }); });
+    await page.goto(BASE); await page.evaluate((i) => sessionStorage.setItem('cad-done', i), id); await page.goto(BASE);
+    await page.waitForSelector('.done', { timeout: 15000 });
+    const t = (await page.textContent('#app')).replace(/\s+/g, ' ');
+    await page.screenshot({ path: path.join(SHOTS, `main-needsverify-${vw}.png`), fullPage: true });
+    ok(/Needs verification – nothing charged/.test(t) && !/Paid \$/.test(t) && !/You’re booked/.test(t) && /Booking received/.test(t), `main page @${vw}: live site + unverified paid-looking order says "Needs verification – nothing charged", never "Paid $"`, t.slice(0, 500));
+    await ctx.close();
   }
   ok(errs.length === 0, 'no JavaScript errors in the browser', errs);
   await browser.close();

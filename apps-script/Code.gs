@@ -147,8 +147,8 @@ function doGet(e) {
 }
 
 // WB-44 (Dec 7 2026, CAD-CHXS4Y): defense in depth. The site decides test/real, and this file re-checks the order itself: a
-// payload that looks like a test (flagged test, qa flag, or the PAYING customer's example.com / QA / staff-typo email, 555 or
-// repeated-digit phone, a name with the word "test", "TEST ORDER" / "not a real job" notes; recipient and pickup contacts never count) is written to the TEST copy, never the live SCHEDULE,
+// payload that is an EXPLICIT staff test (flagged test, qa flag, or the PAYING customer's team / QA email together with a "TEST ORDER" note;
+// guessed markers such as a 555 phone or the word "test" never count, and neither do recipient or pickup contacts) is written to the TEST copy, never the live SCHEDULE,
 // even if the server said live:true. Optional script property LIVE_ALLOWED_ORIGIN: when set, live writes also need the same
 // origin from the site (b.origin); a script posting from anywhere else with the shared secret only reaches the TEST copy.
 function testEmail_(e) {
@@ -156,6 +156,7 @@ function testEmail_(e) {
   return /@example\.(com|org|net)$/.test(s) || /@(californiaartdelivery|calforniaartdelivery)\.co$/.test(s) || s === 'chadsbotchild@mail.grokbot.com' || s === 'name@mail.com' ||
     /^(qa[-.]|smoke[-.]|bugs002\.|dot-qa)/.test(s) || /^(test|testing|tester)([._+\d-]|@)/.test(s);
 }
+function teamEmail_(e) { return /@(californiaartdelivery|lockedinmethod)\.(com|co)$/i.test(String(e == null ? '' : e).trim()); }
 function testPhone_(p) {
   var d = String(p == null ? '' : p).replace(/\D/g, ''); if (d.length < 10) return false; d = d.slice(-10);
   return /555\d{4}$/.test(d) || /^(\d)\1{9}$/.test(d) || d === '1234567890';
@@ -169,19 +170,16 @@ function looksTest_(b) {
   // A mock payment alone is NOT a test marker here: while LIVE_PAYMENTS is off a real client on the test checkout is a real job
   // (Chad, Nov 29 2026; the site sends test:true for mock payments once live payments are on).
   if (o.qa === true || o.qaMarked === true) return true;
-  // Test-capture fix (Chad t550u, Dec 10 2026; CAD-HEIGZL): only the PAYING customer's own name / email / phone / notes count (the same
-  // payer-only rule as lib/golive-guards.js on the site). A recipient, pickup contact or second client with a placeholder phone
-  // ("John Doe", 333-333-3333) must never move a real client's job to the TEST copy.
+  // Test-capture fix (Chad t550u, Dec 10 2026; CAD-HEIGZL; Dot's review): guessed markers (a 555 or repeated-digit phone, the word "test",
+  // example.com, notes text) NEVER move a live order to the TEST copy. Only the explicit staff signal does, on the PAYING customer's own
+  // fields (same rule as lib/golive-guards.js): a team / QA email AND a "TEST ORDER" note together. (The site itself sends b.test or
+  // o.qa for those; this is the defence in depth.) A recipient, pickup contact or second client never counts.
   var c = o.contact || {}, dl = o.delivery || {}, po = (o.payer === 'other' && !o.partnerOrder && o.payerOther) ? o.payerOther : {};
   var emails = [c.email, dl.email, po.email];
-  var phones = [c.phone, dl.phone, po.phone];
-  var names = [c.name, dl.name, po.name];
-  var i;
-  for (i = 0; i < emails.length; i++) if (testEmail_(emails[i])) return true;
-  for (i = 0; i < phones.length; i++) if (testPhone_(phones[i])) return true;
-  for (i = 0; i < names.length; i++) if (testName_(names[i])) return true;
-  var blob = [o.notes, c.name, dl.name, o.customDate && o.customDate.note, o.schedule && o.schedule.customDateNote, dl.notes].filter(function (x) { return typeof x === 'string'; }).join('\n');
-  return /\bnot a real job\b/i.test(blob) || /\bTEST ORDER\b/i.test(blob);
+  var teamQa = false, i;
+  for (i = 0; i < emails.length; i++) if (testEmail_(emails[i]) || teamEmail_(emails[i])) teamQa = true;
+  var blob = [o.notes, o.customDate && o.customDate.note, o.schedule && o.schedule.customDateNote, dl.notes].filter(function (x) { return typeof x === 'string'; }).join('\n');
+  return teamQa && /\bTEST ORDER\b/i.test(blob);
 }
 function originOk_(b) {
   var want = String(props_().getProperty('LIVE_ALLOWED_ORIGIN') || '').trim().replace(/\/+$/, '').toLowerCase();

@@ -1,6 +1,7 @@
 /**
  * Go-live safeguards (Chad t2162u; round table CAD-GOLIVE-ROUNDTABLE-001, Nov 29 2026). Proves, on the real server code:
- *   1. A QA-marked order (@example.com, 555 phone, "not a real job" / TEST ORDER) can never create a LIVE Stripe Checkout Session.
+ *   1. A QA-marked order (the EXPLICIT staff signal: team / QA email AND a "TEST ORDER" note; guessed markers such as a 555 phone
+ *      or the word "test" never count, Dec 10 2026) can never create a LIVE Stripe Checkout Session.
  *      With live payments on, such a test order gets the no-charge test checkout instead (main site, Paloma's, dedicated trips,
  *      pay-later) and goes to the TEST copy with [TEST SITE] alerts; a client-sent qa flag alone is refused (Chad, Nov 30 2026).
  *   2. At final submission and again before checkout, the date / route day / time window is re-checked against the CURRENT schedule;
@@ -27,12 +28,18 @@ const G = require('../lib/golive-guards');
 const SC = require('../lib/stripe-checkout');
 const realO = { id: 'CAD-REAL1', service: 'pickup_delivery', contact: { name: 'Jane Rivera', email: 'jane.rivera@gmail.com', phone: '310-824-1190' }, pickup: { contactPhone: '310-824-1190' }, dropoff: { contactPhone: '424-208-7731' }, notes: 'Gate code at the side door.', quote: { dueNow: 425 }, serviceLabel: 'Pickup + Delivery' };
 const variants = {
+  'qa email + TEST ORDER note': { contact: { ...realO.contact, email: 'qa-golive@example.com' }, notes: 'TEST ORDER please ignore' },
+  'team email + TEST ORDER note': { contact: { ...realO.contact, email: 'kaila@californiaartdelivery.com' }, notes: 'TEST ORDER kaila' },
+  'lockedinmethod email + TEST ORDER note': { contact: { ...realO.contact, email: 'chad@lockedinmethod.com' }, notes: 'TEST ORDER chad' },
+  'qa flag stored at creation': { qa: true },
+  "Paloma's client qa email + TEST ORDER note": { partnerOrder: true, contact: { name: 'Pat Client', email: 'pat@example.com', phone: '831-624-1111' }, notes: 'TEST ORDER pal' },
+};
+// GUESSED markers (Dot's review, Dec 10 2026): on their own they never mark an order or give the free test checkout, even on the payer.
+const guessedVariants = {
   '@example.com email': { contact: { ...realO.contact, email: 'qa-golive@example.com' } },
   '555 phone': { contact: { ...realO.contact, phone: '(415) 555-0199' } },
   '"not a real job" note': { notes: 'QA check, not a real job.' },
-  'TEST ORDER note': { notes: 'TEST ORDER please ignore' },
-  'qa flag stored at creation': { qa: true },
-  "Paloma's client @example.com": { partnerOrder: true, contact: { name: 'Pat Client', email: 'pat@example.com', phone: '831-624-1111' } },
+  'TEST ORDER note alone': { notes: 'TEST ORDER please ignore' },
   '"Kaila Test" name': { contact: { ...realO.contact, name: 'Kaila Test' } },
   '"Test" name': { contact: { ...realO.contact, name: 'Test' } },
 };
@@ -46,27 +53,29 @@ ok(G.qaMarkers(realO).length === 0, 'a real order has no QA markers', G.qaMarker
   for (const [k, v] of Object.entries(notPayer)) ok(G.qaMarkers({ ...realO, ...v }).length === 0 && G.liveCheckoutBlock({ ...realO, ...v }, true) === '', `not a test marker any more (recipient / pickup contact, not the payer): ${k}`, G.qaMarkers({ ...realO, ...v }));
 }
 for (const [k, v] of Object.entries(variants)) ok(G.qaMarkers({ ...realO, ...v }).length > 0, `QA marker found: ${k}`);
-ok(G.liveCheckoutBlock({ ...realO, ...variants['555 phone'] }, true) !== '' && G.liveCheckoutBlock({ ...realO, ...variants['555 phone'] }, false) === '', 'the block applies to LIVE checkouts only (test-key checkouts are not real money)');
-let threw = null; try { SC.sessionParams({ ...realO, ...variants['@example.com email'] }, { baseUrl: 'https://x', currency: 'usd', companyName: 'CAD', live: true }); } catch (e) { threw = e; }
+for (const [k, v] of Object.entries(guessedVariants)) ok(G.qaMarkers({ ...realO, ...v }).length === 0 && G.liveCheckoutBlock({ ...realO, ...v }, true) === '' && !G.liveTestCheckout({ ...realO, ...v }, true), `guessed marker is NOT a QA marker, never a free test checkout (live): ${k}`);
+ok(G.liveCheckoutBlock({ ...realO, ...variants['qa email + TEST ORDER note'] }, true) !== '' && G.liveCheckoutBlock({ ...realO, ...variants['qa email + TEST ORDER note'] }, false) === '', 'the block applies to LIVE checkouts only (test-key checkouts are not real money)');
+let threw = null; try { SC.sessionParams({ ...realO, ...variants['qa email + TEST ORDER note'] }, { baseUrl: 'https://x', currency: 'usd', companyName: 'CAD', live: true }); } catch (e) { threw = e; }
 ok(threw && threw.qaBlocked, 'sessionParams itself refuses live params for a QA order (defence in depth), even with TEST_ONLY_MOCK_AS_LIVE set');
 ok(!!SC.sessionParams(realO, { baseUrl: 'https://x', currency: 'usd', companyName: 'CAD', live: true }).line_items, 'sessionParams builds live params for a real order');
 ok(G.staleDateError(['contact', 'another date (we don’t run routes on that holiday)']) && G.staleDateError(['FULL: that date just filled up']) && !G.staleDateError(['contact', 'pickup contact']), 'date errors are recognized as "pick again"; other missing fields are not');
 ok(G.onlyDateErrors(['FULL: that date just filled up']) && !G.onlyDateErrors(['an available route day for that address', 'a wall piece over 400 lb']), '"pick again" only when the date is the whole problem (a weight limit keeps its own message)');
 delete process.env.TEST_ONLY_MOCK_AS_LIVE;
 // After go-live the team keeps testing (Chad, Nov 30 2026): test markers from the order's own details give the no-charge test checkout.
-for (const k of ['@example.com email', '555 phone', '"not a real job" note', 'TEST ORDER note', "Paloma's client @example.com", '"Kaila Test" name', '"Test" name'])
+for (const k of ['qa email + TEST ORDER note', 'team email + TEST ORDER note', 'lockedinmethod email + TEST ORDER note', "Paloma's client qa email + TEST ORDER note"])
   ok(G.liveTestCheckout({ ...realO, ...variants[k] }, true) && !G.liveTestCheckout({ ...realO, ...variants[k] }, false), `live + ${k} => no-charge test checkout (live only)`);
 ok(!G.liveTestCheckout(realO, true), 'live + real order => real Stripe checkout, never the test checkout');
 ok(!G.liveTestCheckout({ ...realO, ...teamOwn }, true) && G.qaMarkers({ ...realO, ...teamOwn }).length === 0 && G.liveCheckoutBlock({ ...realO, ...teamOwn }, true) === '', 'live + a team member\'s own phone/email (no test marker) => real Stripe checkout, not the test checkout and not blocked');
 ok(!G.liveTestCheckout({ ...realO, contact: { ...realO.contact, name: 'Testa' } }, true) && G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Testa' } }).length === 0, '"Testa" is not a test order and does not get the test checkout');
-ok(G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Kaila Test' } }).includes('test name'), '"Kaila Test" is reported as a test name marker');
-ok(G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Test' } }).includes('test name'), '"Test" is reported as a test name marker');
+ok(G.guessedMarkerHits({ ...realO, contact: { ...realO.contact, name: 'Kaila Test' } })[0].marker === 'the word "test" in the name' && G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Kaila Test' } }).length === 0, '"Kaila Test" is only a guessed (suspicious) name marker, never test mode');
+ok(G.guessedMarkerHits({ ...realO, contact: { ...realO.contact, name: 'Test' } }).length === 1 && G.testMarkers({ ...realO, contact: { ...realO.contact, name: 'Test' } }).length === 0, '"Test" is only a guessed (suspicious) name marker, never test mode');
 ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ...realO, qaMarked: true, payment: { method: 'mock_card', ref: 'mock_x' } }, true), 'a qa flag or an old mock payment alone (no 555 / test email / TEST ORDER) never gets the free test checkout');
 {
   const S = require('../lib/schedule');
   const keepLive = process.env.LIVE_PAYMENTS;
   process.env.LIVE_PAYMENTS = '1';
-  ok(S.isTestOrder({ ...realO, ...variants['555 phone'] }) && S.isTestOrder({ ...realO, delivery: { phone: '831-555-0100' } }) && S.isTestOrder({ ...realO, payment: { method: 'mock_card', ref: 'mock_test_1' } }), 'live: every test marker (and any mock payment) sends the order to the TEST copy');
+  ok(S.isTestOrder({ ...realO, ...variants['team email + TEST ORDER note'] }) && S.isTestOrder({ ...realO, payment: { method: 'mock_card', ref: 'mock_test_1' } }), 'live: the explicit staff signal (and any mock payment) sends the order to the TEST copy');
+  ok(!S.isTestOrder({ ...realO, ...guessedVariants['555 phone'] }) && !S.isTestOrder({ ...realO, delivery: { phone: '831-555-0100' } }), 'live: a guessed marker (555 phone) never sends a real client to the TEST copy');
   ok(!S.isTestOrder(realO), 'live: a real order goes to the real SCHEDULE');
   if (keepLive === undefined) delete process.env.LIVE_PAYMENTS; else process.env.LIVE_PAYMENTS = keepLive;
   ok(!S.isTestOrder({ ...realO, payment: { method: 'mock_card', ref: 'mock_1' } }), 'not live: a real client on the test checkout stays a real job (unchanged)');
@@ -136,11 +145,11 @@ ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ..
     console.log('\n[1] Test orders never create a LIVE Checkout Session: they get the no-charge test checkout and the TEST copy');
     const rowsIn = (bk, id) => { let n = 0; for (const sh of bk._sheets) n += sh.cells.filter((r) => r.some((v) => String(v || '').includes(id))).length; return n; };
     const testIds = [];
-    const qaDay = { '@example.com + 555': 0, '"not a real job" note only': 0, 'TEST ORDER note only': 1 };
+    const qaDay = { 'qa email + TEST ORDER': 0, 'team email + TEST ORDER': 0, 'lockedinmethod email + TEST ORDER': 1 };
     const qaCases = {
-      '@example.com + 555': { contact: { name: 'QA Tester', email: 'qa-golive@example.com', phone: '415-555-0199', clientType: 'Collector' } },
-      '"not a real job" note only': { notes: 'Round table check, not a real job ' + Date.now() },
-      'TEST ORDER note only': { notes: 'TEST ORDER ' + Date.now() },
+      'qa email + TEST ORDER': { contact: { name: 'QA Tester', email: 'qa-golive@example.com', phone: '415-221-0199', clientType: 'Collector' }, notes: 'TEST ORDER qa ' + Date.now() },
+      'team email + TEST ORDER': { contact: { name: 'Kaila Rivera', email: 'kaila@californiaartdelivery.com', phone: '415-221-0198', clientType: 'Collector' }, notes: 'TEST ORDER kaila ' + Date.now() },
+      'lockedinmethod email + TEST ORDER': { contact: { name: 'Chad C', email: 'chad@lockedinmethod.com', phone: '415-221-0197', clientType: 'Collector' }, notes: 'TEST ORDER chad ' + Date.now() },
     };
     for (const [k, v] of Object.entries(qaCases)) {
       const c = await post('/api/orders', at(qaDay[k] || 0, v));
@@ -234,7 +243,7 @@ ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ..
     const pbody = { ...pb, schedule: { date: pd.pu, deliveryDate: pd.de } };
     const po1 = await post('/api/palomas/orders', pbody), po2 = await post('/api/palomas/orders', pbody);
     ok(po1.status === 200 && po2.j.id === po1.j.id && po2.j.duplicate, `Paloma's duplicate submission returns the same order (${po1.j && (po1.j.id || po1.j.error)})`);
-    const pq = palBase({ email: 'qa-pal@example.com', phone: '(831) 555-0123' });
+    const pq = palBase({ email: 'qa-pal@example.com', phone: '(831) 624-0123', notes: 'TEST ORDER pal ' + Date.now() });
     const pqd = await pav(pq);
     const pqo = await post('/api/palomas/orders', { ...pq, schedule: { date: pqd.pu, deliveryDate: pqd.de } });
     const cb = stripeCalls().length;
@@ -242,14 +251,14 @@ ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ..
     ok(pqo.j.order && pqo.j.order.qa === true && pqp.status === 200 && pqp.j.order && pqp.j.order.status === 'confirmed' && pqp.j.order.payment.testOrder === true && stripeCalls().length === cb, "Paloma's test order gets the no-charge test checkout with no Stripe call", [pqp.status, pqp.j]);
     ok(await waitFor(() => rowsIn(bridge.book, pqo.j.id) > 0, 15000) && rowsIn(liveBookObj, pqo.j.id) === 0, "Paloma's test order goes to the TEST copy, not the real SCHEDULE");
     {
-      const pdb = palBase({ email: 'qa-pal-ded@example.com', phone: '(831) 555-0155' }, { dedicatedPickup: true, dedicatedDelivery: true }); const pdd = await pav(pdb);
+      const pdb = palBase({ email: 'qa-pal-ded@example.com', phone: '(831) 624-0155', notes: 'TEST ORDER pal-ded ' + Date.now() }, { dedicatedPickup: true, dedicatedDelivery: true }); const pdd = await pav(pdb);
       const cd = stripeCalls().length;
       const pdo = await post('/api/palomas/orders', { ...pdb, schedule: { date: pdd.pu, deliveryDate: pdd.de } });
       const pdp = pdo.j && pdo.j.id && pdo.j.order && pdo.j.order.status === 'awaiting_payment' ? await post(`/api/orders/${pdo.j.id}/pay`, { method: 'card', card: '' }) : null;
       ok(pdo.status === 200 && pdo.j.order && pdo.j.order.dedicated && (!pdp || (pdp.status === 200 && pdp.j.order.payment.testOrder === true)) && stripeCalls().length === cd, `Paloma's dedicated-trip test order: no Stripe call (${pdo.j && pdo.j.order && pdo.j.order.status}${pdp ? ', paid via test checkout' : ''})`, [pdo.status, pdo.j && pdo.j.error, pdp && pdp.j]);
     }
     {
-      const pl = palBase({ email: 'qa-pal-later@example.com', phone: '(831) 555-0144' }, { payMode: 'now', payLater: { method: 'cash' }, pin: 'Palomas' }); const pld = await pav(pl);
+      const pl = palBase({ email: 'qa-pal-later@example.com', phone: '(831) 624-0144', notes: 'TEST ORDER pal-later ' + Date.now() }, { payMode: 'now', payLater: { method: 'cash' }, pin: 'Palomas' }); const pld = await pav(pl);
       const cl = stripeCalls().length;
       const plo = await post('/api/palomas/orders', { ...pl, schedule: { date: pld.pu, deliveryDate: pld.de } });
       ok(plo.status === 200 && plo.j.order && plo.j.order.status === 'confirmed' && plo.j.order.payment.status === 'pay_later', "Paloma's pay-later test order is booked (live payments on)", [plo.status, plo.j && (plo.j.error || plo.j.order && plo.j.order.status)]);
@@ -299,7 +308,7 @@ ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ..
         const ap = c.j && c.j.status === 'pending_approval' ? await post(`/api/admin/orders/${c.j.id}/approve`, { price: 650 }, A) : null;
         return { c, ap };
       };
-      const t = await ded({ notes: 'TEST ORDER dedicated ' + Date.now() });
+      const t = await ded({ contact: { name: 'Kaila Rivera', email: 'kaila@californiaartdelivery.com', phone: '415-221-0196', clientType: 'Collector' }, notes: 'TEST ORDER dedicated ' + Date.now() });
       ok(t.c.status === 200 && t.c.j.order && t.c.j.order.dedicated && (!t.ap || t.ap.status === 200), `dedicated test order accepted (${t.c.j.status}${t.ap ? ', approved by the team' : ''})`, [t.c.status, t.c.j && (t.c.j.error || t.c.j.status), t.ap && t.ap.status, t.ap && t.ap.j && t.ap.j.error]);
       const b0 = stripeCalls().length;
       const tp = await post(`/api/orders/${t.c.j.id}/pay`, { method: 'stripe' });

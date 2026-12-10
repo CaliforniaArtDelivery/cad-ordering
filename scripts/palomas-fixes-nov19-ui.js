@@ -68,7 +68,7 @@ const shot = async (p, name, loc) => { const f = `${SHOTS}/${name}.png`; if (loc
     ok((await page.locator('.irow').count()) === before && (await total(page)) === tBefore, `…is removed again and the total goes back (${tBefore})`);
     // two clients
     await nextTo(page, 'client');
-    await page.fill('#dName', 'Pat Client'); await page.fill('#dPhone', '8315550123'); await page.fill('#dEmail', 'pat@example.com');
+    await page.fill('#dName', 'Pat Client'); await page.fill('#dPhone', '8316241123'); await page.fill('#dEmail', 'pat@example.com');
     await page.click('#addClient'); await page.fill('#c2Name', 'Sam Client'); await page.fill('#c2Phone', '8315550199'); await page.fill('#c2Email', 'sam@example.com');
     ok(await page.locator('#client2').isVisible(), 'two clients added (they share the one delivery address)');
     await shot(page, `palomas-fix-${label}-two-clients`, page.locator('#sec-delivery'));

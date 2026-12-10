@@ -128,7 +128,7 @@ const HINT = 'Only for extremely fragile or awkward pieces, ones that can’t st
     await toCare({ w: 48, h: 60, framed: 'no', glass: 'no', desc: 'Unframed painting' });
     await fill('items.0.value', 8000); await settle(); await next();
     ok((await panel()) === 'you', 'one piece continues to Let’s start with you', await panel());
-    await fill('contact.name', 'Jordan Lee'); await fill('contact.email', 'jordan@example.com'); await fill('contact.phone', '3105550199');
+    await fill('contact.name', 'Jordan Lee'); await fill('contact.email', 'jordan@example.com'); await fill('contact.phone', '3109241187');
     await next();
     ok((await panel()) === 'about', 'landed on A little about you', await panel());
     await page.selectOption('[data-path="contact.clientType"]', 'Collector'); await page.waitForTimeout(150);

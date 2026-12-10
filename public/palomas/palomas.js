@@ -25,9 +25,17 @@ const client2 = () => {
   const c = { name: $('#c2Name').value.trim(), phone: $('#c2Phone').value.trim(), email: $('#c2Email').value.trim() };
   return c.name || c.phone || c.email ? c : null;
 };
+// A phone that looks like a placeholder only prompts a soft "this is the client's real number" check; it never stops payment or marks a test.
+const fakePhoneNow = () => !!(window.CADValidate && CADValidate.fakePhone && CADValidate.fakePhone($('#dPhone').value));
+function paintPhoneSoft(reset) {
+  const w = $('#dPhoneSoft'); if (!w) return;
+  if (reset && $('#dPhoneReal')) $('#dPhoneReal').checked = false;
+  w.hidden = !fakePhoneNow();
+}
 const delivery = () => ({
   name: $('#dName').value.trim(), phone: $('#dPhone').value.trim(), email: $('#dEmail').value.trim(), street: $('#dStreet').value.trim(),
   unit: $('#dUnit').value.trim(), city: $('#dCity').value.trim(), state: ($('#dState').value.trim() || 'CA').toUpperCase(), zip: $('#dZip').value.trim(), notes: $('#dNotes').value.trim(), client2: client2(),
+  ...($('#dPhoneReal') && $('#dPhoneReal').checked && fakePhoneNow() ? { phoneConfirmed: true } : {}),
 });
 const access = () => ({ shape: $('#aShape').value, tight: $('#aTight').value, mode: $('#aMode').value, flights: $('#aFlights').value, flightsCount: $('#aFlightsN').value.trim(), floor: $('#aFloor').value.trim(), elevatorType: $('#aElevType').value, elevatorReserve: $('#aElevRes').checked, elevSteps: $('#aElevSteps').value, elevStepsN: $('#aElevStepsN').value.trim(), hours: $('#aHours').value.trim() });
 const outOfState = () => { const d = delivery(); const z = parseInt(d.zip.slice(0, 3), 10); return (d.state && d.state !== 'CA') || (/^\d{5}/.test(d.zip) && !(z >= 900 && z <= 961)); };
@@ -242,6 +250,7 @@ function problems() {
   const d = delivery();
   if (!d.name) add('Client name', '#dName', 'Please enter the client’s name.');
   if (d.phone.replace(/\D/g, '').length < 7) add('Client phone', '#dPhone', 'Please enter the client’s phone number.');
+  else if (fakePhoneNow() && !d.phoneConfirmed) add('Client phone looks like a placeholder', '#dPhone', 'That phone number looks like a placeholder. Please enter the client’s real number, or tick “This is the client’s real number”.');
   { const em = (window.CADValidate && CADValidate.emailProblem) ? CADValidate.emailProblem(d.email) : (!/\S+@\S+\.\S+/.test(d.email) ? 'Please enter a valid email address.' : null); if (em) add('Client email', '#dEmail', em); }
   const c2 = d.client2;
   if (c2) {
@@ -767,6 +776,8 @@ function showDone(j, how) {
   const paySt = (o.payment || {}).status;
   const reallyPaid = how === 'paid' && paySt === 'paid';
   const testPay = !!(o.payment || {}).testOrder; // a test checkout: nothing was charged, so never "Paid"
+  const pm = o.payment || {};
+  const needsVerify = !testPay && !pm.teamFreeLive && pm.status === 'paid' && /^mock/.test(String(pm.method || '')) && !!(CFG.pay && CFG.pay.livemode); // marked paid without a verified Stripe payment: never "Paid"
   const processing = how === 'paid' && paySt === 'ach_processing';
   const linkOk = !!(j.linkEmail && j.linkEmail.ok);
   const hasInvoice = !!(o.invoice && (o.invoice.issuedAt || o.invoice.number || o.invoice.id));
@@ -782,13 +793,14 @@ function showDone(j, how) {
     : shipping ? (heavy ? ' · Our team reviews the heavy piece and will email your quote within 1 business day. Nothing is charged until you authorize payment.' : ' · Our team will email your shipping quote within 1 business day. Nothing is charged until you authorize payment.')
     : how === 'link' && linkOk ? ` · we emailed ${esc(d.email)} a payment link. <b>Awaiting payment — not scheduled until paid.</b>`
     : how === 'link' ? ` · <b>The payment link email did not go through.</b> Nothing was sent to ${esc(d.email)}. Our team has been alerted and will send it.${j.linkEmail && j.linkEmail.payUrl ? ` You can also share this link with the client: <a href="${esc(j.linkEmail.payUrl)}">${esc(j.linkEmail.payUrl)}</a>` : ''} <b>Not scheduled until paid.</b>`
+    : reallyPaid && needsVerify ? ' · <b>Needs verification – nothing charged.</b> We have the booking but have not verified a payment for it yet. Our team will contact the client to confirm the job and arrange payment.'
     : reallyPaid && testPay ? ' · <b>TEST – nothing charged.</b> This booking went through our test checkout, so no payment was taken. Our team will contact the client to confirm the job and arrange payment.'
     : reallyPaid ? ' · paid, and we have it from here.'
     : processing ? ' · payment processing. Your booking is confirmed.'
     : hasInvoice ? ' · invoiced. Payment is still pending.'
     : ' · booked, payment pending.';
   $('#main').innerHTML = `<div class="done"><div class="ck">✓</div>
-    <h2>${later ? 'Booked.' : customReq ? 'Custom date requested' : reviewHold ? 'Date held, team confirming' : shipping ? (heavy ? 'Sent for team review' : 'Shipping quote requested') : how === 'link' ? (linkOk ? 'Payment link sent' : 'Payment link not sent') : reallyPaid && testPay ? 'Test booking, nothing charged' : reallyPaid ? 'Delivery locked in' : processing ? 'Payment processing' : hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</h2>
+    <h2>${later ? 'Booked.' : customReq ? 'Custom date requested' : reviewHold ? 'Date held, team confirming' : shipping ? (heavy ? 'Sent for team review' : 'Shipping quote requested') : how === 'link' ? (linkOk ? 'Payment link sent' : 'Payment link not sent') : reallyPaid && needsVerify ? 'Booking received, needs verification' : reallyPaid && testPay ? 'Test booking, nothing charged' : reallyPaid ? 'Delivery locked in' : processing ? 'Payment processing' : hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</h2>
     ${later ? `<p class="sub">${esc(d.name)} is scheduled for ${esc(day(S.deliveryDate || S.pickupDate))}. Our team will contact them to finalize the booking.</p><p class="sub">Order <b>${esc(o.id || j.id)}</b></p>` : `<p class="sub">Order <b>${esc(o.id || j.id)}</b>${sub}</p>`}
     <div class="box">
       <p><b>Placed by</b> ${esc(S.placedBy === 'Other' ? S.placedOther : S.placedBy)}</p>
@@ -798,7 +810,7 @@ function showDone(j, how) {
       ${shipping ? '' : (((j.order || {}).quote || {}).lines || []).filter((l) => l.label === "Manager's courtesy").map((l) => `<p><b>Manager's courtesy</b> −${usd(Math.abs(l.amount))}</p>`).join('')}
       ${shipping ? '' : `<p><b>${reviewHold || customReq ? 'Estimated total' : 'Total'}</b> ${usd(q.total)}${S.courtesy ? " (Manager's courtesy)" : ''}</p>`}
       ${shipping ? '' : `<p class="mini">${esc(q.accessFeeNote || (j.order && j.order.quote && j.order.quote.accessFeeNote) || '')}</p>`}
-      ${later ? `<p><b>Amount due</b> ${usd(q.total)} · our team will call the client to arrange payment</p>` : shipping || reviewHold || how === 'link' ? '' : (reallyPaid && testPay ? `<p><b>TEST – nothing charged</b> (${usd((o.payment && o.payment.amount) || q.dueNow || q.total)} would have been due) · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : reallyPaid ? `<p><b>Paid</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}${o.quote && o.quote.balanceDue ? ' · balance ' + usd(o.quote.balanceDue) + ' due ' + esc(o.quote.balanceWhen || '') : ''} · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : processing ? `<p><b>Payment processing</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}</p>` : `<p><b>${hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</b> ${usd(q.dueNow || q.total)}</p>`)}
+      ${later ? `<p><b>Amount due</b> ${usd(q.total)} · our team will call the client to arrange payment</p>` : shipping || reviewHold || how === 'link' ? '' : (reallyPaid && needsVerify ? `<p><b>Needs verification – nothing charged</b> · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : reallyPaid && testPay ? `<p><b>TEST – nothing charged</b> (${usd((o.payment && o.payment.amount) || q.dueNow || q.total)} would have been due) · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : reallyPaid ? `<p><b>Paid</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}${o.quote && o.quote.balanceDue ? ' · balance ' + usd(o.quote.balanceDue) + ' due ' + esc(o.quote.balanceWhen || '') : ''} · by ${S.payer === 'palomas' ? "Paloma's Home Furnishings" : esc(d.name)}</p>` : processing ? `<p><b>Payment processing</b> ${usd((o.payment && o.payment.amount) || q.dueNow || q.total)}</p>` : `<p><b>${hasInvoice ? 'Invoiced' : 'Booked, payment pending'}</b> ${usd(q.dueNow || q.total)}</p>`)}
     </div>
     <button class="btn primary" id="again" type="button">Place another order</button></div>`;
   $('#bar').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1341,6 +1353,7 @@ function bind() {
   // delivery fields
   ['dName', 'dPhone', 'dEmail', 'dStreet', 'dUnit', 'dCity', 'dState', 'dZip', 'dNotes', 'aFlightsN', 'aFloor', 'aHours', 'aElevStepsN', 'c2Name', 'c2Phone', 'c2Email'].forEach((id) => $('#' + id).addEventListener('input', (e) => {
     e.target.classList.remove('bad');
+    if (id === 'dPhone') paintPhoneSoft(true);
     if (id === 'dName' || id === 'dEmail') { const pl = $('#payerLine'); if (pl) pl.innerHTML = payerLineHtml(); }
     if (id === 'dZip' || id === 'dState') { scheduleQuote(); scheduleAvail(); renderDatesVisibility(); }
   }));

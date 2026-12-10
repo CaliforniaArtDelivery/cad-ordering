@@ -46,12 +46,16 @@ const real = () => base({ contact: { name: 'Jordan Real', email: 'jordan.real@gm
   const days = (await post({ action: 'days' })); const day = ((days.days || []).find((d) => d.date >= '2027-01-01') || (days.days || [])[0] || {}).date || '2026-12-22';
   const order = (o) => { const legs = S.legsForOrder({ ...o, schedule: { date: day, deliveryDate: day } }); return { action: 'order', orderId: o.id, event: 'confirmed', status: 'confirmed', columns: S.COLUMNS, legs: legs.map((l) => l.leg), rows: legs.map(({ row }) => S.COLUMNS.map((c) => (row[c] === undefined ? '' : row[c]))), raw: JSON.stringify(o), live: true }; };
   // Even with a (buggy) test:false and live:true, the order itself says it is a test.
-  const t = await post({ ...order(base()), test: false });
+  // (Dec 10 2026, Dot's review: the bridge reroutes only the EXPLICIT staff signal, a team / QA email plus a "TEST ORDER" note. A guessed marker
+  // such as 333-333-3333 or example.com is caught on the TEST site by lib/schedule.isTestOrder, and never moves a live client's job.)
+  const t = await post({ ...order(base({ contact: { name: 'Alyssa Joy Ikaka', email: 'alyssa@californiaartdelivery.com', phone: '3333333333' }, notes: 'TEST ORDER' })), test: false });
   ok(t.ok === true, 'bridge accepted the CHXS4Y-shaped order', t);
   ok(rowsOf(live, 'SCHEDULE 2026', 'CAD-CHXS4Y') === 0 && rowsOf(live, 'SCHEDULE 2027', 'CAD-CHXS4Y') === 0, 'CAD-CHXS4Y: ZERO rows on the live SCHEDULE');
   ok(rowsOf(bridge.book, 'TEST SCHEDULE 2026', 'CAD-CHXS4Y') > 0, 'CAD-CHXS4Y: rows are on the TEST copy');
-  const t2 = await post({ ...order(base({ id: 'CAD-QAMAIL', contact: { name: 'Pat Q', email: 'qa-pat@example.com', phone: '916-441-2210' }, pickup: {}, dropoff: {} })), test: false });
-  ok(t2.ok && rowsOf(live, 'SCHEDULE 2026', 'CAD-QAMAIL') === 0 && rowsOf(live, 'SCHEDULE 2027', 'CAD-QAMAIL') === 0, 'an example.com / QA email order with test:false never reaches the live file');
+  const t2 = await post({ ...order(base({ id: 'CAD-QAMAIL', contact: { name: 'Pat Q', email: 'qa-pat@example.com', phone: '916-441-2210' }, notes: 'TEST ORDER', pickup: {}, dropoff: {} })), test: false });
+  ok(t2.ok && rowsOf(live, 'SCHEDULE 2026', 'CAD-QAMAIL') === 0 && rowsOf(live, 'SCHEDULE 2027', 'CAD-QAMAIL') === 0, 'a QA email + TEST ORDER note order with test:false never reaches the live file');
+  const t3 = await post({ ...order(base({ id: 'CAD-GUESSD', contact: { name: 'Pat G', email: 'pat.g@example.com', phone: '(415) 555-0199' }, pickup: {}, dropoff: {} })), test: false });
+  ok(t3.ok && rowsOf(live, 'SCHEDULE 2026', 'CAD-GUESSD') + rowsOf(live, 'SCHEDULE 2027', 'CAD-GUESSD') > 0 && rowsOf(bridge.book, 'TEST SCHEDULE 2026', 'CAD-GUESSD') === 0, 'a GUESSED marker only (example.com + 555 phone) with test:false is NOT rerouted by the bridge: a real client is never silently moved to the TEST copy');
   const r1 = await post({ ...order({ ...real(), id: 'CAD-REAL1' }), test: false });
   ok(r1.ok === true && rowsOf(live, 'SCHEDULE 2026', 'CAD-REAL1') + rowsOf(live, 'SCHEDULE 2027', 'CAD-REAL1') > 0 && rowsOf(bridge.book, 'TEST SCHEDULE 2026', 'CAD-REAL1') === 0, 'a real order still goes to the live SCHEDULE', r1);
   bridge.props.LIVE_ALLOWED_ORIGIN = 'https://cad-ordering-test.onrender.com';

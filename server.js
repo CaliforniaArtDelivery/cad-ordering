@@ -1075,8 +1075,9 @@ If it is not verified by then, the order is flagged for the team to release the 
   const done = finalize(o.id, payment);
   res.json({ order: liveTest ? liveTestDone(done) : done });
 });
-// Test capture (Chad t550u, Dec 10 2026; CAD-HEIGZL): with live payments on, EVERY order the site flags as a test (payer-side markers
-// only, lib/golive-guards testMarkers) sends the CAD inbox "POSSIBLE REAL CLIENT – please call to verify: <order id>" once, at the moment
+// Test capture (Chad t550u, Dec 10 2026; CAD-HEIGZL; Dot's review): with live payments on, EVERY order the site flags as a test (the
+// explicit staff signal, lib/golive-guards staffTestHits) AND every order that only looks suspicious (guessed markers on the payer, which
+// stay normal live orders) sends the CAD inbox "POSSIBLE REAL CLIENT – please call to verify: <order id>" once, at the moment
 // the order is created (quote, pay-now, pay-later, Zelle, review or Paloma's), so a real client caught by mistake is never silently lost.
 // If the mail fails it is retried (30 s, 2 min, 10 min) and again on every server start until it goes out.
 const TESTCAP = require('./lib/test-capture');
@@ -1085,10 +1086,11 @@ async function possibleRealClientAlert(ord, stage, attempt = 0) {
   try {
     if (!LIVE.on() || !ord || !ord.id) return;
     const cur = findOrder(ord.id);
-    if (!cur || !GUARDS.testMarkers(cur).length) return;
-    if (attempt === 0 && cur.testCaptureAlert) return; // already sent, or already being retried
-    const a = TESTCAP.buildAlert(cur, { stage });
-    if (attempt === 0) update(cur.id, (x) => { x.testCaptureAlert = { at: new Date().toISOString(), ok: false, attempts: 0, stage: stage || '', markers: GUARDS.testMarkers(cur), likelyTeam: !!a.likelyTeam }; });
+    const kind = cur && TESTCAP.classify(cur);
+    if (!kind) return; // nothing flagged, nothing suspicious
+    if (attempt === 0 && cur.testCaptureAlert) return; // already sent, or already being retried: one alert per order
+    const a = TESTCAP.buildAlert(cur, { stage, kind });
+    if (attempt === 0) update(cur.id, (x) => { x.testCaptureAlert = { at: new Date().toISOString(), ok: false, attempts: 0, kind, stage: stage || '', markers: (kind === 'flagged' ? GUARDS.staffTestHits(cur) : GUARDS.guessedMarkerHits(cur)).map((h) => h.marker), likelyTeam: !!a.likelyTeam }; });
     const r = await teamAlert(a.subject, a.body, cur, { noPrefix: true });
     update(cur.id, (x) => { x.testCaptureAlert = { ...(x.testCaptureAlert || {}), ok: !!(r && r.ok), attempts: attempt + 1, lastError: (r && r.error) || '', lastAt: new Date().toISOString() }; });
     if (!(r && r.ok) && attempt < TESTCAP_RETRY_MS.length) setTimeout(() => possibleRealClientAlert(cur, stage, attempt + 1), TESTCAP_RETRY_MS[attempt]).unref();
@@ -1270,7 +1272,7 @@ const ACCESS_PAL = require('./public/access');
 app.get('/palomas', (_, res) => res.sendFile(path.join(__dirname, 'public', 'palomas', 'index.html')));
 app.get('/api/palomas/config', (_, res) => res.json({
   partner: PAL.PARTNER_NAME, placedBy: PAL.PLACED_BY, pickups: Object.values(PAL.PICKUPS).map(({ key, label, detail }) => ({ key, label, detail })),
-  rules: PAL.RULES, catalog: PAL.catalog, pay: { stripe: !!stripe, testMode: !stripe && TEST_MODE, partnerEmail: PAL.PARTNER_EMAIL },
+  rules: PAL.RULES, catalog: PAL.catalog, pay: { stripe: !!stripe, livemode: !!stripe && LIVE.on(), testMode: !stripe && TEST_MODE, partnerEmail: PAL.PARTNER_EMAIL },
   kinds: {
     furniture: FURNITURE_KINDS, groups: config.pricing.furniture.decorKindGroups,
     accents: config.pricing.furniture.accents.kinds,
@@ -1416,7 +1418,7 @@ app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
     declaredValueProtection: (items || []).some((it) => { const v = Number(it.value) || 0; return v > 0 && v <= 50000; }),
     items, pickup, dropoff,
     // The client is the booker (confirmation and payment link go to them). The payer is the client, or Paloma's when they choose to pay.
-    contact: { name: b.delivery.name.trim(), email: b.delivery.email.trim(), phone: b.delivery.phone.trim(), company: '', clientType: `Partner: ${PAL.PARTNER_NAME}` },
+    contact: { name: b.delivery.name.trim(), email: b.delivery.email.trim(), phone: b.delivery.phone.trim(), company: '', clientType: `Partner: ${PAL.PARTNER_NAME}`, ...(b.delivery.phoneConfirmed === true ? { phoneConfirmed: true } : {}) },
     partner: { type: 'Partner', name: PAL.PARTNER_NAME, email: PAL.PARTNER_EMAIL, phone: PAL.PARTNER_PHONE },
     contact2: (b.delivery.client2 && String(b.delivery.client2.name || '').trim()) ? { name: String(b.delivery.client2.name).trim(), phone: String(b.delivery.client2.phone || '').trim(), email: String(b.delivery.client2.email || '').trim() } : null,
     // Multi-item check (Dec 9 2026): a custom item name read like several pieces and the client confirmed one piece -> CHECK PIECE COUNT on the SCHEDULE row.

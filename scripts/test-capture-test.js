@@ -1,12 +1,15 @@
 /**
- * Test capture (Chad t550u, Dec 10 2026; CAD-HEIGZL). Proves, on the real server code with live payments on:
- *   1. Only the PAYING customer's own name / email / phone / notes can flag an order as a test. A real payer with a placeholder
- *      recipient or pickup contact ("John Doe", 333-333-3333, "Kaila Test", 555 numbers) goes to the LIVE Stripe checkout, is not
- *      flagged qa, is written to the real SCHEDULE, and sends no POSSIBLE REAL CLIENT alert. Same on the Paloma's page.
- *   2. Every flagged order sends the CAD inbox "POSSIBLE REAL CLIENT – please call to verify: <id>" with the client, dates, windows,
- *      addresses, items, would-be price, marker + field and the Logistics line; team / QA addresses add "Likely team test" (alert
- *      still sent). Alerts survive a failed first send (retry). One alert per order, even for duplicate submissions.
- *   3. Test confirmations and customer emails say "TEST – nothing charged", never "Paid" / "Total paid".
+ * Test capture (Chad t550u, Dec 10 2026; CAD-HEIGZL; Dot's review rules). Proves, on the real server code with live payments on:
+ *   1. GUESSED markers (555 / repeated-digit phone, the word "test", example.com, notes text), on the payer or anyone else, NEVER switch a
+ *      live order into test mode. Only the explicit staff signal does: team / QA email AND a "TEST ORDER" note together. A real payer with
+ *      a placeholder recipient or pickup contact (CAD-HEIGZL) goes to the LIVE Stripe checkout, real SCHEDULE, no alert. Same on Paloma's.
+ *   2. A payer phone that looks fake gets a soft inline check ("This is my real number") and continues to the real checkout; recorded.
+ *   3. One POSSIBLE REAL CLIENT alert per flagged (explicit) or suspicious (guessed, still live) order, with the order reference, the
+ *      client, dates, windows, addresses, items, would-be price, marker + field and the Logistics line; team / QA addresses add
+ *      "Likely team test". Survives a failed first send (retry), never repeats.
+ *   4. "Paid" / "Total paid" only for a verified payment. Explicit tests say "TEST – nothing charged"; an unverified paid-looking order
+ *      says "Needs verification – nothing charged".
+ *   5. scripts/list-test-flagged-orders.js is read-only and lists the right orders on fixtures.
  * Offline: fake live Stripe key + in-process Stripe stand-in, the mock bridge (Code.gs unchanged) records every mail instead of
  * sending it. Never touches Stripe, Google or a real inbox.   node scripts/test-capture-test.js
  */
@@ -47,37 +50,99 @@ const notPayer = {
 };
 for (const [k, v] of Object.entries(notPayer)) ok(G.testMarkers(rec(k, v)).length === 0 && !G.liveTestCheckout(rec(k, v), true) && !S.isTestOrder(rec(k, v)) && G.liveCheckoutBlock(rec(k, v), true) === '', `never a test marker: ${k}`, G.qaMarkers(rec(k, v)));
 const payerCases = {
-  'payer 555 phone': [{ contact: { ...heigzl.contact, phone: '415-555-0199' } }, 'test phone', 'customer phone'],
-  'payer repeated-digit phone': [{ contact: { ...heigzl.contact, phone: '333-333-3333' } }, 'test phone', 'customer phone'],
-  'payer @example.com': [{ contact: { ...heigzl.contact, email: 'x@example.com' } }, 'test email x@example.com', 'customer email'],
-  'payer qa- email': [{ contact: { ...heigzl.contact, email: 'qa-run@gmail.com' } }, 'test email qa-run@gmail.com', 'customer email'],
-  'payer name "Kaila Test"': [{ contact: { ...heigzl.contact, name: 'Kaila Test' } }, 'test name', 'customer name'],
-  'notes "TEST ORDER"': [{ notes: 'TEST ORDER please ignore' }, 'TEST ORDER note', 'notes'],
+  'payer 555 phone': [{ contact: { ...heigzl.contact, phone: '415-555-0199' } }, 'placeholder-looking phone', 'customer phone'],
+  'payer repeated-digit phone': [{ contact: { ...heigzl.contact, phone: '333-333-3333' } }, 'placeholder-looking phone', 'customer phone'],
+  'payer @example.com': [{ contact: { ...heigzl.contact, email: 'x@example.com' } }, 'test-looking email x@example.com', 'customer email'],
+  'payer qa- email': [{ contact: { ...heigzl.contact, email: 'qa-run@gmail.com' } }, 'test-looking email qa-run@gmail.com', 'customer email'],
+  'payer name "Kaila Test"': [{ contact: { ...heigzl.contact, name: 'Kaila Test' } }, 'the word "test" in the name', 'customer name'],
+  'notes "TEST ORDER" alone': [{ notes: 'TEST ORDER please ignore' }, 'TEST ORDER note', 'notes'],
   'notes "not a real job"': [{ notes: 'this is not a real job' }, '"not a real job" note', 'notes'],
-  'someone-else payer 555': [{ payer: 'other', payerOther: { name: 'Pat Payer', email: 'pat@gmail.com', phone: '310-555-0111' } }, 'test phone', 'payer phone'],
-  "Paloma's raw client (delivery) 555": [{ delivery: { name: 'Pat', phone: '831-555-0123', email: 'pat@gmail.com' } }, 'test phone', 'customer phone'],
+  'someone-else payer 555': [{ payer: 'other', payerOther: { name: 'Pat Payer', email: 'pat@gmail.com', phone: '310-555-0111' } }, 'placeholder-looking phone', 'payer phone'],
+  "Paloma's raw client (delivery) 555": [{ delivery: { name: 'Pat', phone: '831-555-0123', email: 'pat@gmail.com' } }, 'placeholder-looking phone', 'customer phone'],
 };
+// RULE 1 (Dot): guessed markers, even on the payer, are only "suspicious": never test mode while live payments are on.
 for (const [k, [v, marker, field]] of Object.entries(payerCases)) {
-  const h = G.testMarkerHits(rec(k, v));
-  ok(h.length >= 1 && h[0].marker === marker && h[0].field === field && G.liveTestCheckout(rec(k, v), true) && S.isTestOrder(rec(k, v)), `payer marker flags: ${k} -> "${marker}" on the ${field}`, h);
+  const h = G.guessedMarkerHits(rec(k, v));
+  ok(h.length >= 1 && h[0].marker === marker && h[0].field === field && G.testMarkers(rec(k, v)).length === 0 && !G.liveTestCheckout(rec(k, v), true) && !S.isTestOrder(rec(k, v)) && !G.isQa(rec(k, v)) && G.liveCheckoutBlock(rec(k, v), true) === '' && TC.classify(rec(k, v)) === 'suspicious', `guessed marker is only SUSPICIOUS, never test mode (live on): ${k} -> "${marker}" on the ${field}`, h);
+}
+// RULE 2 (Dot): the explicit staff signal = team / QA email AND "TEST ORDER" note, together.
+const staff = (email, notes, over = {}) => ({ ...heigzl, contact: { ...heigzl.contact, email }, notes, ...over });
+for (const em of ['kaila@californiaartdelivery.com', 'chad@lockedinmethod.com', 'qa-run@gmail.com', 'smoke.a@gmail.com', 'test@gmail.com', 'dot-qa1@gmail.com', 'z@example.com']) {
+  const o = staff(em, 'TEST ORDER kaila');
+  ok(G.testMarkers(o).length === 1 && G.liveTestCheckout(o, true) && S.isTestOrder(o) && G.isQa(o) && G.liveCheckoutBlock(o, true) !== '' && TC.classify(o) === 'flagged', `explicit staff signal flags: ${em} + "TEST ORDER"`, G.qaMarkers(o));
+}
+for (const [k, o] of Object.entries({
+  'team email alone': staff('kaila@californiaartdelivery.com', 'Please call from the lobby.'),
+  '"TEST ORDER" alone (real gmail)': staff('chad.real@gmail.com', 'TEST ORDER'),
+  'team email + 555 phone, no TEST ORDER note': staff('kaila@californiaartdelivery.com', 'hi', { contact: { ...heigzl.contact, email: 'kaila@californiaartdelivery.com', phone: '415-555-0199' } }),
+  'TEST ORDER in the recipient notes + team email': staff('kaila@californiaartdelivery.com', 'hi', { dropoff: { ...heigzl.dropoff, notes: 'TEST ORDER' } }),
+  'TEST ORDER note + team email only on the recipient': staff('chad.real@gmail.com', 'TEST ORDER', { dropoff: { ...heigzl.dropoff, contactEmail: 'kaila@californiaartdelivery.com' } }),
+  'the name "Test" + qa- email, no note': staff('qa-x@gmail.com', 'hi', { contact: { ...heigzl.contact, name: 'Test Tester', email: 'qa-x@gmail.com' } }),
+})) ok(G.testMarkers(o).length === 0 && !G.liveTestCheckout(o, true) && !S.isTestOrder(o), `not the explicit signal: ${k}`, G.qaMarkers(o));
+{
+  const pr = { ...heigzl, contact: undefined, delivery: { name: 'Pat', phone: '831-624-1111', email: 'kaila@californiaartdelivery.com', notes: 'TEST ORDER pal' } };
+  ok(G.testMarkers(pr).length === 1 && S.isTestOrder(pr), "Paloma's raw client (delivery): team email + TEST ORDER notes is the explicit signal too");
+  // The legacy site (live payments OFF) still lets the payer's guessed markers route to the TEST copy so staging suites keep working.
+  process.env.LIVE_PAYMENTS = '';
+  ok(S.isTestOrder(rec('x', payerCases['payer 555 phone'][0])) && !S.isTestOrder(heigzl) && !S.isTestOrder(rec('x', notPayer['recipient 555 phone'])), 'live payments OFF (test site): payer guessed markers still route to the TEST copy; HEIGZL and recipient/pickup markers never do');
+  process.env.LIVE_PAYMENTS = '1';
 }
 ok(G.testMarkers({ ...heigzl, payer: 'other', partnerOrder: true, payerOther: { name: 'Paloma', phone: '831-555-0100' } }).length === 0, "Paloma's own payer record (partner phone) never flags a client's order");
 ok(!G.liveTestCheckout({ ...heigzl, qa: true }, true) && !G.liveTestCheckout({ ...heigzl, payment: { method: 'mock_card', ref: 'mock_x' } }, true), 'a qa flag or an earlier mock payment alone still gives no free test checkout (unchanged)');
+{
+  const V = require('../public/validate.js');
+  ok(['(415) 555-0199', '333-333-3333', '1234567890', '+1 (831) 555-0100'].every(V.fakePhone) && !['(408) 221-4296', '831-624-1111', '12345', ''].some(V.fakePhone), 'CADValidate.fakePhone: placeholders yes, real numbers and short input no');
+}
+
+console.log('\n[A2] scripts/list-test-flagged-orders.js: read-only, on fixtures');
+{
+  const cp = require('child_process'); const crypto = require('crypto');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-listflag-')); fs.mkdirSync(path.join(dir, 'data'));
+  const now = new Date().toISOString(), old = new Date(Date.now() - 90 * 86400e3).toISOString();
+  const base = { ...heigzl, createdAt: now };
+  const fx = [
+    { ...base, id: 'CAD-REAL01', contact: { name: 'Real Payer', email: 'real@gmail.com', phone: '408-221-4296' }, dropoff: { ...heigzl.dropoff, contactPhone: '415-921-7731', contactName: 'Jane Rivera', contactEmail: 'jane@gmail.com' }, status: 'confirmed', payment: { method: 'stripe_card', status: 'paid', amount: 450 } },
+    { ...base, id: 'CAD-TESTCO', status: 'confirmed', payment: { method: 'mock_card', status: 'paid', amount: 450, testOrder: true }, contact: { name: 'Sam', email: 'sam@californiaartdelivery.com', phone: '415-221-0000' }, notes: 'TEST ORDER' },
+    { ...base, id: 'CAD-STAFF1', status: 'awaiting_payment', contact: { name: 'Kaila', email: 'kaila@lockedinmethod.com', phone: '415-221-0001' }, notes: 'TEST ORDER kaila', qa: true },
+    { ...base, id: 'CAD-OLDRUL', status: 'pending_approval', contact: { name: 'Pat Real', email: 'pat@gmail.com', phone: '408-221-1111' }, dropoff: { ...heigzl.dropoff, contactPhone: '333-333-3333' } },
+    { ...base, id: 'CAD-SUSPCT', status: 'confirmed', contact: { name: 'Pat Live', email: 'pat@gmail.com', phone: '415-555-0199' }, payment: { method: 'stripe_card', status: 'paid', amount: 450 }, testCaptureAlert: { ok: true } },
+    { ...base, id: 'CAD-PAIDOLD', status: 'confirmed', contact: { name: 'Pat Paid', email: 'pat2@gmail.com', phone: '408-221-2222' }, dropoff: { ...heigzl.dropoff, contactPhone: '333-333-3333' }, payment: { method: 'stripe_card', status: 'paid', amount: 450 } },
+    { ...base, id: 'CAD-ANCIENT', createdAt: old, status: 'confirmed', payment: { method: 'mock_card', status: 'paid', testOrder: true } },
+  ];
+  const file = path.join(dir, 'data', 'orders.json'); fs.writeFileSync(file, JSON.stringify(fx));
+  const snap = () => { const h = crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex'); return h + fs.statSync(file).mtimeMs + JSON.stringify(fs.readdirSync(dir).sort()) + JSON.stringify(fs.readdirSync(path.join(dir, 'data')).sort()); };
+  const before = snap();
+  const r = cp.spawnSync('node', ['scripts/list-test-flagged-orders.js', '--file', file, '--json', '--days', '30'], { cwd: ROOT, env: { ...process.env, STORAGE_DIR: path.join(dir, 'never-created') }, encoding: 'utf8' });
+  let rows = []; try { rows = JSON.parse(r.stdout); } catch (e) { /* shown below */ }
+  const ids = rows.map((x) => x.id), why = (id) => ((rows.find((x) => x.id === id) || {}).why || []).map((w) => w.why).join('|');
+  ok(r.status === 0 && ids.includes('CAD-TESTCO') && ids.includes('CAD-STAFF1') && ids.includes('CAD-OLDRUL') && ids.includes('CAD-SUSPCT'), 'lists the test checkout, the staff-signal order, the old-rule (recipient marker) quote and the suspicious live order', [r.status, r.stderr, ids]);
+  ok(!ids.includes('CAD-REAL01') && !ids.includes('CAD-PAIDOLD') && !ids.includes('CAD-ANCIENT'), 'does not list a clean real order, a real Stripe-paid order, or one older than --days', ids);
+  ok(/test checkout/.test(why('CAD-TESTCO')) && /staff signal/.test(why('CAD-STAFF1')) && /OLD RULE/.test(why('CAD-OLDRUL')) && /suspicious \(live\)/.test(why('CAD-SUSPCT')), 'each row says why it was listed', rows.map((x) => [x.id, why(x.id)]));
+  ok(rows.find((x) => x.id === 'CAD-SUSPCT').alerted === true && rows.find((x) => x.id === 'CAD-TESTCO').likelyTeamTest === true, 'rows show "alert sent" and "likely team test"');
+  const t = cp.spawnSync('node', ['scripts/list-test-flagged-orders.js', '--file', file], { cwd: ROOT, env: { ...process.env, STORAGE_DIR: path.join(dir, 'never-created') }, encoding: 'utf8' });
+  ok(t.status === 0 && /READ-ONLY/.test(t.stdout) && /CAD-OLDRUL/.test(t.stdout) && /call these clients/i.test(t.stdout), 'the plain-text list is readable and says READ-ONLY');
+  ok(snap() === before && !fs.existsSync(path.join(dir, 'never-created')), 'READ-ONLY: orders file and folder byte-for-byte unchanged, nothing created (dry run)');
+  ok(!/writeFile|appendFile|unlink|rename|mkdirSync|fetch\(|https?\.request|nodemailer|require\('stripe|\.send\(/i.test(fs.readFileSync(path.join(ROOT, 'scripts/list-test-flagged-orders.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//, '')), 'the script contains no write, network or mail calls');
+  fs.rmSync(dir, { recursive: true, force: true });
+}
 
 console.log('\n[B] Alert text');
-const flagged = { ...heigzl, id: 'CAD-FLAG01', contact: { name: 'Kaila Rivera', email: 'kaila@californiaartdelivery.com', phone: '415-555-0199' }, schedule: { date: '2026-12-16', deliveryDate: '2026-12-17', timePref: 'morning', deliveryTimePref: 'afternoon' } };
+const flagged = { ...heigzl, id: 'CAD-FLAG01', notes: 'TEST ORDER kaila', contact: { name: 'Kaila Rivera', email: 'kaila@californiaartdelivery.com', phone: '415-221-0199' }, schedule: { date: '2026-12-16', deliveryDate: '2026-12-17', timePref: 'morning', deliveryTimePref: 'afternoon' } };
 {
   const a = TC.buildAlert(flagged, { stage: 'order created (main page)' });
   ok(a.subject === 'POSSIBLE REAL CLIENT – please call to verify: CAD-FLAG01', `subject: "${a.subject}"`);
-  ok(/Name: Kaila Rivera/.test(a.body) && /Phone: 415-555-0199/.test(a.body) && /Email: kaila@californiaartdelivery\.com/.test(a.body), 'body: customer name, phone, email');
+  ok(/Name: Kaila Rivera/.test(a.body) && /Phone: 415-221-0199/.test(a.body) && /Email: kaila@californiaartdelivery\.com/.test(a.body), 'body: customer name, phone, email');
   ok(/Pickup: .*December 16/.test(a.body) && /Delivery: .*December 17/.test(a.body) && /1 Main St/.test(a.body) && /333 Melrose Ave/.test(a.body), 'body: pickup and delivery dates and addresses');
   ok(/Morning|morning|AM/.test(a.body) && /PM/.test(a.body), 'body: pickup and delivery windows');
   ok(/Oil on canvas|painting|Painting/i.test(a.body) && /Would-be price: \$450/.test(a.body), 'body: items and the would-be price');
-  ok(/test phone \(on the customer phone: "415-555-0199"\)/.test(a.body), 'body: which marker fired and on which field');
+  ok(/staff test: team\/QA email \+ TEST ORDER note \(on the customer email \+ notes: "kaila@californiaartdelivery\.com \+ note: TEST ORDER kaila"\)/.test(a.body) && a.kind === 'flagged', 'body: which marker fired and on which field (the explicit staff signal)', a.body.split('\n').filter((l) => /staff test/.test(l)));
+  ok(/ORDER REFERENCE\nOrder ID: CAD-FLAG01\nOrder details: .*\/admin/.test(a.body) && /ONLINE ORDER CAD-FLAG01/.test(a.body), 'body: order reference (id, admin link, how to find the schedule row)');
+  { const w = TC.buildAlert({ ...flagged, scheduleRef: { tab: 'SCHEDULE 2026', rows: [412, 413] } }); ok(/Schedule row: tab "SCHEDULE 2026" row 412, 413/.test(w.body), 'body: schedule tab and rows when the order records them'); }
   ok(a.body.split('\n').includes('Logistics: call the client to confirm the job, or confirm it was a team member testing.'), 'body: the exact Logistics line');
   ok(/Likely team test: .*kaila@californiaartdelivery\.com/.test(a.body) && a.likelyTeam, 'team address => "Likely team test" line (alert still built)');
-  const b = TC.buildAlert({ ...flagged, id: 'CAD-FLAG02', contact: { name: 'Pat Real', email: 'pat.real@gmail.com', phone: '415-555-0199' } });
-  ok(!/Likely team test/.test(b.body) && !b.likelyTeam && /Logistics: call the client/.test(b.body), 'a normal client address => no "Likely team test" line');
+  const b = TC.buildAlert({ ...flagged, id: 'CAD-SUSP02', notes: 'hi', contact: { name: 'Pat Real', email: 'pat.real@gmail.com', phone: '415-555-0199', phoneConfirmed: true } });
+  ok(b.kind === 'suspicious' && !/Likely team test/.test(b.body) && !b.likelyTeam && /Logistics: call the client/.test(b.body), 'a suspicious (guessed marker) order with a normal address => alert, no "Likely team test" line');
+  ok(/treated as a normal, REAL order/.test(b.body) && /placeholder-looking phone \(on the customer phone: "415-555-0199"\)/.test(b.body) && /confirmed 'this is my real number'/.test(b.body), 'suspicious alert: says it stayed a real order, names the marker and field, notes the customer confirmed the number');
   for (const em of ['x@lockedinmethod.com', 'qa-1@gmail.com', 'smoke.a@gmail.com', 'z@example.com']) ok(/Likely team test/.test(TC.buildAlert({ ...flagged, contact: { ...flagged.contact, email: em } }).body), `"Likely team test" for ${em}`);
   console.log('\n----- sample alert -----\n' + a.subject + '\n\n' + a.body + '\n------------------------');
 }
@@ -95,6 +160,13 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
   const dep = { ...tp, quote: { total: 4000, dueNow: 2000, paymentPlan: 'deposit', balanceDue: 2000, balanceWhen: 'at delivery' }, payment: { ...tp.payment, amount: 2000 } };
   ok(!/Paid today/.test(EM.confirmationText(dep, false).body) && !/Paid today/.test(EM.TEMPLATES.confirmation(dep).html), 'deposit plan test order: no "Paid today" either');
   const real = { ...flagged, contact: { ...flagged.contact, phone: '415-221-4296', email: 'real@gmail.com' }, status: 'confirmed', payment: { method: 'stripe_card', status: 'paid', amount: 450, ref: 'cs_live_1' } };
+  const unv = { ...flagged, status: 'confirmed', payment: { method: 'mock_card', status: 'paid', amount: 450, ref: 'mock_test_9' } };
+  const ut = EM.confirmationText(unv, false), uh = EM.TEMPLATES.confirmation(unv), ur = EM.TEMPLATES.payment_received(unv);
+  ok(/Needs verification – nothing charged/.test(ut.body) && !/Total paid|Paid today|Paid in full|Paid:/.test(ut.body) && /^Needs verification – nothing charged: /.test(ut.subject), 'live site, mock payment that is not an explicit test: "Needs verification – nothing charged", never "Paid"', ut.body.split('\n').filter((l) => /paid|verif/i.test(l)));
+  ok(/Needs verification – nothing charged/.test(uh.subject + uh.html) && !/Total paid|Paid today|Paid in full/.test(uh.html) && /Needs verification – nothing charged/.test(ur.subject) && !/Payment received|Total paid|Paid today|We received your payment/.test(ur.subject + ur.html), 'its order-summary and payment_received emails say it too');
+  process.env.LIVE_PAYMENTS = '';
+  ok(/Total paid/.test(EM.confirmationText(unv, false).body) && !/Needs verification/.test(EM.confirmationText(unv, false).body), 'live payments OFF (test site): the mock stand-in still says "Total paid", so the staging suites keep working');
+  process.env.LIVE_PAYMENTS = '1';
   ok(/Total paid: \$450/.test(EM.confirmationText(real, false).body) && !/TEST – nothing/.test(EM.confirmationText(real, false).body + EM.TEMPLATES.confirmation(real).html), 'a really paid order still says "Total paid" and nothing about a test');
 }
 
@@ -165,43 +237,64 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
       ok(o2.status === 200 && !o2.j.order.qa && p2.status === 200 && /checkout\.stripe\.test/.test(p2.j.redirect || ''), 'recipient "Test Test" 555-555-5555 and pickup contact 123-456-7890 / qa-pickup@example.com => still a live checkout', [o2.status, o2.j && o2.j.order && o2.j.order.qa, p2.status, p2.j && (p2.j.error || p2.j.redirect)]);
     }
 
-    console.log('\n[2] Test payer, main page: flagged, alert sent, test checkout says TEST – nothing charged');
+    console.log('\n[1b] Guessed marker on the PAYER (555 phone), live: stays a normal LIVE order, one "suspicious" alert, customer confirmed the number');
+    {
+      bridge.mails.length = 0;
+      const gp = await post('/api/orders', at(1, { contact: { name: 'Pat Livepayer', email: 'pat.live@gmail.com', phone: '(415) 555-0199', phoneConfirmed: true, clientType: 'Collector' } }));
+      ok(gp.status === 200 && !gp.j.order.qa && gp.j.order.contact.phoneConfirmed === true, 'payer 555 phone: order NOT flagged qa, the "this is my real number" confirmation is stored', [gp.status, gp.j && gp.j.error]);
+      const sg = sessionsBefore();
+      const gpay = await post(`/api/orders/${gp.j.id}/pay`, { method: 'stripe' });
+      const gm = stripeCalls('sessions.create').slice(sg);
+      ok(gpay.status === 200 && /checkout\.stripe\.test/.test(gpay.j.redirect || '') && gm.length === 1 && gm[0].livemode === true, 'it goes to the LIVE Stripe checkout, not the free test checkout', [gpay.status, gpay.j && (gpay.j.error || gpay.j.redirect)]);
+      ok(await waitFor(() => alertsFor(gp.j.id).length >= 1, 10000), 'a "suspicious order" POSSIBLE REAL CLIENT alert is mailed once');
+      const ga = alertsFor(gp.j.id)[0] || {};
+      ok(/treated as a normal, REAL order/.test(ga.body) && /placeholder-looking phone \(on the customer phone/.test(ga.body) && /confirmed 'this is my real number'/.test(ga.body) && /ORDER REFERENCE\nOrder ID: /.test(ga.body) && /Logistics: call the client to confirm the job/.test(ga.body), 'alert: real order, marker + field, customer confirmed the number, order reference, Logistics line', (ga.body || '').slice(0, 900));
+      const gevt = JSON.stringify({ id: 'evt_tc_2', type: 'checkout.session.completed', livemode: true, data: { object: { id: gm[0].id, metadata: { orderId: gp.j.id, saveMethod: '0' }, payment_status: 'paid', amount_total: gm[0].amount } } });
+      await post('/api/stripe/webhook', gevt, { 'stripe-signature': 'fake-sig' });
+      ok(await waitFor(async () => (await order(gp.j.id)).scheduleStatus === 'saved', 15000) && rowsIn(liveBookObj, gp.j.id) > 0 && rowsIn(bridge.book, gp.j.id) === 0, 'after the Stripe payment it is on the REAL SCHEDULE, not the TEST copy');
+      const gc = await waitFor(() => bridge.mails.some((m) => m.to === 'pat.live@gmail.com' && /Total paid/.test(m.body || '')), 15000);
+      ok(gc, 'its customer email says "Total paid" (verified Stripe payment)');
+      await sleep(900);
+      ok(alertsFor(gp.j.id).length === 1, 'still exactly one alert after payment');
+    }
+
+    console.log('\n[2] Explicit staff test (team email + TEST ORDER note), main page: flagged, alert sent, test checkout says TEST – nothing charged');
     bridge.mails.length = 0;
-    const tp = await post('/api/orders', at(1, { contact: { name: 'Sam Wilder', email: 'sam.wilder@gmail.com', phone: '415-555-0199', clientType: 'Collector' } }));
-    ok(tp.status === 200 && tp.j.order.qa === true, 'payer with a 555 phone: order flagged qa', [tp.status, tp.j && tp.j.error]);
+    const tp = await post('/api/orders', at(1, { notes: 'TEST ORDER sam ' + Date.now(), contact: { name: 'Sam Wilder', email: 'sam.wilder@californiaartdelivery.com', phone: '415-221-0199', clientType: 'Collector' } }));
+    ok(tp.status === 200 && tp.j.order.qa === true, 'team email + TEST ORDER note: order flagged qa', [tp.status, tp.j && tp.j.error]);
     ok(await waitFor(() => alertsFor(tp.j.id).length >= 1, 10000), 'POSSIBLE REAL CLIENT alert is mailed as soon as the order is created (before any payment)');
     const al = alertsFor(tp.j.id)[0] || {};
     ok(al.subject === `POSSIBLE REAL CLIENT – please call to verify: ${tp.j.id}` && !/^\[TEST SITE\]/.test(al.subject), `subject exactly as specified, no [TEST SITE] prefix ("${al.subject}")`);
     ok(/contact@californiaartdelivery\.com/.test(al.to || ''), `goes to the CAD inbox the way other team alerts do (${al.to})`);
-    ok(/Name: Sam Wilder/.test(al.body) && /Phone: 415-555-0199/.test(al.body) && /Email: sam\.wilder@gmail\.com/.test(al.body), 'alert: customer name, phone and email');
+    ok(/Name: Sam Wilder/.test(al.body) && /Phone: 415-221-0199/.test(al.body) && /Email: sam\.wilder@californiaartdelivery\.com/.test(al.body), 'alert: customer name, phone and email');
     ok(/December/.test(al.body), 'alert: the dates');
     ok(/2001 Union St/.test(al.body) && /3450 Sacramento St/.test(al.body) && /Oil on canvas|painting/i.test(al.body), 'alert: pickup and delivery addresses, items');
     ok(/Would-be price: \$\d/.test(al.body), 'alert: would-be price', al.body.split('\n').filter((l) => /price|Total/i.test(l)));
-    ok(/test phone \(on the customer phone: "415-555-0199"\)/.test(al.body), 'alert: marker and field');
+    ok(/staff test: team\/QA email \+ TEST ORDER note \(on the customer email \+ notes/.test(al.body), 'alert: marker and field');
+    ok(new RegExp('Order ID: ' + tp.j.id).test(al.body) && /ONLINE ORDER /.test(al.body), 'alert: the order reference');
     ok(/\nLogistics: call the client to confirm the job, or confirm it was a team member testing\.\n/.test(al.body), 'alert: Logistics line');
-    ok(!/Likely team test/.test(al.body), 'no "Likely team test" for a normal client address');
-    const dupB = at(1, { contact: { name: 'Sam Wilder', email: 'sam.wilder@gmail.com', phone: '415-555-0199', clientType: 'Collector' } });
+    ok(/Likely team test: .*sam\.wilder@californiaartdelivery\.com/.test(al.body), 'team address => "Likely team test" line (alert still sent)');
     const s1 = sessionsBefore();
     const tpay = await post(`/api/orders/${tp.j.id}/pay`, { method: 'stripe' });
-    ok(tpay.status === 200 && tpay.j.order && tpay.j.order.payment.testOrder === true && sessionsBefore() === s1, 'payer test order uses the no-charge test checkout (no Stripe session)', [tpay.status, tpay.j && tpay.j.error]);
+    ok(tpay.status === 200 && tpay.j.order && tpay.j.order.payment.testOrder === true && sessionsBefore() === s1, 'explicit test order uses the no-charge test checkout (no Stripe session)', [tpay.status, tpay.j && tpay.j.error]);
     ok(await waitFor(() => rowsIn(bridge.book, tp.j.id) > 0, 15000) && rowsIn(liveBookObj, tp.j.id) === 0, 'rows go to the TEST copy only');
-    const tconf = await waitFor(() => bridge.mails.some((m) => m.to === 'sam.wilder@gmail.com' && m.subject.includes(tp.j.id)), 15000);
-    const tm = bridge.mails.find((m) => m.to === 'sam.wilder@gmail.com' && m.subject.includes(tp.j.id)) || {};
+    const tconf = await waitFor(() => bridge.mails.some((m) => m.to === 'sam.wilder@californiaartdelivery.com' && m.subject.includes(tp.j.id)), 15000);
+    const tm = bridge.mails.find((m) => m.to === 'sam.wilder@californiaartdelivery.com' && m.subject.includes(tp.j.id)) || {};
     ok(tconf && /^TEST – nothing charged: /.test(tm.subject) && /TEST – nothing charged \(amount that would have been due today: \$/.test(tm.body) && !/Total paid|Paid today|Paid in full/.test(tm.body + (tm.html || '')), `customer email: TEST – nothing charged, not "Total paid" ("${tm.subject}")`, (tm.body || '').split('\n').filter((l) => /paid|TEST/i.test(l)));
     await sleep(1200);
     ok(alertsFor(tp.j.id).length === 1, `exactly one POSSIBLE REAL CLIENT alert across creation + payment (${alertsFor(tp.j.id).length})`);
-    const dup = await post('/api/orders', dupB);
+    const dup = await post('/api/orders', at(1, { quoteOnly: true, notes: 'TEST ORDER sam two ' + Date.now(), contact: { name: 'Sam Wilder', email: 'sam.wilder@californiaartdelivery.com', phone: '415-221-0199', clientType: 'Collector' } }));
     await sleep(900);
-    ok(alertsFor(tp.j.id).length === 1 && alertsFor(dup.j.id || '').length === 1, 'a duplicate submission of the same order does not alert again');
+    ok(alertsFor(tp.j.id).length === 1 && alertsFor(dup.j.id || '').length === 1, 'a second order alerts once for itself; the first order is never alerted again');
     ok(!bridge.mails.some((m) => m.subject.includes(tp.j.id) && /TEST ORDER booked with the no-charge/.test(m.subject)), 'the old "TEST ORDER booked" alert is replaced by the new one (no double mail)');
     const stored = await order(tp.j.id);
-    ok(stored.testCaptureAlert && stored.testCaptureAlert.ok === true && stored.testCaptureAlert.markers.includes('test phone'), 'the order records the alert (ok, markers) for follow-up', stored.testCaptureAlert);
+    ok(stored.testCaptureAlert && stored.testCaptureAlert.ok === true && stored.testCaptureAlert.kind === 'flagged' && stored.testCaptureAlert.markers.some((m) => /^staff test/.test(m)), 'the order records the alert (ok, kind, marker) for follow-up', stored.testCaptureAlert);
 
-    console.log('\n[2b] Team / QA payer addresses: still alerted, plus the "Likely team test" line');
+    console.log('\n[2b] Team / QA payer addresses: explicit only with the TEST ORDER note; still alerted, plus "Likely team test"');
     for (const [k, em, extra] of [
       ['californiaartdelivery.com address + TEST ORDER note', 'kaila@californiaartdelivery.com', { notes: 'TEST ORDER kaila ' + Date.now() }],
-      ['lockedinmethod.com address + 555 phone', 'chad@lockedinmethod.com', { contact: { name: 'Chad C', email: 'chad@lockedinmethod.com', phone: '415-555-0100', clientType: 'Collector' } }],
-      ['QA pattern (qa-…) address', 'qa-team-1@gmail.com', {}],
+      ['lockedinmethod.com address + TEST ORDER note', 'chad@lockedinmethod.com', { notes: 'TEST ORDER chad ' + Date.now() }],
+      ['QA pattern (qa-…) address + TEST ORDER note', 'qa-team-1@gmail.com', { notes: 'TEST ORDER qa ' + Date.now() }],
     ]) {
       bridge.mails.length = 0;
       const c = await post('/api/orders', at(0, { quoteOnly: true, contact: { name: 'Team Tester', email: em, phone: '415-221-0000', clientType: 'Collector' }, ...extra }));
@@ -211,25 +304,37 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
       ok(new RegExp('Likely team test: .*' + em.replace(/\./g, '\\.')).test(a.body || ''), `${k}: "Likely team test" line`, (a.body || '').split('\n').filter((l) => /Likely/.test(l)));
       ok(/Logistics: call the client to confirm the job, or confirm it was a team member testing\./.test(a.body || ''), `${k}: Logistics line still there`);
     }
+    {
+      bridge.mails.length = 0;
+      const n1 = await post('/api/orders', at(0, { quoteOnly: true, contact: { name: 'Team Tester', email: 'kaila@californiaartdelivery.com', phone: '415-221-0000', clientType: 'Collector' } }));
+      const n2 = await post('/api/orders', at(0, { quoteOnly: true, contact: { name: 'Plain Person', email: 'plain.person@gmail.com', phone: '415-221-0003', clientType: 'Collector' }, notes: 'TEST ORDER but a normal address ' + Date.now() }));
+      await sleep(1200);
+      ok(n1.status === 200 && !n1.j.order.qa && alertsFor(n1.j.id).length === 0, 'a team email WITHOUT the note: not flagged (stays a normal live order), no alert', [n1.status, n1.j && n1.j.error]);
+      ok(n2.status === 200 && !n2.j.order.qa && alertsFor(n2.j.id).length === 1 && /treated as a normal, REAL order/.test((alertsFor(n2.j.id)[0] || {}).body), 'the TEST ORDER note WITHOUT a team/QA email: not flagged, stays live, only a "suspicious" alert', [n2.status, n2.j && n2.j.error]);
+    }
 
     console.log('\n[2c] Flagged quote request and pay-later paths are alerted at creation too');
     {
       bridge.mails.length = 0;
-      const q = await post('/api/orders', at(0, { quoteOnly: true, contact: { name: 'Quote Qa', email: 'quote.person@gmail.com', phone: '415-555-0177', clientType: 'Collector' } }));
-      ok(q.status === 200 && q.j.status === 'pending_approval', 'quote-only order with a payer 555 phone accepted', [q.status, q.j && q.j.error]);
+      const q = await post('/api/orders', at(0, { quoteOnly: true, notes: 'TEST ORDER quote ' + Date.now(), contact: { name: 'Quote Qa', email: 'qa-quote@gmail.com', phone: '415-221-0177', clientType: 'Collector' } }));
+      ok(q.status === 200 && q.j.status === 'pending_approval' && q.j.order.qa === true, 'quote-only explicit staff test accepted and flagged', [q.status, q.j && q.j.error]);
       ok(await waitFor(() => alertsFor(q.j.id).length === 1, 10000), 'a flagged QUOTE request is alerted (it would otherwise sit on the TEST copy unseen)');
+      bridge.mails.length = 0;
+      const q2 = await post('/api/orders', at(0, { quoteOnly: true, contact: { name: 'Quote Real', email: 'quote.real@gmail.com', phone: '415-555-0177', clientType: 'Collector' } }));
+      ok(q2.status === 200 && q2.j.status === 'pending_approval' && !q2.j.order.qa, 'quote request with a payer 555 phone is a normal live quote (not flagged)', [q2.status, q2.j && q2.j.error]);
+      ok(await waitFor(() => alertsFor(q2.j.id).length === 1, 10000), '...and the team still gets the one "suspicious" alert for it');
     }
 
     console.log('\n[2d] A failed first send is retried until it goes out');
     {
       bridge.mails.length = 0;
       bridge.setFault({ mode: 'fail500', count: 2 }); // the next two bridge calls fail
-      const f = await post('/api/orders', at(1, { contact: { name: 'Retry Case', email: 'retry.case@gmail.com', phone: '415-555-0166', clientType: 'Collector' } }));
+      const f = await post('/api/orders', at(1, { notes: 'TEST ORDER retry ' + Date.now(), contact: { name: 'Retry Case', email: 'retry.case@californiaartdelivery.com', phone: '415-221-0166', clientType: 'Collector' } }));
       const got = await waitFor(() => f.j && alertsFor(f.j.id).length >= 1, 15000);
       bridge.setFault({ mode: 'none', count: 0 });
       await sleep(500);
       const so = (await order(f.j.id)) || {};
-      ok(got && alertsFor(f.j.id).length === 1 && so.testCaptureAlert && so.testCaptureAlert.ok === true && so.testCaptureAlert.attempts >= 2, `alert delivered once, after the first sends failed and were retried (attempts: ${so.testCaptureAlert && so.testCaptureAlert.attempts})`, so.testCaptureAlert);
+      ok(got && alertsFor(f.j.id).length === 1 && so.testCaptureAlert && so.testCaptureAlert.ok === true && so.testCaptureAlert.attempts >= 2, `alert delivered once, after the first sends failed and were retried (attempts: ${so.testCaptureAlert && so.testCaptureAlert.attempts})`, [f.status, f.j && f.j.error, so.testCaptureAlert, alertsFor(f.j && f.j.id).length]);
     }
 
     console.log("\n[3] Paloma's page behaves the same");
@@ -249,14 +354,24 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
       ok(alertsFor(po.j.id).length === 0, "Paloma's real client: no POSSIBLE REAL CLIENT alert");
     }
     {
-      const pq = palBase({ email: 'qa-pal@example.com', phone: '(831) 555-0123' });
+      const pg = palBase({ phone: '(831) 555-0123', phoneConfirmed: true });
+      const pgd = await pav(pg);
+      bridge.mails.length = 0;
+      const pgo = await post('/api/palomas/orders', { ...pg, schedule: { date: pgd.pu, deliveryDate: pgd.de } });
+      const sb2 = sessionsBefore();
+      const pgp = await post(`/api/orders/${pgo.j.id}/pay`, { method: 'card' });
+      ok(pgo.status === 200 && !pgo.j.order.qa && pgo.j.order.contact.phoneConfirmed === true && pgp.status === 200 && /checkout\.stripe\.test/.test(pgp.j.redirect || '') && sessionsBefore() === sb2 + 1, "Paloma's client with a 555 phone (confirmed real): LIVE checkout, not flagged, confirmation stored", [pgo.status, pgp.status, pgp.j && pgp.j.error]);
+      ok(await waitFor(() => alertsFor(pgo.j.id).length === 1, 10000) && /treated as a normal, REAL order/.test((alertsFor(pgo.j.id)[0] || {}).body) && /confirmed 'this is my real number'/.test((alertsFor(pgo.j.id)[0] || {}).body), "Paloma's suspicious order: one alert, real order, confirmation noted");
+    }
+    {
+      const pq = palBase({ email: 'qa-pal@example.com', phone: '(831) 624-0123', notes: 'TEST ORDER pal ' + Date.now() });
       const pqd = await pav(pq);
       bridge.mails.length = 0;
       const pqo = await post('/api/palomas/orders', { ...pq, schedule: { date: pqd.pu, deliveryDate: pqd.de } });
       ok(pqo.status === 200 && pqo.j.order.qa === true, "Paloma's test client: flagged", [pqo.status, pqo.j && pqo.j.error]);
       ok(await waitFor(() => alertsFor(pqo.j.id).length === 1, 10000), "Paloma's flagged order: POSSIBLE REAL CLIENT alert sent");
       const pa = alertsFor(pqo.j.id)[0] || {};
-      ok(pa.subject === `POSSIBLE REAL CLIENT – please call to verify: ${pqo.j.id}` && /Name: Pat Client/.test(pa.body) && /Phone: \(831\) 555-0123/.test(pa.body) && /Email: qa-pal@example\.com/.test(pa.body) && /Logistics: call the client to confirm the job, or confirm it was a team member testing\./.test(pa.body) && /Likely team test/.test(pa.body) && /Paloma/.test(pa.body) && /Would-be price: \$\d/.test(pa.body), "Paloma's alert: same subject, client, price, Logistics line, team line (qa-pal@example.com), partner order mention", pa.body);
+      ok(pa.subject === `POSSIBLE REAL CLIENT – please call to verify: ${pqo.j.id}` && /Name: Pat Client/.test(pa.body) && /Phone: \(831\) 624-0123/.test(pa.body) && /Email: qa-pal@example\.com/.test(pa.body) && /Logistics: call the client to confirm the job, or confirm it was a team member testing\./.test(pa.body) && /Likely team test/.test(pa.body) && /Paloma/.test(pa.body) && /Would-be price: \$\d/.test(pa.body), "Paloma's alert: same subject, client, price, Logistics line, team line (qa-pal@example.com), partner order mention", pa.body);
       const pqp = await post(`/api/orders/${pqo.j.id}/pay`, { method: 'card', card: '' });
       ok(pqp.status === 200 && pqp.j.order.payment.testOrder === true, "Paloma's test order uses the no-charge test checkout", [pqp.status, pqp.j && pqp.j.error]);
       const pm = await waitFor(() => bridge.mails.some((m) => m.to === 'qa-pal@example.com' && m.subject.includes(pqo.j.id)), 15000);
@@ -268,10 +383,12 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
 
     console.log('\n[4] Client pages say it (static check of both pages)');
     const app = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8'), pal = fs.readFileSync(path.join(ROOT, 'public/palomas/palomas.js'), 'utf8');
-    ok(/testPay \? `<b>TEST – nothing charged<\/b>/.test(app) && /const testPay = !!p\.testOrder/.test(app), 'main page confirmation: payment row says TEST – nothing charged');
-    ok(/reallyPaid && testPay \? `<p><b>TEST – nothing charged<\/b>/.test(pal) && /reallyPaid && testPay \? 'Test booking, nothing charged'/.test(pal), "Paloma's confirmation: Paid line and heading say TEST – nothing charged");
+    ok(/testPay \? `<b>TEST – nothing charged<\/b>/.test(app) && /const testPay = !!p\.testOrder/.test(app) && /needsVerify \? `<b>Needs verification – nothing charged<\/b>`/.test(app), 'main page confirmation: TEST – nothing charged, and Needs verification – nothing charged');
+    ok(/reallyPaid && testPay \? `<p><b>TEST – nothing charged<\/b>/.test(pal) && /reallyPaid && needsVerify \? `<p><b>Needs verification – nothing charged<\/b>/.test(pal), "Paloma's confirmation: Paid line says TEST / Needs verification instead of Paid");
+    ok(/data-phonesoft/.test(app) && /This is my real number/.test(app) && /V\.fakePhone\(S\.contact\.phone\) && !S\.contact\.phoneConfirmed/.test(app), 'main page: inline fake-phone check with "This is my real number"');
+    ok(/id="dPhoneSoft"/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')) && /fakePhoneNow\(\) && !d\.phoneConfirmed/.test(pal), "Paloma's page: the same inline check, confirm box");
     ok(!/Test booking:<\/b> this order has a test marker/.test(app + pal), 'old "this order has a test marker" wording is gone from both pages');
-    ok(/app\.js\?v=74/.test(fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8')) && /palomas\.js\?v=45/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')), 'cache stamps bumped (app.js v=74, palomas.js v=45)');
+    ok(/app\.js\?v=75/.test(fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8')) && /palomas\.js\?v=46/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')), 'cache stamps bumped (app.js v=75, palomas.js v=46)');
     ok(!/STRIPE_SECRET_KEY refused/.test(out), 'server accepted the live-mode configuration');
   } catch (e) { fail++; console.log('  FAIL: exception', e.stack); }
   finally { child.kill(); await bridge.close(); }

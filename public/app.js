@@ -1858,6 +1858,7 @@ const views = {
     out.push(panel('you', `<h1>Let’s start with you</h1><div class="card">
         ${input('contact.name', 'Full name', { attrs: 'autocomplete="name"', req: true })}
         <div class="row">${input('contact.email', 'Email', { type: 'email', attrs: 'autocomplete="email" autocapitalize="off"', req: true })}${input('contact.phone', 'Mobile', { type: 'tel', ph: '(415) 555-0123', attrs: 'autocomplete="tel"', req: true })}</div>
+        <div class="phone-soft" data-phonesoft${V.fakePhone(S.contact.phone) ? '' : ' hidden'}><p class="mini" style="margin:6px 0">That mobile number looks like a placeholder. Please check it so our team can reach you about your pickup and delivery. If it is your real number, turn this on and continue.</p>${toggle('contact.phoneConfirmed', 'This is my real number')}</div>
         <p class="mini save-note" style="margin:8px 0 0">We save your progress so you don’t lose it.</p>
       </div>`));
     out.push(panel('about', `<h1>A little about you</h1><div class="card">
@@ -2108,15 +2109,17 @@ const views = {
     const ach = p.status === 'ach_processing';
     const zel = p.method === 'zelle' && p.status === 'zelle_requested';
     const testPay = !!p.testOrder; // a test checkout: nothing was charged, so never "Paid"
+    const needsVerify = !testPay && !p.teamFreeLive && p.status === 'paid' && /^mock/.test(String(p.method || '')) && !!CFG.livemode; // marked paid without a verified Stripe payment: never "Paid"
     const how = p.method === 'zelle' ? 'Zelle' : p.method && p.method.includes('apple') ? 'Apple Pay' : p.method && p.method.includes('google') ? 'Google Pay' : p.method && p.method.includes('ach') ? 'Bank (ACH)' : 'Card';
     const shipDone = o.service === 'crating_shipping';
     const delLine = o.schedule.deliveryDate ? `<p class="sub" style="margin:-4px 0 4px"><strong>Pickup: ${esc(longDate(o.schedule.date))}</strong>${timePrefSummary(o.schedule.timePref, o.schedule.timeNote) ? ' · ' + esc(timePrefSummary(o.schedule.timePref, o.schedule.timeNote)) : ''}</p><p class="sub" style="margin:0 0 10px"><strong>Delivery: ${esc(longDate(o.schedule.deliveryDate))}</strong>${timePrefSummary(o.schedule.deliveryTimePref, o.schedule.deliveryTimeNote) ? ' · ' + esc(timePrefSummary(o.schedule.deliveryTimePref, o.schedule.deliveryTimeNote)) : ''}</p>` : '';
-    return `<div class="done"><div class="check">✓</div><h1>${testPay ? 'Booking received.' : shipDone ? 'Your shipment is confirmed.' : o.schedule.deliveryDate ? 'You’re booked.' : `You’re booked for ${esc(longDate(o.schedule.date))}.`}</h1>${delLine}
-      <p class="sub">Order <b>${esc(o.id)}</b> is ${testPay ? 'received' : 'confirmed'}. A confirmation was sent to ${esc(o.contact.email)}. ${shipDone ? 'Our shipping team will confirm packing and pickup dates by email.' : 'The day before, we’ll text you a 2-hour arrival window.'}</p></div>
+    return `<div class="done"><div class="check">✓</div><h1>${testPay || needsVerify ? 'Booking received.' : shipDone ? 'Your shipment is confirmed.' : o.schedule.deliveryDate ? 'You’re booked.' : `You’re booked for ${esc(longDate(o.schedule.date))}.`}</h1>${delLine}
+      <p class="sub">Order <b>${esc(o.id)}</b> is ${testPay || needsVerify ? 'received' : 'confirmed'}. A confirmation was sent to ${esc(o.contact.email)}. ${shipDone ? 'Our shipping team will confirm packing and pickup dates by email.' : 'The day before, we’ll text you a 2-hour arrival window.'}</p></div>
+      ${needsVerify ? '<p class="mini" data-needs-verification><b>Needs verification – nothing charged.</b> We have your booking, but we have not verified a payment for it yet. Our team will contact you to confirm your job and arrange payment.</p>' : ''}
       ${testPay ? '<p class="mini" data-test-checkout><b>TEST – nothing charged.</b> This booking went through our test checkout, so no payment was taken. Our team will contact you to confirm your job and arrange payment.</p>' : ''}
       <div class="card"><div class="sum-row"><span>Service</span><span>${esc(o.serviceLabel)}</span></div>
       ${shipDone ? `<div class="sum-row"><span>Timing</span><span>${esc(timingText(o.shipping || {}))}</span></div><div class="sum-row"><span>Destination</span><span>${destText(o.dropoff)}</span></div>` : `<div class="sum-row"><span>${o.pickup && o.pickup.city && o.dropoff && o.dropoff.city && o.schedule.deliveryDate ? 'Trip' : 'Route'}</span><span>${esc(o.pickup && o.pickup.city && o.dropoff && o.dropoff.city && o.schedule.deliveryDate ? `${String(o.pickup.city).trim()} → ${String(o.dropoff.city).trim()}` : (crossRegionLine((o.quote || {}).regions, o.pickup, o.dropoff) || (regionName(((o.quote || {}).regions || {}).pickup || o.schedule.region) + ' route')))}</span></div>`}
-      <div class="sum-row"><span>Payment</span><span>${zel ? `<b>Pay by Zelle</b> · ${fmt(p.amount)}` : testPay ? `<b>TEST – nothing charged</b> (${fmt(p.amount)} would have been due)` : ach ? `<b>ACH processing</b> · ${fmt(p.amount)}` : `Paid ${fmt(p.amount)}`} · ${how}${p.method && p.method.startsWith('mock') ? ' (test)' : ''}${p.saved ? ' · saved' : ''}</span></div>
+      <div class="sum-row"><span>Payment</span><span>${zel ? `<b>Pay by Zelle</b> · ${fmt(p.amount)}` : testPay ? `<b>TEST – nothing charged</b> (${fmt(p.amount)} would have been due)` : needsVerify ? `<b>Needs verification – nothing charged</b>` : ach ? `<b>ACH processing</b> · ${fmt(p.amount)}` : `Paid ${fmt(p.amount)}`} · ${how}${p.method && p.method.startsWith('mock') ? ' (test)' : ''}${p.saved ? ' · saved' : ''}</span></div>
       ${o.quote.paymentPlan === 'deposit' ? `<div class="sum-row"><span>Balance due ${esc(o.quote.balanceWhen)}</span><span class="amt"><b>${fmt(o.quote.balanceDue)}</b></span></div>` : ''}
       <div class="total"><span>${accessTbc(o.quote) ? CADAccess.TBC_TOTAL : 'Order total'}</span><span class="amt">${fmt(o.quote.total)}</span></div>
       ${accessTbc(o.quote) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${weightNoteHtml(o.items)}${feeNoteHtml(o.quote)}</div>
@@ -2193,7 +2196,7 @@ function missingFields(name = STEPS[step]) {
   if (name === 'Where') {
     if (!String(S.contact.name || '').trim()) add('#f-contact.name', 'Full name', 'Please enter your full name.');
     { const em = V.emailProblem(S.contact.email); if (em) add('#f-contact.email', 'Email', em); }
-    { const pd = String(S.contact.phone || '').replace(/\D/g, '').length; if (pd < 7) add('#f-contact.phone', 'Mobile', pd ? 'Please enter the full mobile number, with area code.' : 'Please enter a mobile number.'); }
+    { const pd = String(S.contact.phone || '').replace(/\D/g, '').length; if (pd < 7) add('#f-contact.phone', 'Mobile', pd ? 'Please enter the full mobile number, with area code.' : 'Please enter a mobile number.'); else if (V.fakePhone(S.contact.phone) && !S.contact.phoneConfirmed) add('#f-contact.phone', 'Mobile', 'That number looks like a placeholder. Please enter your real mobile number, or turn on “This is my real number”.'); }
     if (!String(S.contact.clientType || '').trim()) add('#f-contact.clientType', 'I am a…', 'Please choose one.');
     if (!S.heard || !['yes', 'no'].includes(S.heard.repeatAnswer)) add('[data-seg="heard.repeatAnswer"]', 'I’ve ordered with CAD before?', 'Please tell us if you’ve ordered with CAD before.');
     else if (S.heard.repeatAnswer !== 'yes') {
@@ -2773,6 +2776,12 @@ app.addEventListener('input', (e) => {
   }
   if (p === 'dropoff.state') shipStateTyped = true;
   if (p === 'contact.name' || p === 'contact.phone') syncSameAsMe();
+  if (p === 'contact.phone') { // a changed number needs its own confirmation; the soft "looks like a placeholder" note follows the number
+    S.contact.phoneConfirmed = false; persist();
+    const w = app.querySelector('[data-phonesoft]'); if (w) { w.hidden = !V.fakePhone(S.contact.phone); const cb = w.querySelector('input[type=checkbox]'); if (cb) cb.checked = false; }
+    paintButton();
+  }
+  if (p === 'contact.phoneConfirmed') { persist(); paintButton(); }
   const m = p.match(/^(pickup|dropoff)\.contact(Name|Phone)$/);
   if (m && S[m[1]].sameAsMe) { S[m[1]].sameAsMe = false; persist(); const b = app.querySelector(`[data-same="${m[1]}"]`); if (b) b.checked = false; const rw = app.querySelector(`[data-rolewrap="${m[1]}"]`); if (rw) rw.hidden = false; paintButton(); }
   const hint = p.match(/^items\.(\d+)\.(weight|value)$/);
