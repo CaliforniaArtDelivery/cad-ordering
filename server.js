@@ -203,7 +203,7 @@ app.use((req, _res, next) => {
   });
   next();
 });
-// N9 (Dec 10 2026): a staff test link carries its token in the address (?staffTest=...); never send the address in a Referer header.
+// N9 (Dec 10 2026): a staff test link carries its token in the address (#staffTest=..., a fragment; old ?staffTest= links too); never send the address in a Referer header.
 // Also set by <meta name="referrer" content="no-referrer"> on both pages (index.html, palomas/index.html).
 app.use((req, res, next) => { res.setHeader('Referrer-Policy', 'no-referrer'); next(); });
 app.use(express.static(path.join(__dirname, 'public')));
@@ -1098,7 +1098,7 @@ app.post('/api/staff-test/check', (req, res) => {
   res.json({ valid });
 });
 // Staff test link (Dot's second review, Dec 10 2026): the ONLY way into the no-charge test checkout on a live site. Staff open
-// <site>/?staffTest=<STAFF_TEST_TOKEN> (or /palomas?staffTest=...); the page sends the token with the order and the server checks it here.
+// <site>/#staffTest=<STAFF_TEST_TOKEN> (or /palomas#staffTest=...); the page sends the token with the order and the server checks it here.
 // Whatever the client sent as staffTest is overwritten; the token itself is never stored. Unset STAFF_TEST_TOKEN = no staff tests.
 // Dot's N10 review: a request that CARRIES a staff token (body staffTestToken, or header x-cad-staff-test) that fails the check is
 // refused (403, nothing created or charged); it is never quietly turned into a real order. No token at all = a normal real order.

@@ -15,13 +15,20 @@ Steps: push this folder to a GitHub repo → Render → New → Blueprint → pi
 
 ## Test capture (Dec 10, 2026; CAD-HEIGZL; Dot's reviews #1 and #2)
 - **Only the staff test link switches an order into test mode** (no-charge checkout, TEST copy). Staff open
-  `https://<site>/?staffTest=<STAFF_TEST_TOKEN>` (main site) or `https://<site>/palomas?staffTest=<STAFF_TEST_TOKEN>` (Paloma's).
-  The page keeps the token for that browser tab only (sessionStorage `cad-staff-test`), removes it from the address bar, shows a
-  "Staff test link" strip at the top, and sends it with the order (`staffTestToken`, or header `x-cad-staff-test`). The server
-  (`server.js staffTestFrom`, `lib/golive-guards.js staffTokenOk`) compares it with the Render env var **`STAFF_TEST_TOKEN`**
-  (24+ characters; sha256 + constant-time compare) and only then stores `order.staffTest: true`. The token itself is never stored.
-  **Fails closed**: with `STAFF_TEST_TOKEN` unset, too short, or a wrong token, every order is a normal real order.
-  A client cannot set `staffTest` itself (any client-sent `staffTest` is dropped). Rotate the token by changing the env var.
+  `https://<site>/#staffTest=<STAFF_TEST_TOKEN>` (main site) or `https://<site>/palomas#staffTest=<STAFF_TEST_TOKEN>` (Paloma's).
+  The token is in the URL **fragment** (after `#`), so browsers never send it to the server in a request URL and it never lands in
+  hosting logs; both pages also send `Referrer-Policy: no-referrer` (header + `<meta name="referrer">`). The page reads the fragment,
+  clears it, keeps the token for that tab only (sessionStorage `cad-staff-test`), and sends it only in POST bodies:
+  `POST /api/staff-test/check` (answers only `{ "valid": true|false }`, constant-time compare, wrong tokens rate-limited per visitor,
+  `STAFF_CHECK_PER_MIN`, default 10/min) and the order call (`staffTestToken`, or header `x-cad-staff-test`).
+  - Valid: a top strip "Staff test link – nothing will be charged"; the Pay button reads "Book test (nothing charged)".
+  - Wrong / expired (or the check fails): a full-page block "Test link invalid or expired. No order was placed." Nothing can be booked
+    or paid in that tab state (it survives a reload); only the button "Start a real booking instead" clears it and reloads the plain page.
+  - Old `?staffTest=<token>` links are never checked or accepted (the token is not kept or sent): they show the same block.
+  - Server (`server.js staffTestFrom` / `carriesStaffToken`, `lib/golive-guards.js staffTokenOk`): an order or pay request that carries a
+    staff-token field which fails the check gets **403 `{ staffTestInvalid: true }` and nothing is created or charged**. No token field
+    at all = a normal real order. `STAFF_TEST_TOKEN` must be 24+ characters; unset = every staff link is invalid (fails closed).
+  - Make the token: `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='` (URL-safe, 43 characters). Rotate by changing the env var.
 - **Typed details are never staff authentication**: a team / QA email, a "TEST ORDER" note, a 555 or repeated-digit phone, the word
   "test" in a name or an example.com address only make an order "suspicious": it stays a normal live order (real Stripe checkout,
   real SCHEDULE) and the team gets one alert, with a "Likely team test" line for team / QA addresses. The existing team discount codes
