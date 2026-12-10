@@ -25,13 +25,25 @@ Steps: push this folder to a GitHub repo → Render → New → Blueprint → pi
   - Wrong / expired (or the check fails): a full-page block "Test link invalid or expired. No order was placed." Nothing can be booked
     or paid in that tab state (it survives a reload); only the button "Start a real booking instead" clears it and reloads the plain page.
   - Old `?staffTest=<token>` links are never checked or accepted (the token is not kept or sent): they show the same block.
-  - A link pasted into a tab already on the page (fragment-only change) reloads the page so it is always parsed; any `#staff…`
-    fragment (any case) that is not exactly `#staffTest=<non-empty, decodable value>` (empty, no `=`, wrong case, bad `%` escape) blocks.
-    The block is modal (rest of the page inert, focus on its button).
+  - The link works in any tab, including one already on the booking page (a fragment-only change reloads the page so it is parsed).
+    Any address whose decoded fragment or query mentions "staff test" (any case or separator: `stafftest`, `staff-test`, `%73taffTest`,
+    a leading space or `/ ! ? &` prefix, lowercase `?stafftest=`) and is not exactly `#staffTest=<non-empty, decodable value>` blocks.
+    Unrelated fragments (`#reviews`, `#Staffing-info`) are left alone. The block is modal (rest of the page inert, focus on its button).
+  - If the browser can't keep the staff state (sessionStorage blocked or full: "block all cookies/site data", some in-app browsers),
+    even a valid link fails closed: the block shows and any order is refused (403). Use a normal browser tab for staff tests.
   - Server (`server.js staffTestFrom` / `carriesStaffToken`, `lib/golive-guards.js staffTokenOk`): an order or pay request that carries a
     staff-token field which fails the check gets **403 `{ staffTestInvalid: true }` and nothing is created or charged**. No token field
     at all = a normal real order. `STAFF_TEST_TOKEN` must be 24+ characters; unset = every staff link is invalid (fails closed).
   - Make the token: `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='` (URL-safe, 43 characters). Rotate by changing the env var.
+- **Deploy steps (test capture)**:
+  1. Code.gs first: paste `apps-script/Code.gs` into "CAD online orders bridge", Deploy > Manage deployments > Edit > New version (same /exec URL).
+  2. Render: set `STAFF_TEST_TOKEN` (`openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`).
+  3. Deploy the site; `/api/sync-status` should show `codeGs.upToDate: true`.
+  4. Smoke test (no payment): open `https://<site>/#staffTest=<token>` and `https://<site>/palomas#staffTest=<token>` (any tab works, also
+     one already on the booking page): expect "Staff test link – nothing will be charged", the button "Book test…", then "TEST – nothing
+     charged", one alert, rows on the TEST copy, no Stripe. Then the same URL with one character changed: expect the red block, and
+     "Start a real booking instead" opens the normal page. Never use the old `?staffTest=` form (it only shows the block).
+  5. Rollback: revert the site deploy; Code.gs can stay.
 - **Typed details are never staff authentication**: a team / QA email, a "TEST ORDER" note, a 555 or repeated-digit phone, the word
   "test" in a name or an example.com address only make an order "suspicious": it stays a normal live order (real Stripe checkout,
   real SCHEDULE) and the team gets one alert, with a "Likely team test" line for team / QA addresses. The existing team discount codes
