@@ -25,6 +25,9 @@ Steps: push this folder to a GitHub repo → Render → New → Blueprint → pi
   - Wrong / expired (or the check fails): a full-page block "Test link invalid or expired. No order was placed." Nothing can be booked
     or paid in that tab state (it survives a reload); only the button "Start a real booking instead" clears it and reloads the plain page.
   - Old `?staffTest=<token>` links are never checked or accepted (the token is not kept or sent): they show the same block.
+  - A link pasted into a tab already on the page (fragment-only change) reloads the page so it is always parsed; any `#staff…`
+    fragment (any case) that is not exactly `#staffTest=<non-empty, decodable value>` (empty, no `=`, wrong case, bad `%` escape) blocks.
+    The block is modal (rest of the page inert, focus on its button).
   - Server (`server.js staffTestFrom` / `carriesStaffToken`, `lib/golive-guards.js staffTokenOk`): an order or pay request that carries a
     staff-token field which fails the check gets **403 `{ staffTestInvalid: true }` and nothing is created or charged**. No token field
     at all = a normal real order. `STAFF_TEST_TOKEN` must be 24+ characters; unset = every staff link is invalid (fails closed).
