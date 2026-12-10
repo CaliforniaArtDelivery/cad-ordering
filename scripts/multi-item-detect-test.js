@@ -94,6 +94,12 @@ for (const d of ['2-piece mirror set','6 piece wall art']) { const r = detect(d)
     expectL(`${form} pal 150 as 99+51 is complete`, label(f({ n: 150, included: 150, pieces: 2, cap: 99 }), 150, P), 'none');
   }
   { const [o] = M.normalize([mk({ n: 3, over: 3, short: true, included: 1 })], 60); if (o.short) { bad++; console.log('NORMALIZE stale short:true survived at the cap', o); } }
+  // round 3d: the current count is authoritative over a stale larger `over`
+  { const [o] = M.normalize([mk({ n: 3, over: 5, included: 3 })], 3); if (o.over || o.short || M.needsHold([o])) { bad++; console.log('NORMALIZE stale over:5 must not beat a satisfied count of 3', o); } }
+  { const [o] = M.normalize([mk({ n: 3, over: 100, included: 3 })], 3); if (o.over || o.short || M.needsHold([o])) { bad++; console.log('NORMALIZE stale over:100 must not beat a satisfied count of 3', o); } }
+  { const [o] = M.normalize([mk({ n: 3, over: 5, included: 2 })], 2); if (o.over !== 3 || !o.short) { bad++; console.log('NORMALIZE stale over:5 with 2 of 3 pieces is COUNT SHORT at the current count 3', o); } }
+  { const [o] = M.normalize([mk({ n: null, over: 5, included: 3 })], 3); if (o.over !== 5) { bad++; console.log('NORMALIZE unknown count still uses a prefilled over', o); } }
+  { const [o] = M.normalize([mk({ n: 3, over: 5, included: 3, cap: 99 })], null, { perLine: true }); if (o.over || M.needsHold([o])) { bad++; console.log('NORMALIZE (Paloma\'s) stale over beats a satisfied count', o); } }
   { const [o] = M.normalize([mk({ n: 3, included: 1 })], 5); if (!o.short || o.over !== 3) { bad++; console.log('NORMALIZE inferred below the cap sets short and over', o); } }
   expectL('unknown count, 1 piece', label(mk({ n: null, min: 2, kind: 'vague', included: 1 }), 1), 'NOT ANSWERED');
   expectL('unknown count, 1 piece, total 99 (per line)', label(mk({ n: null, min: 2, kind: 'vague', included: 1, cap: 99 }), 99, { perLine: true }), 'NOT ANSWERED');

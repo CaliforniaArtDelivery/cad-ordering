@@ -211,7 +211,7 @@
       if (!c || c.choice !== 'split') return c;
       const o = { ...c }; const inc = Math.max(1, Number(o.included) || Number(o.pieces) || 1);
       const cap = Number(o.cap) || (perLine ? 99 : 60); const n = Number(o.n) > 0 ? Number(o.n) : null;
-      const count = Math.max(Number(o.over) > 0 ? Number(o.over) : 0, n || 0);
+      const count = n || (Number(o.over) > 0 ? Number(o.over) : 0); // round 3d: the current count (n) is authoritative; a stale larger `over` only stands in when the count is unknown
       o.included = inc; delete o.over; delete o.short;
       if (count >= 2 && inc < count) { // the order holds fewer pieces than the text says
         o.over = count;
