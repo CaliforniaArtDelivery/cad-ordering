@@ -501,7 +501,7 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
     ok(/withStaffTest\(payload\(\)\)/.test(app) && /withStaffTest\(payload\(/.test(pal) && [app, pal].every((x) => /history\.replaceState\(history\.state, '', u\.pathname \+ u\.search\)/.test(x) && /const hadStaff = staffish\(rawHash, rawSearch\)/.test(x)), 'both pages send the staff test link token with the order and strip it from the address bar');
     ok(/id="dPhoneSoft"/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')) && /fakePhoneNow\(\) && !d\.phoneConfirmed/.test(pal), "Paloma's page: the same inline check, confirm box");
     ok(!/Test booking:<\/b> this order has a test marker/.test(app + pal), 'old "this order has a test marker" wording is gone from both pages');
-    ok(/app\.js\?v=79/.test(fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8')) && /palomas\.js\?v=50/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')), 'cache stamps bumped (app.js v=79, palomas.js v=50)');
+    ok(/app\.js\?v=80/.test(fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8')) && /palomas\.js\?v=50/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')), 'cache stamps bumped (app.js v=80, palomas.js v=50)');
     ok(!/STRIPE_SECRET_KEY refused/.test(out), 'server accepted the live-mode configuration');
   } catch (e) { fail++; console.log('  FAIL: exception', e.stack); }
   finally { child.kill(); await bridge.close(); }

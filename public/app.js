@@ -1103,7 +1103,39 @@ const priceCard = (q, withProtection) => {
 
 // ---------- discount code (Review & pay) ----------
 // The code is checked on the server only (POST /api/discount-code); the amount always comes back from the server quote.
+// discountMsg is kept in memory and written again every time Review & pay is drawn. An invalid-code line
+// ("That code isn’t valid") was therefore still on screen after installation changed the total. Drop it when
+// this screen is drawn again, or when the priced order or the quoted total is no longer the one that was checked.
 let discountInput = '', discountMsg = null;
+let discountMsgOrder = '', discountMsgTotal = '';
+const discountOrderWatch = () => {
+  const items = (S.items || []).map((it) => [it.type, it.value, it.w, it.h, it.d, it.weight, it.weightUnsure ? 1 : 0, it.hardware || '', it.hangHeight || '', it.hangWhere || '', it.furnitureKind || '', it.framed || ''].join(':')).join(';');
+  const sched = S.schedule || {}, pu = S.pickup || {}, dr = S.dropoff || {};
+  return [S.service, UI.installUpsell || '', sched.date || '', sched.deliveryDate || '', S.rush ? 1 : 0, S.dedicatedPickup ? 1 : 0, S.dedicatedDelivery ? 1 : 0, items, pu.zip || '', dr.zip || '', pu.accessMode || '', dr.accessMode || '', dr.wallType || ''].join('|');
+};
+const discountTotalWatch = () => {
+  const q = quoteData;
+  return (q && q.total != null ? q.total : '') + '|' + (q && q.dueNow != null ? q.dueNow : '');
+};
+const stampDiscountMsg = () => { discountMsgOrder = discountOrderWatch(); discountMsgTotal = discountTotalWatch(); };
+// force: Review & pay is being drawn again. Otherwise only when the watched order or total moved.
+// A successful apply refreshes the quote and changes the total by itself; that is the same check, so the
+// confirmation stays until the order changes or this screen is drawn again.
+const releaseDiscountMsg = (force) => {
+  if (!discountMsg) return false;
+  const orderNow = discountOrderWatch(), totalNow = discountTotalWatch();
+  const orderChanged = discountMsgOrder !== orderNow, totalChanged = discountMsgTotal !== totalNow;
+  if (!force && !orderChanged && !totalChanged) return false;
+  if (!force && discountMsg.ok && !orderChanged) { discountMsgTotal = totalNow; return false; }
+  discountMsg = null; discountMsgOrder = ''; discountMsgTotal = '';
+  return true;
+};
+const paintDiscountStatus = () => {
+  const el = document.querySelector('[data-discount-msg]');
+  if (!el) return;
+  el.textContent = discountMsg ? discountMsg.text : '';
+  el.className = 'mini' + (discountMsg ? (discountMsg.ok ? ' discount-ok' : ' discount-bad') : '');
+};
 const discountBlock = () => {
   if (existing) return '';
   const applied = String(S.discountCode || '');
@@ -1117,16 +1149,18 @@ const discountBlock = () => {
 const paintDiscount = () => { const el = document.querySelector('[data-discount]'); if (el) el.outerHTML = discountBlock(); };
 async function applyDiscount() {
   const code = String(discountInput || '').trim();
-  if (!code) { discountMsg = { ok: false, text: 'Enter a discount code.' }; paintDiscount(); return; }
+  if (!code) { discountMsg = { ok: false, text: 'Enter a discount code.' }; stampDiscountMsg(); paintDiscount(); return; }
   const btn = document.querySelector('[data-discount-apply]'); if (btn) btn.disabled = true;
   const { ok, j } = await api('/api/discount-code', { code, order: payload() });
   if (ok && j && j.valid) {
     S.discountCode = j.code; discountInput = ''; persist();
     discountMsg = { ok: true, text: j.message || `Code ${j.code} applied.` };
+    stampDiscountMsg();
     refreshQuote();
   } else {
     S.discountCode = ''; persist();
     discountMsg = { ok: false, text: (j && j.message) || 'That code isn’t valid. Please check it and try again.' };
+    stampDiscountMsg();
   }
   paintDiscount();
 }
@@ -1871,7 +1905,7 @@ const views = {
     const pieceTitle = (i) => (S.items.length > 1 ? `Piece ${i + 1}: what is it?` : `What are we ${svcVerb()}?`);
     const panels = [];
     panels.push(panel('service', `<h1>${S.service === 'install_only' ? 'What are we installing?' : 'How can we help?'}</h1><p class="sub">Art, furniture, decor, and antiques are our specialty, plus other fragile or valuable pieces.</p>
-      <div class="choices">${Object.entries(CFG.services).map(([k, v]) => `<button type="button" class="choice ${S.service === k ? 'on' : ''}" data-service="${k}">
+      <div class="choices">${Object.entries(CFG.services).map(([k, v]) => `<button type="button" class="choice ${S.service === k ? 'on' : ''}" data-service="${k}" aria-pressed="${S.service === k ? 'true' : 'false'}">
         <span class="ico">${ICONS[k]}</span><span class="txt"><b>${v.label}</b>${SUBTITLE[k] ? `<span class="svc-sub">${esc(SUBTITLE[k])}</span>` : ''}<span class="d">${DESC[k]}</span></span><span class="from">${base[k] == null ? 'Custom quote' : 'from ' + fmt(base[k])}</span></button>`).join('')}</div>
       <p class="mini" data-from-note>Starting prices don’t include declared value protection.</p>`));
     if (S.service) {
@@ -1969,7 +2003,7 @@ const views = {
     out.push(panel('about', `<h1>A little about you</h1><div class="card">
         ${select('contact.clientType', 'I am a…', ['Collector', 'Gallery', 'Furniture showroom', 'Interior designer', 'Auction house', 'Artist', 'Other'], { req: true, placeholder: 'Please choose one' })}
         ${input('contact.company', 'Company (optional)')}
-      </div><h2>How did you find us?</h2><div class="card">
+      </div><div class="card">
         <div class="field" data-reqblock="repeatAnswer" style="margin:0 0 12px"><label class="f">I’ve ordered with CAD before?${req}</label>${seg('heard.repeatAnswer', [['yes', 'Yes'], ['no', 'No']])}
         ${S.heard.repeatAnswer === 'yes' ? '<p class="mini" style="margin:6px 0 0">Welcome back.</p>' : ''}</div>
         ${S.heard.repeatAnswer === 'no' ? `${select('heard.source', 'How did you hear about us?', HEARD_SOURCES, { req: true, placeholder: 'Please choose one', rerender: true })}
@@ -2112,6 +2146,7 @@ const views = {
     if (existing) return views.PayLink();
     if (isShip()) return views.ShipPay();
     if (UI.installUpsell === 'ask') return views.InstallUpsell();
+    releaseDiscountMsg(true); // Review & pay is being drawn again: a previous code check does not carry over
     const q = quoteData;
     // Full address with state and ZIP, so the customer can confirm the ZIP that sets their route (QA re-check N5).
     const addr = (a) => (a.street ? [a.street, a.city, [a.state, a.zip].map((x) => String(x || '').trim()).filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).map(esc).join(', ') : '—');
@@ -2565,7 +2600,8 @@ function refreshQuote() {
     quotePending = false;
     if (!ok) { paintEstimate(); updateNext(); return; }
     quoteData = j; paintEstimate(); updateNext();
-    if (S.discountCode && j.discount && !j.discount.applied && j.discount.note === 'invalid') { S.discountCode = ''; persist(); discountMsg = { ok: false, text: 'That code is no longer valid.' }; paintDiscount(); }
+    if (releaseDiscountMsg(false)) paintDiscountStatus();
+    if (S.discountCode && j.discount && !j.discount.applied && j.discount.note === 'invalid') { S.discountCode = ''; persist(); discountMsg = { ok: false, text: 'That code is no longer valid.' }; stampDiscountMsg(); paintDiscount(); }
     if (STEPS[step] === 'Pay' && !isShip()) {
       const pc = document.querySelector('[data-price]'); if (pc) pc.outerHTML = `<div data-price>${priceCard(quoteData, true)}</div>`;
       const st = document.querySelector('[data-upsell-status]');
