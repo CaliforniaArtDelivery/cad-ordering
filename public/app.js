@@ -3708,6 +3708,16 @@ app.addEventListener('keydown', (e) => {
   CFG = (await api('/api/config')).j;
   if (S.service && !CFG.services[S.service]) { S.service = ''; persist(); } // retired services (delivery-only / pickup-only)
   const qs = new URLSearchParams(location.search);
+  // City-page links (?city=irvine&service=installation). Only empty fields, so a draft the customer already started is kept.
+  // The city is the delivery / install / destination city (dropoff.city), not the pickup.
+  const hadService = !!S.service;
+  if (!qs.get('order') && window.CADPrefill) {
+    const pre = CADPrefill.read(location.search);
+    let filled = false;
+    if (pre.city && S.dropoff && !String(S.dropoff.city || '').trim()) { S.dropoff.city = pre.city; filled = true; }
+    if (pre.service && !hadService && CFG.services && CFG.services[pre.service]) { S.service = pre.service; filled = true; }
+    if (filled) persist();
+  }
   if (qs.get('order')) {
     const id = qs.get('order');
     const url = qs.get('session_id') ? `/api/orders/${id}/verify?session_id=${encodeURIComponent(qs.get('session_id'))}` : `/api/orders/${id}`;
@@ -3721,8 +3731,9 @@ app.addEventListener('keydown', (e) => {
     if (o && (o.status === 'confirmed' || o.status === 'pending_approval')) { confirmed = o; quoteData = o.quote; step = STEPS.indexOf('Done'); }
     else if (o && o.status === 'awaiting_payment') { existing = o; step = STEPS.indexOf('Pay'); }
     else ssDel('cad-done');
-  } else if (S.service) {
+  } else if (hadService) {
     // Returning mid-booking: land on the step they were on (never past one that still needs answers).
+    // A service that just came from ?service= is not a saved visit, so a new city-page link still starts at step 1.
     try { const u = JSON.parse(draftStore.getItem('cad-ui') || 'null'); if (u) { UI.showContact = Array.isArray(u.showContact) ? u.showContact.filter((k) => k === 'pickup' || k === 'dropoff') : []; UI.showPayer = !!u.showPayer; UI.showList = !!u.showList; returnToReview = !!u.rtr; if (u.installUpsell === 'ask' || u.installUpsell === 'no' || u.installUpsell === 'done') UI.installUpsell = u.installUpsell; } } catch (_) { /* ignore */ }
     const saved = Math.min(Math.max(0, parseInt(draftStore.getItem('cad-step'), 10) || 0), STEPS.indexOf('Pay'));
     resumed = true;

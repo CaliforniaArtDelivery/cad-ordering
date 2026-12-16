@@ -54,7 +54,7 @@ setTimeout(async () => {
     const pub = (f) => path.join(__dirname, '..', 'public', f);
     const html = fs.readFileSync(pub('index.html'), 'utf8');
     ok(/<meta name="description" content="[^"]{60,}">/.test(html), 'meta description present');
-    ok(/property="og:image" content="https:\/\/[^"]+og-image\.jpg"/.test(html) && /twitter:card" content="summary_large_image"/.test(html), 'og:image + twitter card');
+    ok(/property="og:image" content="\/og-image\.jpg"/.test(html) && /twitter:image" content="\/og-image\.jpg"/.test(html) && /twitter:card" content="summary_large_image"/.test(html) && !/onrender\.com/.test(html), 'og:image + twitter card are host-relative, not pinned to onrender');
     ok(/rel="icon" type="image\/png" sizes="32x32" href="\/favicon-32\.png"/.test(html) && /href="\/favicon\.ico"/.test(html) && /apple-touch-icon" sizes="180x180"/.test(html), 'PNG + ICO favicon and 180px apple-touch-icon');
     ok(!/cad-logo\.jpg" ?>?\s*$/m.test(html.split('\n').filter((l) => /rel="(icon|apple-touch-icon)"/.test(l)).join('\n')), 'favicon is no longer the 1023px JPG');
     for (const f of ['og-image.jpg', 'favicon-32.png', 'favicon.ico', 'apple-touch-icon.png', 'icon-192.png']) ok(fs.existsSync(pub(f)) && fs.statSync(pub(f)).size > 500, `${f} exists`);

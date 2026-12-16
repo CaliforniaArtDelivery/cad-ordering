@@ -128,11 +128,18 @@ const update = (id, fn) => { const all = load(); const o = all.find((x) => x.id 
 const loadCustomers = () => (fs.existsSync(CUSTOMERS) ? JSON.parse(fs.readFileSync(CUSTOMERS, 'utf8')) : {});
 const saveCustomers = (c) => fs.writeFileSync(CUSTOMERS, JSON.stringify(c, null, 2));
 
+const canonicalHost = require('./lib/canonical-host');
 const app = express();
 app.set('trust proxy', 1); // behind Render's proxy: req.ip is the real visitor IP (per-visitor staff-code rate limit)
 // Keep this ordering app out of search results. Set on every response (HTML, static files, API, 404s).
 // robots.txt still allows crawling so Google can see the noindex and drop the pages.
 app.use((req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); next(); });
+// Branded domain: inert until CANONICAL_HOST is set. Never redirects POST or /api/* (health check, Stripe webhook).
+app.use((req, res, next) => {
+  const to = canonicalHost.target(req, process.env.CANONICAL_HOST);
+  if (!to) return next();
+  res.redirect(301, to);
+});
 // Stripe webhook (raw body for the signature check). Marks the order paid and confirmed even if the customer never returns to the site.
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req, res) => {
   const secret = process.env.STRIPE_WEBHOOK_SECRET || '';
