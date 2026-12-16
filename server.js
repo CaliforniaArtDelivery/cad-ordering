@@ -130,6 +130,9 @@ const saveCustomers = (c) => fs.writeFileSync(CUSTOMERS, JSON.stringify(c, null,
 
 const app = express();
 app.set('trust proxy', 1); // behind Render's proxy: req.ip is the real visitor IP (per-visitor staff-code rate limit)
+// Keep this ordering app out of search results. Set on every response (HTML, static files, API, 404s).
+// robots.txt still allows crawling so Google can see the noindex and drop the pages.
+app.use((req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); next(); });
 // Stripe webhook (raw body for the signature check). Marks the order paid and confirmed even if the customer never returns to the site.
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req, res) => {
   const secret = process.env.STRIPE_WEBHOOK_SECRET || '';

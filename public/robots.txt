@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+# Switch this to Disallow: / once the site is deindexed.
