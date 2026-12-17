@@ -1006,22 +1006,25 @@ function handleSeed_(b) {
 }
 
 // ---------- two-way reconciliation (against SCHEDULE 2026, by the order id in Update Notes) ----------
-// b.orderIds: confirmed payments only (Stripe paid, or Zelle marked received). Not "Payment Requested".
-// Reports those ids with no rows, and paid online-order rows (not TEST, not PENDING) whose id the server does not know.
-// b.dryRun: return the same counts and do not email.
+// b.paidIds (or b.orderIds when paidIds is omitted): confirmed payments only. These can be "missing".
+// b.anchorIds: orders already written, so their rows are not "a row without an order".
+// Zelle "Payment Requested" is not a paid id. b.dryRun returns the counts and does not email.
 function handleReconcile_(b) {
-  var ss = ss_(), known = {}, missing = [], orphans = [], seen = {};
+  var ss = ss_(), paid = {}, anchor = {}, missing = [], orphans = [], seen = {};
   main_(ss);
-  (b.orderIds || []).forEach(function (id) { known[id] = true; });
+  var paidList = b.paidIds || b.orderIds || [];
+  var anchorList = b.anchorIds || b.orderIds || [];
+  paidList.forEach(function (id) { paid[id] = true; anchor[id] = true; });
+  anchorList.forEach(function (id) { anchor[id] = true; });
   yearTabs_(ss).forEach(function (sh) {
     if (sh.getLastRow() < 3) return;
     sh.getRange(3, COL_NOTES, sh.getLastRow() - 2, 1).getValues().forEach(function (r, i) {
       var t = tagOf_(r[0]);
-      if (t && !t.test && !t.pending) { seen[t.id] = (seen[t.id] || 0) + 1; if (!known[t.id]) orphans.push({ orderId: t.id, row: i + 3, tab: sh.getName() }); }
+      if (t && !t.test && !t.pending) { seen[t.id] = (seen[t.id] || 0) + 1; if (!anchor[t.id]) orphans.push({ orderId: t.id, row: i + 3, tab: sh.getName() }); }
     });
   });
-  Object.keys(known).forEach(function (id) { if (!seen[id]) missing.push(id); });
-  var out = { ok: true, missing: missing, orphans: orphans, checked: Object.keys(known).length, dryRun: b.dryRun === true };
+  Object.keys(paid).forEach(function (id) { if (!seen[id]) missing.push(id); });
+  var out = { ok: true, missing: missing, orphans: orphans, checked: Object.keys(paid).length, dryRun: b.dryRun === true };
   if (!b.dryRun && (missing.length || orphans.length)) alertMail_('ALERT: schedule and orders do not match (' + missing.length + ' paid order(s) missing, ' + orphans.length + ' row(s) without an order)', 'Paid orders missing from SCHEDULE 2026: ' + missing.join(', ') + '\nSCHEDULE 2026 rows with no matching order: ' + orphans.map(function (o) { return o.orderId + ' (row ' + o.row + ')'; }).join(', '));
   return out;
 }

@@ -1706,7 +1706,7 @@ try {
 app.get('/api/sync-status', (_, res) => res.json({
   ...sheetSync.status(), lastCheckoutError, abandonedCart: DRAFTS.status(),
   dayCheck: (({ fetchedAt, stale, error }) => ({ fetchedAt, stale, error }))(require('./lib/sheet-days').snapshot()),
-  paidReconcile: { everyMs: RECONCILE_MS, armedAt: new Date(reconcileArmedAt).toISOString(), nextAt: new Date(reconcileNextAt).toISOString(), ids: sheetSync.reconcileIds(load()) },
+  paidReconcile: (() => { const orders = load(); const ids = sheetSync.reconcileIds(orders); return { everyMs: RECONCILE_MS, armedAt: new Date(reconcileArmedAt).toISOString(), nextAt: new Date(reconcileNextAt).toISOString(), ids, anchorIds: sheetSync.scheduleAnchorIds(orders) }; })(),
 }));
 sheetSync.start({
   orders: () => load(), find: (id) => findOrder(id),
@@ -1719,7 +1719,16 @@ sheetSync.start({
 // Zelle "Payment Requested", cancelled, refunded and test orders are not in this list.
 setInterval(async () => {
   reconcileNextAt = Date.now() + RECONCILE_MS;
-  try { if (sheetSync.configured()) await sheetSync.call({ action: 'reconcile', orderIds: sheetSync.reconcileIds(load()) }); } catch (e) { console.error('reconcile failed', e.message); }
+  try {
+    if (sheetSync.configured()) {
+      const orders = load();
+      const paidIds = sheetSync.reconcileIds(orders);
+      const anchorIds = sheetSync.scheduleAnchorIds(orders);
+      // orderIds stays the anchor list so a schedule script that has not yet been updated
+      // does not call every existing row "a row without an order". paidIds is the missing-payment list.
+      await sheetSync.call({ action: 'reconcile', orderIds: anchorIds, paidIds, anchorIds });
+    }
+  } catch (e) { console.error('reconcile failed', e.message); }
 }, RECONCILE_MS).unref();
 require('./lib/sheet-days').start();
 DRAFTS.start();

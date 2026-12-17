@@ -45,6 +45,11 @@ ok(ids.filter((id) => ['CAD-E5Q8IE', 'CAD-CHXS4Y', 'CAD-41BUWU'].includes(id) &&
 ok(!sync.reconcileIds([order('CAD-ACH', { payment: { method: 'stripe_ach', status: 'ach_processing', amount: 100 } })]).length, 'ACH still processing is not paid');
 ok(!sync.reconcileIds([order('CAD-LATER', { payment: { method: 'pay_later', status: 'pay_later', amount: 100 } })]).length, 'pay later is not paid');
 ok(sync.reconcileIds([order('CAD-TESTA', { contact: contact('Testa'), payment: { method: 'stripe_card', status: 'paid', amount: 50 } })]).includes('CAD-TESTA'), 'the name Testa is not the word TEST, so a confirmed payment is still checked');
+const savedZelle = order('CAD-SAVEDZ', { scheduleStatus: 'saved', payment: { method: 'zelle', status: 'zelle_requested', amount: 10 } });
+e5.scheduleStatus = alyssa.scheduleStatus = kaila.scheduleStatus = 'saved';
+ok(!sync.reconcileIds([savedZelle]).includes('CAD-SAVEDZ'), 'a saved Zelle request is still not a paid-missing id');
+ok(sync.scheduleAnchorIds([savedZelle]).includes('CAD-SAVEDZ'), 'a written Zelle request stays in the anchor list so its row is not called an orphan');
+ok(!sync.scheduleAnchorIds([e5, alyssa, kaila, savedZelle]).some((id) => ['CAD-E5Q8IE', 'CAD-CHXS4Y', 'CAD-41BUWU'].includes(id)), 'the three false positives are not anchors');
 
 if (fail) { console.error(`\n${fail} failed, ${pass} passed.`); process.exit(1); }
 console.log(`\n${pass} passed, 0 failed`);
