@@ -87,7 +87,7 @@ console.log('\n[reconcileIds: test and mock checkouts are not "paid orders missi
   const paidCard = order({ id: 'CAD-PAID', status: 'confirmed', contact: contact('Jane Client', 'jane@charter.net', '619-990-4587'), payment: { method: 'card', status: 'paid', amount: 300 } });
   const pending = order({ id: 'CAD-PEND', status: 'pending_approval', contact: contact('Jane Client', 'jane@charter.net', '619-990-4587') });
   const ids = sync.reconcileIds([realZelle, kailaTest, mockReal, paidCard, pending]);
-  ok(ids.includes('CAD-REALZ') && ids.includes('CAD-PAID'), 'real Zelle-requested and paid-card jobs stay in the reconcile list', ids);
+  ok(!ids.includes('CAD-REALZ') && ids.includes('CAD-PAID'), 'Zelle Payment Requested is not a paid order; a confirmed card payment stays in the list', ids);
   ok(!ids.includes('CAD-41BUWU'), '"Kaila Test" Zelle booking is not reported as missing from the live SCHEDULE', ids);
   ok(!ids.includes('CAD-3LL0V9'), 'a mock-checkout job is not reported as a paid order missing from the live SCHEDULE', ids);
   ok(!ids.includes('CAD-PEND'), 'unconfirmed orders are not reconciled');

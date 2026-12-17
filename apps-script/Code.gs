@@ -1006,8 +1006,9 @@ function handleSeed_(b) {
 }
 
 // ---------- two-way reconciliation (against SCHEDULE 2026, by the order id in Update Notes) ----------
-// b.orderIds: every order the server has CONFIRMED (non-test). Reports paid orders with no rows, and paid online-order rows
-// (not TEST, not PENDING) whose id the server does not know.
+// b.orderIds: confirmed payments only (Stripe paid, or Zelle marked received). Not "Payment Requested".
+// Reports those ids with no rows, and paid online-order rows (not TEST, not PENDING) whose id the server does not know.
+// b.dryRun: return the same counts and do not email.
 function handleReconcile_(b) {
   var ss = ss_(), known = {}, missing = [], orphans = [], seen = {};
   main_(ss);
@@ -1020,8 +1021,8 @@ function handleReconcile_(b) {
     });
   });
   Object.keys(known).forEach(function (id) { if (!seen[id]) missing.push(id); });
-  var out = { ok: true, missing: missing, orphans: orphans, checked: Object.keys(known).length };
-  if (missing.length || orphans.length) alertMail_('ALERT: schedule and orders do not match (' + missing.length + ' paid order(s) missing, ' + orphans.length + ' row(s) without an order)', 'Paid orders missing from SCHEDULE 2026: ' + missing.join(', ') + '\nSCHEDULE 2026 rows with no matching order: ' + orphans.map(function (o) { return o.orderId + ' (row ' + o.row + ')'; }).join(', '));
+  var out = { ok: true, missing: missing, orphans: orphans, checked: Object.keys(known).length, dryRun: b.dryRun === true };
+  if (!b.dryRun && (missing.length || orphans.length)) alertMail_('ALERT: schedule and orders do not match (' + missing.length + ' paid order(s) missing, ' + orphans.length + ' row(s) without an order)', 'Paid orders missing from SCHEDULE 2026: ' + missing.join(', ') + '\nSCHEDULE 2026 rows with no matching order: ' + orphans.map(function (o) { return o.orderId + ' (row ' + o.row + ')'; }).join(', '));
   return out;
 }
 

@@ -1695,7 +1695,19 @@ app.use((err, req, res, next) => {
   console.error(err); res.status(500).json({ error: 'Something went wrong on our side. Please try again, or reach us through our Contact Us page at californiaartdelivery.com/pages/contact.' });
 });
 // Schedule-sheet hand-off: status (no personal data) and the start-up reconcile.
-app.get('/api/sync-status', (_, res) => res.json({ ...sheetSync.status(), lastCheckoutError, abandonedCart: DRAFTS.status(), dayCheck: (({ fetchedAt, stale, error }) => ({ fetchedAt, stale, error }))(require('./lib/sheet-days').snapshot()) }));
+// The paid-order check runs 30 minutes after this process starts, then every 30 minutes. It is not on the clock.
+const RECONCILE_MS = 30 * 60 * 1000;
+const reconcileArmedAt = Date.now();
+let reconcileNextAt = reconcileArmedAt + RECONCILE_MS;
+try {
+  const all = load();
+  if (require('./lib/order-corrections').apply(all)) save(all);
+} catch (e) { console.error('order corrections', e.message); }
+app.get('/api/sync-status', (_, res) => res.json({
+  ...sheetSync.status(), lastCheckoutError, abandonedCart: DRAFTS.status(),
+  dayCheck: (({ fetchedAt, stale, error }) => ({ fetchedAt, stale, error }))(require('./lib/sheet-days').snapshot()),
+  paidReconcile: { everyMs: RECONCILE_MS, armedAt: new Date(reconcileArmedAt).toISOString(), nextAt: new Date(reconcileNextAt).toISOString(), ids: sheetSync.reconcileIds(load()) },
+}));
 sheetSync.start({
   orders: () => load(), find: (id) => findOrder(id),
   saved: (id, result) => { try { require('./lib/sheet-days').bump(findOrder(id)); } catch {} update(id, (x) => { x.scheduleStatus = 'saved'; x.scheduleSavedAt = new Date().toISOString(); x.scheduleRef = result; }); if (sheetSync.configured()) sendConfirmationEmails(id);
@@ -1703,8 +1715,12 @@ sheetSync.start({
   },
   exception: (id) => update(id, (x) => { x.scheduleStatus = 'exception'; }),
 });
-// Two-way reconciliation every 30 min: paid orders missing from the schedule tab, and schedule rows without an order.
-setInterval(async () => { try { if (sheetSync.configured()) await sheetSync.call({ action: 'reconcile', orderIds: sheetSync.reconcileIds(load()) }); } catch (e) { console.error('reconcile failed', e.message); } }, 30 * 60 * 1000).unref();
+// Two-way reconciliation every 30 min: confirmed payments missing from the schedule tab, and schedule rows without an order.
+// Zelle "Payment Requested", cancelled, refunded and test orders are not in this list.
+setInterval(async () => {
+  reconcileNextAt = Date.now() + RECONCILE_MS;
+  try { if (sheetSync.configured()) await sheetSync.call({ action: 'reconcile', orderIds: sheetSync.reconcileIds(load()) }); } catch (e) { console.error('reconcile failed', e.message); }
+}, RECONCILE_MS).unref();
 require('./lib/sheet-days').start();
 DRAFTS.start();
 app.listen(PORT, () => console.log(`CAD ordering prototype → ${BASE_URL}  (admin: ${ADMIN_ON ? BASE_URL + '/admin?key=<ADMIN_KEY>' : 'off'})`));
