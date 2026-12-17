@@ -1729,7 +1729,19 @@ setInterval(async () => {
       await sheetSync.call({ action: 'reconcile', orderIds: anchorIds, paidIds, anchorIds });
     }
   } catch (e) { console.error('reconcile failed', e.message); }
+  await forgetCancelledAndTestInVerifier();
 }, RECONCILE_MS).unref();
+// The hourly-ish "ALERT: online-order check found N problem(s)" comes from the schedule script's verifier (verifyAll). Tell it to stop
+// watching cancelled, refunded and test orders (see sheetSync.verifierForgetIds). Runs with every reconcile and once shortly after boot.
+async function forgetCancelledAndTestInVerifier() {
+  try {
+    if (!sheetSync.configured()) return;
+    const r = await sheetSync.forgetVerifierState(load());
+    if (r.removed.length) console.log('verifier: stopped watching ' + r.removed.join('; '));
+    if (r.error) console.error('verifier forget failed', r.error);
+  } catch (e) { console.error('verifier forget failed', e.message); }
+}
+setTimeout(forgetCancelledAndTestInVerifier, 90 * 1000).unref();
 require('./lib/sheet-days').start();
 DRAFTS.start();
 app.listen(PORT, () => console.log(`CAD ordering prototype → ${BASE_URL}  (admin: ${ADMIN_ON ? BASE_URL + '/admin?key=<ADMIN_KEY>' : 'off'})`));
