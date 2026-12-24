@@ -85,6 +85,7 @@ const sat19 = P.parseRouteText('Carmel → stay the night in Central California 
 ok(sat19.primaryZones.join() === 'Carmel', 'after "stay the night" the rest is the next day, not this date', sat19.primaryZones);
 ok(P.parseRouteText('Carmel → Santa Cruz → Salinas').primaryZones.includes('SantaCruz'), 'a route that names Santa Cruz opens Santa Cruz');
 ok(P.parseRouteText('LA, heading southeast toward the Irvine hub').label === 'Los Angeles', 'Irvine hub is not an OC day');
+ok(!P.parseRouteText('Dedicated: San Francisco (Caldwell Snyder SF → Pacific Heights)').ok, 'a Dedicated: row is not a public route');
 
 console.log('[zones]');
 ok(sched.zoneFor(sc) === 'SantaCruz' && sched.zoneFor(aptos) === 'SantaCruz' && sched.zoneFor(capitola) === 'SantaCruz', 'Santa Cruz, Aptos and Capitola are their own area (not BayWest)');
