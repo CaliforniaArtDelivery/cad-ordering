@@ -86,3 +86,9 @@ Done by the CAD Google account (contact@californiaartdelivery.com) in the "CAD o
 1. Replace all of Code.gs with `apps-script/Code.gs` > Save. (No new permissions, no new script properties.)
 2. Deploy > Manage deployments > pencil (Edit) > Version: New version > Deploy (same /exec URL, so Render's SHEETS_WEBHOOK_URL is unchanged).
 3. After the site deploy, /api/sync-status should show codeGs.upToDate: true.
+
+## Quote-request sheet writes (Dec 24 2026)
+Code.gs adds a read-only `abandonedScheduleFind` action so the site can check whether a Draft ID is already on
+`ABANDONED CARTS (Schedule Format)` before retrying a write or sending a failure alert. Paste the new Code.gs and
+redeploy (same /exec URL) before or with the site deploy. An older Code.gs still accepts `abandonedSchedule` writes;
+the site then retries the idempotent write and cannot confirm the Draft ID until the new script is live.

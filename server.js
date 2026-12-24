@@ -519,16 +519,33 @@ async function acceptQuoteRequest(order, b) {
       try { update(order.id, (x) => { x.quoteSheet = { ok: !!(r && r.ok), at: new Date().toISOString(), error: (r && r.error) || '', tab: 'ABANDONED CARTS (Schedule Format)', draftId: (r && r.draftId) || '', rows: (r && r.written) || null }; }); } catch (_) {}
     }
     if (!(r && r.ok)) {
+      const draftId = (r && r.draftId) || order.id;
+      let onSheet = null;
+      try { onSheet = await DRAFTS.quoteDraftOnSheet(draftId, schedule.isTestOrder(order)); } catch (_) { onSheet = null; }
+      if (onSheet) {
+        try { update(order.id, (x) => { x.quoteSheet = { ok: true, at: new Date().toISOString(), error: '', tab: 'ABANDONED CARTS (Schedule Format)', draftId, rows: onSheet.rows || null, alreadyOnSheet: true }; }); } catch (_) {}
+        return { ok: true, draftId, written: [{ id: draftId, rows: onSheet.rows }], alreadyOnSheet: true };
+      }
       await teamAlert(
         `ALERT: quote request ${order.id} is NOT on the ABANDONED CARTS tab yet`,
         `Order ${order.id} could not be written to the ABANDONED CARTS (Schedule Format) tab.\nLast error: ${(r && r.error) || 'not ok'}\nThe server will keep retrying. If it does not appear, please add it by hand on that tab (not on SCHEDULE 2026 until it is confirmed and paid).\n\nClient: ${(order.contact || {}).name || ''} | ${(order.contact || {}).phone || ''} | ${(order.contact || {}).email || ''}\nWhy it's a quote: ${quoteAlertWhy(order).join('; ')}`,
         order
       );
+      try { DRAFTS.markQuoteAlerted(order.id, draftId); } catch (_) {}
+      try { update(order.id, (x) => { if (x.quoteSheet) x.quoteSheet.alertedAt = new Date().toISOString(); }); } catch (_) {}
     }
     return r;
   } catch (e) {
     try { update(order.id, (x) => { x.quoteSheet = { ok: false, at: new Date().toISOString(), error: e.message, tab: 'ABANDONED CARTS (Schedule Format)' }; }); } catch (_) {}
+    let onSheet = null;
+    try { onSheet = await DRAFTS.quoteDraftOnSheet(order.id, schedule.isTestOrder(order)); } catch (_) { onSheet = null; }
+    if (onSheet) {
+      try { update(order.id, (x) => { x.quoteSheet = { ok: true, at: new Date().toISOString(), error: '', tab: 'ABANDONED CARTS (Schedule Format)', draftId: order.id, rows: onSheet.rows || null, alreadyOnSheet: true }; }); } catch (_) {}
+      return { ok: true, draftId: order.id, written: [{ id: order.id, rows: onSheet.rows }], alreadyOnSheet: true };
+    }
     await teamAlert(`ALERT: quote request ${order.id} is NOT on the ABANDONED CARTS tab yet`, `Order ${order.id} could not be written to the ABANDONED CARTS (Schedule Format) tab.\nLast error: ${e.message}`, order);
+    try { DRAFTS.markQuoteAlerted(order.id, order.id); } catch (_) {}
+    try { update(order.id, (x) => { if (x.quoteSheet) x.quoteSheet.alertedAt = new Date().toISOString(); }); } catch (_) {}
     return { ok: false, error: e.message };
   }
 };
@@ -1743,5 +1760,8 @@ async function forgetCancelledAndTestInVerifier() {
 }
 setTimeout(forgetCancelledAndTestInVerifier, 90 * 1000).unref();
 require('./lib/sheet-days').start();
-DRAFTS.start();
+DRAFTS.start({
+  orders: () => load(),
+  saved: (id, result) => { try { update(id, (x) => { x.quoteSheet = { ok: true, at: new Date().toISOString(), error: '', tab: 'ABANDONED CARTS (Schedule Format)', draftId: (result && result.draftId) || '', rows: (result && result.written) || null }; }); } catch (_) {} },
+});
 app.listen(PORT, () => console.log(`CAD ordering prototype → ${BASE_URL}  (admin: ${ADMIN_ON ? BASE_URL + '/admin?key=<ADMIN_KEY>' : 'off'})`));
