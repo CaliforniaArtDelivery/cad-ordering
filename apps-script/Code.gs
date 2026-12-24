@@ -119,7 +119,7 @@ function daysSh_() {
 }
 // Version stamp (Dec 10 2026): every answer carries codeGsVersion so the site (/api/sync-status, server log) shows which Code.gs is live.
 // Bump it on every change to this file.
-var CODE_GS_VERSION = '2026-12-10.test-capture.1';
+var CODE_GS_VERSION = '2026-12-24.quote-sheet.1';
 function json_(o) { if (o && typeof o === 'object' && !Array.isArray(o)) o.codeGsVersion = CODE_GS_VERSION; return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function authOk_(s) {
   var want = String(props_().getProperty('SECRET') || ''), got = String(s || '');
@@ -194,6 +194,7 @@ function doPost(e) {
     if (b.action === 'photo') return json_(handlePhoto_(b));
     if (b.action === 'abandoned') return json_(handleAbandoned_(b));
     if (b.action === 'abandonedSchedule') return json_(handleAbandonedSchedule_(b));
+    if (b.action === 'abandonedScheduleFind') return json_(handleAbandonedScheduleFind_(b));
     if (b.action === 'days') return json_(handleDays_());
     if (b.action === 'seedCalendar') return json_(handleSeed_(b));
     if (b.action === 'reconcile') return json_(handleReconcile_(b));
@@ -540,6 +541,41 @@ function abandonedScheduleInto_(id, jobs, isTestCopy, liveId) {
       written.push({ id: jid, rows: [start, start + need - 1], isNew: true });
     });
     return { ok: true, tab: TAB_ABANDONED_SCHED, written: written };
+  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+}
+// Read-only: which of `draftIds` already have a job on ABANDONED CARTS (Schedule Format).
+// Used before retrying a quote-request write and before alerting, so a Google HTML redirect
+// glitch after a successful write does not create a duplicate row or a false alarm.
+function handleAbandonedScheduleFind_(b) {
+  var p = props_();
+  var liveId = String(p.getProperty('ABANDONED_SPREADSHEET_ID') || LIVE_SCHEDULE_ID).trim() || LIVE_SCHEDULE_ID;
+  var ids = [];
+  (b.draftIds || b.ids || []).forEach(function (id) { id = String(id || ''); if (id && ids.indexOf(id) < 0) ids.push(id); });
+  if (!ids.length) return { ok: false, error: 'draftIds required' };
+  var wantTest = b.test === true;
+  var ssId = liveId;
+  if (wantTest) {
+    var tid = testCopyForAbandoned_(liveId);
+    if (!tid) return { ok: false, error: abandonedTestTabError_(TAB_ABANDONED_SCHED) };
+    ssId = tid;
+  }
+  try {
+    var ss = SpreadsheetApp.openById(ssId);
+    var sh = ss.getSheetByName(TAB_ABANDONED_SCHED);
+    if (!sh) return { ok: true, tab: TAB_ABANDONED_SCHED, found: {}, test: wantTest };
+    var maxR = sh.getMaxRows();
+    var vals = sh.getRange(1, 1, maxR, SCHED_JOURNEY_COL).getValues();
+    var found = {};
+    for (var r = SCHED_FIRST_ROW; r <= maxR; r++) {
+      var did = draftIdIn_(vals[r - 1][9]);
+      if (!did) continue;
+      var hit = false;
+      for (var i = 0; i < ids.length; i++) if (ids[i] === did) { hit = true; break; }
+      if (!hit) continue;
+      if (!found[did]) found[did] = { id: did, rows: [r, r] };
+      else found[did].rows[1] = r;
+    }
+    return { ok: true, tab: TAB_ABANDONED_SCHED, found: found, test: wantTest };
   } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }
 
