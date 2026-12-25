@@ -65,10 +65,12 @@ function verifyOrder(o, rows) {
     // Price and payment sit on ONE row: the first, except a Paloma's order the client pays (delivery leg, lib/schedule.js paymentLeg).
     const payIdx = o.partnerOrder && (o.partnerInfo || {}).payer === 'client' && legs.length === 2 ? 1 : 0;
     if (i === payIdx) {
-      // Amount Due is what is still owed (Dot CHANGES REQUIRED, Nov 25 2026, 086f70d): 0 once paid in full, the balance after a
+      // Amount Due was the remaining balance (Dot CHANGES REQUIRED, Nov 25 2026, 086f70d): 0 once paid in full, the balance after a
       // deposit, and the whole amount while a bank (ACH) payment is still processing (Chad, Nov 26 2026, c69f38b).
       const q = o.quote || {}, st = String((o.payment && o.payment.status) || ''), r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
-      const due = st === 'paid' ? (q.paymentPlan === 'deposit' ? r2(q.balanceDue) : 0)
+      // Fully paid orders keep the amount paid in Amount Due (Chad, Dec 25 2026, CAD-29FPFV): SUM(Amount Due) is the weekly revenue.
+      const paidInFull = st === 'paid' ? (r2(q.total) > 0 ? r2(q.total) : r2(o.payment && o.payment.amount)) : 0;
+      const due = st === 'paid' ? (q.paymentPlan === 'deposit' && r2(q.balanceDue) > 0 ? r2(q.balanceDue) : paidInFull)
         : st === 'ach_processing' ? r2((q.paymentPlan === 'deposit' ? Number(q.balanceDue || 0) : 0) + Number((o.payment && o.payment.amount) || 0))
         : st === 'pay_later' ? r2(q.total) // Paloma's pay-later: booked, nothing paid, the whole total is owed
         : r2(q.dueNow != null ? q.dueNow : q.total);

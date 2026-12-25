@@ -156,7 +156,7 @@ const paint = (d, v, o = {}) => ({ type: 'painting', framed: 'no', w: 30, h: 40,
     const settle = await post(`/api/orders/${aid}/mock-payment-update`, { result: 'paid' });
     ok(settle.j && settle.j.order && settle.j.order.payment.status === 'paid', 'Stripe confirms the bank payment => paid');
     await sleep(1500);
-    { const r = payLeg(); ok(r && r[31] === 'PAID' && Number(r[30]) === 0 && Number(String(r[32]).replace(/[$,]/g, '')) > 0, `sheet after the payment update: PAID, Amount Due 0, Amount Paid set (AE ${r && r[30]}, AG ${r && r[32]})`); }
+    { const r = payLeg(); ok(r && r[31] === 'PAID' && Number(r[30]) === Number(String(r[32]).replace(/[$,]/g, '')) && Number(String(r[32]).replace(/[$,]/g, '')) > 0, `sheet after the payment update: PAID, Amount Due equals Amount Paid, Amount Paid set (AE ${r && r[30]}, AG ${r && r[32]})`); }
     { const before = bridge.mails.length; bridge.run('verifyAll'); ok(!bridge.mails.slice(before).some((m) => m.body.includes(aid)), 'verifier: Amount Due going to 0 by the site\'s own payment update is not reported as CHANGED'); }
     // A hand repair of Amount Due IS reported; rebaselineTestOrders (run by hand in the editor) stops the repeats for TEST orders.
     { const r = payLeg(); r[30] = 123; const before = bridge.mails.length; bridge.run('verifyAll');
