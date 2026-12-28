@@ -116,7 +116,10 @@ ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ..
   process.env.SHEET_DAYS_FIXTURE = 'catalog'; process.env.NODE_ENV = 'test';
   const SDx = require('../lib/sheet-days'); SDx.loadFixture();
   const daysSrc = { days: JSON.parse(JSON.stringify(SDx.days())) };
-  for (const iso of Object.keys(daysSrc.days)) if (iso > '2026-12-31') delete daysSrc.days[iso]; // no 2027 tab yet: no 2027 days
+  // Keep 2027 catalog days once 2026 is exhausted (this suite is run after Dec 28 2026).
+  const Y27 = require('./fixtures/schedule-2027-ext');
+  Y27.addScheduleYear(bridge, seed, { cycles: 10 });
+  liveBookObj._mk('SCHEDULE 2027', Y27.rows2027(seed, { cycles: 10 }), 1800, 36);
   delete process.env.SHEET_DAYS_FIXTURE;
   const writeDays = (mut) => { const j = JSON.parse(JSON.stringify(daysSrc)); const d = j.days || j; if (mut) mut(d); fs.writeFileSync(daysFile, JSON.stringify(j)); };
   writeDays();

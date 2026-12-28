@@ -504,9 +504,11 @@ const isShip = isShipState;
 const get = (path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), S);
 const set = (path, v) => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((o, k) => o[k], S)[last] = v; persist(); };
 const isQuote = (q) => !!(q && q.paymentPlan === 'quote');
-const special = () => !!(isShip() || S.rush || S.crating || (S.customDate && dedAny()) || isQuote(quoteData));
+const TRAILER = window.CADTrailerFit;
+const trailerNeedsQuote = () => !!(TRAILER && TRAILER.orderNeedsQuote({ service: S.service, items: S.items }));
+const special = () => !!(isShip() || S.rush || S.crating || (S.customDate && dedAny()) || isQuote(quoteData) || trailerNeedsQuote());
 // Genuine quote-request fallback only (no bookable paid checkout): unverified / no dates / quote-only. Paid bookings stay "Pay $X and book".
-const isQuoteRequest = () => !!(special() || S.quoteOnly || multiHold() || (avail && (avail.requestQuote || avail.unverified || avail.calendarUnavailable || avail.quote)));
+const isQuoteRequest = () => !!(special() || S.quoteOnly || multiHold() || trailerNeedsQuote() || (avail && (avail.requestQuote || avail.unverified || avail.calendarUnavailable || avail.quote)));
 const hasInstall = () => !!svc().install;
 // Only wall-hung pieces get hung. Sculpture, furniture and freestanding pieces are placed (never hung or installed).
 const DEFAULT_HUNG_DECOR = ['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mirror', 'Chandelier', 'Sconces'];
@@ -1548,6 +1550,18 @@ function updateItemHints(i) {
   app.querySelectorAll(`[data-photolbl="${i}"]`).forEach((el) => { el.innerHTML = r ? req : ' (optional)'; });
   app.querySelectorAll(`[data-photonote="${i}"]`).forEach((el) => { el.hidden = !(it.fragile && !r); });
 }
+function paintTrailerFit(i) {
+  const it = S.items[i]; if (!it) return;
+  const html = trailerFitNote(it, i);
+  const nodes = app.querySelectorAll(`[data-trailerfit="${i}"]`);
+  if (!html) { nodes.forEach((el) => el.remove()); return; }
+  if (nodes.length) { nodes.forEach((el) => { if (el.outerHTML !== html) el.outerHTML = html; }); return; }
+  app.querySelectorAll('.row3').forEach((row) => {
+    if (row.querySelector(`[data-path="items.${i}.w"]`) && row.parentElement && !row.parentElement.querySelector(`[data-trailerfit="${i}"]`)) {
+      row.insertAdjacentHTML('afterend', html);
+    }
+  });
+}
 const reqLine = (txt) => `<p class="mini req-line" data-photoreq>${esc(txt)}</p>`;
 
 // ---------- shipping (Shipping service, or any job outside California) ----------
@@ -1586,7 +1600,7 @@ const handlingBlock = (item, i) => {
 };
 // Heavy wall pieces (Chad, Nov 21 2026): surcharge on pickup & delivery by weight; over the limit = custom quote, no booking.
 const WALL_WEIGHT_TYPES = () => (((CFG && CFG.pricing && CFG.pricing.wallArtWeight) || {}).types || ['painting', 'photograph', 'mirror', 'wallart']);
-const wallWeightCfg = () => ((CFG && CFG.pricing && CFG.pricing.wallArtWeight) || { tiers: [], maxLb: 400 });
+const wallWeightCfg = () => ((CFG && CFG.pricing && CFG.pricing.wallArtWeight) || { tiers: [], maxLb: 1000 });
 const isWallWeightPiece = (it) => WALL_WEIGHT_TYPES().includes(it.type === 'decor' && it.furnitureKind === 'Mirror' ? 'mirror' : (it.type || 'painting'));
 const wallTooHeavy = (it) => isWallWeightPiece(it) && !it.weightUnsure && num(it.weight) > (wallWeightCfg().maxLb || Infinity);
 const wallWeightFee = (it) => {
@@ -1645,12 +1659,17 @@ const panelIds = () => panelEls().map((p) => p.dataset.panel);
 const isLastPanel = () => { const ids = panelIds(); return ids.length < 2 || ids.indexOf(sub) >= ids.length - 1; };
 const isFirstPanel = () => { const ids = panelIds(); return ids.length < 2 || ids.indexOf(sub) <= 0; };
 // Pieces: up to three short screens each (what it is, how big, value and handling).
+const trailerFitNote = (it, i) => {
+  if (!TRAILER || shipService() || S.service === 'install_only' || !TRAILER.pieceNeedsQuote(it)) return '';
+  return `<div class="heavy-block" role="alert" data-trailerfit="${i}"><b>${esc(TRAILER.CLIENT_TITLE)}</b><span>${esc(TRAILER.CLIENT_BODY)}</span><span class="mini">Or <a href="https://californiaartdelivery.com/pages/contact" target="_blank" rel="noopener">use our contact form</a>.</span></div>`;
+};
 const dimsBlock = (i) => {
   const it = S.items[i], p = `items.${i}`;
   const warn = V.belowMinWarning && V.belowMinWarning(it);
   return `<label class="f">Size in inches (W × H × D)${req}</label>
         <div class="row3">${input(`${p}.w`, 'Width', { type: 'number', ph: 'W', attrs: dimAttrs('w', 'Width (inches)') })}${input(`${p}.h`, 'Height', { type: 'number', ph: 'H', attrs: dimAttrs('h', 'Height (inches)') })}${input(`${p}.d`, 'Depth', { type: 'number', ph: 'D', attrs: dimAttrs('d', 'Depth (inches)') })}</div>
-        ${warn ? `<p class="mini warn-line" data-sizewarn="${i}">${esc(warn.message)}</p>${toggle('sizeCheckQuote', 'Request a quote for this size (manual review)', 'We won’t book a date until the team checks the size.', true)}` : ''}`;
+        ${warn ? `<p class="mini warn-line" data-sizewarn="${i}">${esc(warn.message)}</p>${toggle('sizeCheckQuote', 'Request a quote for this size (manual review)', 'We won’t book a date until the team checks the size.', true)}` : ''}
+        ${trailerFitNote(it, i)}`;
 };
 const pieceHasSize = (it, ship) => ship || needsDims(it);
 const pieceSize = (it, i, ship) => (pieceHasSize(it, ship) ? dimsBlock(i) + (FRAMING_TYPES.includes(it.type || 'painting') ? framingBlock(it, i) : '') : '');
@@ -1755,7 +1774,7 @@ const quickEditBlock = () => {
       <summary><b>${esc(pieceTitle0(it, i))}</b><span class="muted">${esc(pieceFacts(it))}</span>${it.checkValue ? '<span class="tag warn">Check value</span>' : ''}</summary>
       <div class="qbody">
         ${input(`${p}.description`, 'Description', { ...ip })}
-        ${dimsOn ? `<label class="f">Size in inches (W × H × D)</label><div class="row3">${['w', 'h', 'd'].map((k, n2) => input(`${p}.${k}`, ['Width', 'Height', 'Depth'][n2], { ...ip, type: 'number', ph: 'WHD'[n2], attrs: dimAttrs(k, ['Width (inches)', 'Height (inches)', 'Depth (inches)'][n2]) })).join('')}</div>` : ''}
+        ${dimsOn ? `<label class="f">Size in inches (W × H × D)</label><div class="row3">${['w', 'h', 'd'].map((k, n2) => input(`${p}.${k}`, ['Width', 'Height', 'Depth'][n2], { ...ip, type: 'number', ph: 'WHD'[n2], attrs: dimAttrs(k, ['Width (inches)', 'Height (inches)', 'Depth (inches)'][n2]) })).join('')}</div>${trailerFitNote(it, i)}` : ''}
         ${FRAMING_TYPES.includes(it.type || 'painting') ? `<div class="field"><label class="f">Framed?</label>${seg(`${p}.framed`, [['yes', 'Yes'], ['no', 'No']])}</div>` : ''}
         ${needsFrameType(it) ? frameTypeField(it, i) : ''}
         ${it.type !== 'custom' ? input(`${p}.value`, 'Declared value ($)', { ...ip, ph: 'e.g. 12,000', attrs: 'inputmode="numeric"' }) : ''}
@@ -2930,10 +2949,11 @@ app.addEventListener('input', (e) => {
   if (hint) updateItemHints(+hint[1]);
   const dimSet = p.match(/^items\.(\d+)\.(w|h|d)$/);
   if (dimSet) {
-    const it = S.items[+dimSet[1]];
+    const i = +dimSet[1], it = S.items[i];
     if (it && (it.type === 'furniture' || it.type === 'decor') && V.sizeClassFromDims) {
       it.sizeClass = V.sizeClassFromDims(it, isAccentKind(it.furnitureKind) ? 'accent' : it.furnitureKind);
     }
+    paintTrailerFit(i);
   }
   // Editing a piece in Quick edit: keep the list above it (titles, facts, "Needs details") in step. The quick-edit fields themselves are not re-rendered, so typing keeps its focus.
   if (/^items\.\d+\./.test(p) && e.target.closest('[data-quick]')) { const L = app.querySelector('[data-pclist]'); if (L) L.innerHTML = S.items.map((it, i) => pieceListRow(it, i)).join(''); const sm = app.querySelector('[data-pcsummary]'); if (sm) sm.outerHTML = listSummary(); }

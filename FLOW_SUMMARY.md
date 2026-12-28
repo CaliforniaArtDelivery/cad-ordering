@@ -77,6 +77,9 @@ Each piece has Duplicate and Remove. Custom crating is a toggle (not for Install
 ## Confirmation
 "**You're booked for Monday, November 16, Morning (8–12).**" Shows order id, route, payment (Paid $X · Card/Apple Pay/Google Pay, or ACH processing $X), any balance due, and the total. Confirmation, reminder and ETA emails go to outbox/.
 
+## Trailer clearance (custom quote)
+CAD always transports paintings, wall art, mirrors, and travel frames vertically. The largest standard vehicle is the 14-ft enclosed trailer (interior 90" H × 81" W × 167" L; rear door about 86" H × 75" W). A piece that cannot fit is a custom quote: the form explains that it exceeds standard van/trailer dimensions, instant checkout is blocked, and the request follows the usual CUSTOM QUOTE REQUIRED path. Weight is separate: heavy pieces still auto-quote up to 1,000 lb.
+
 ## Quote path (rush / dedicated / crating)
 Step 4 shows "Review your request", the quoted range and "no payment due yet", and no payment buttons. The button reads "**Request a rush quote**" (or "Request a quote" for a dedicated trip) and leads to "**Quote request received**". Samantha approves and prices it in admin. The payment-link email (outbox) opens a "Pay to confirm" screen.
 
