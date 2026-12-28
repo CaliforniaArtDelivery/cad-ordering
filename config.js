@@ -286,6 +286,17 @@ module.exports = {
     { code: 'CADFREE-R8M2VT', type: 'teamLive', payAmount: 0, label: 'TEAM LIVE TEST (FREE)', company: 'CAD team', active: true, expires: '2027-01-31' },
   ],
 
+  // 14-ft enclosed trailer (Chad): CAD's largest standard vehicle. Paintings, wall art, mirrors, and travel frames
+  // always travel upright. Pieces that cannot fit this envelope go to a custom quote; weight is a separate rule.
+  trailer: {
+    name: '14-foot enclosed trailer',
+    interiorHeightIn: 90,
+    interiorWidthIn: 81,
+    interiorLengthIn: 167, // along the sidewalls (186 in to the v-nose tip)
+    doorHeightIn: 86, // rear door opening, about 4 in lower than interior height
+    doorWidthIn: 75, // rear door opening (interior width 81 in)
+  },
+
   // Order intake limits.
   intake: {
     // PENDING CHAD'S APPROVAL (Atlas B1, Nov 19): a piece with any side over this many inches is NOT refused; the order becomes a

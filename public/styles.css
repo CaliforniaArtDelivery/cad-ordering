@@ -465,8 +465,8 @@ details.handling .handling-body .mini{margin:0 0 8px}
 details.handling .handling-body .toggle{padding-bottom:0}
 .seg .fee{font-weight:500;color:var(--muted);white-space:nowrap;margin-left:4px}
 .seg button.on .fee{color:var(--ink)}
-.heavy-block{display:flex;flex-direction:column;gap:8px;background:#fbf3f1;border:1px solid #f0d6d1;border-radius:var(--r);padding:14px;margin:8px 0 4px;font-size:15px;line-height:1.4}
-.heavy-block b{color:var(--err)}
+.heavy-block,.trailer-block{display:flex;flex-direction:column;gap:8px;background:#fbf3f1;border:1px solid #f0d6d1;border-radius:var(--r);padding:14px;margin:8px 0 4px;font-size:15px;line-height:1.4}
+.heavy-block b,.trailer-block b{color:var(--err)}
 .heavy-block .quote-btn{display:inline-block;text-align:center;text-decoration:none;align-self:flex-start}
 .heavy-block .mini a{color:inherit}
 .heavy-fee{color:var(--ink)}

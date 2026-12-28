@@ -19,6 +19,7 @@ const schedule = require('./lib/schedule');
 const sheetSync = require('./lib/sheets-sync');
 const email = require('./lib/email');
 const CADMulti = require('./public/multi-item.js'); // one detector and one flag wording for the browser, the server, the Schedule note and the team digest
+const TRAILER = require('./public/trailer-fit');
 // Multi-item check (Dec 9 2026): the browser sends one structured entry per notice. Sanitized here; the team line is built from the counts, so a
 // long description can never push a count or a later piece out. A skipped notice, or pieces beyond the order limit, hold the order for the team (quote path).
 // Round 3: the server does not rely on the browser having asked. Counts are re-derived from the pieces actually received (a split can't claim more pieces than were sent),
@@ -246,6 +247,7 @@ app.get('/api/config', (_, res) => res.json({
     sizeLabels: config.pricing.furniture.sizeLabels,
     valuationRate: config.pricing.valuation.rate,
     wallArtWeight: config.pricing.wallArtWeight, hangHardware: config.pricing.hangHardware, hangInstall: config.pricing.hangInstall,
+    trailer: config.trailer,
   },
   stripe: !!stripe, livemode: !!stripe && LIVE.on(), stripeTestMode: !!stripe && key.startsWith('sk_test_'), testMode: !stripe && TEST_MODE, notice: config.pricing.exampleRatesNotice,
 }));
@@ -472,6 +474,7 @@ function quoteAlertWhy(o) {
   if (o.rush) why.push('rush');
   if (o.dedicated) why.push('dedicated trip');
   if (o.sizeCheckQuote) why.push('size check');
+  if ((o.quote && o.quote.trailerClearance) || TRAILER.orderNeedsCustomQuote(o)) why.push('piece exceeds standard van/trailer dimensions');
   ((o.review || {}).reasons || []).forEach((r) => { if (r && r.text && !why.includes(r.text)) why.push(r.text); });
   if (!why.length) why.push('team quote');
   return why;
@@ -772,6 +775,7 @@ app.post('/api/orders', alertFlaggedOrders, async (req, res) => {
   const b = req.body;
   if (staffTestFrom(req, b) === 'invalid') return refuseStaffInvalid(res);
   try { if (b && CADMulti.needsHold(multiChecksFrom(b, 'Piece'))) b.quoteOnly = true; } catch (_) { /* ignore */ } // never charged for an unconfirmed piece count
+  try { if (b && TRAILER.orderNeedsCustomQuote(b)) b.quoteOnly = true; } catch (_) { /* ignore */ } // trailer clearance: custom quote, never instant checkout
   // Shipping is for destinations outside California (QA audit Nov 22): a CA-to-CA job booked as Shipping is refused with a clear way forward.
   if (b && SERVICES[b.service] && SERVICES[b.service].shipping && !b.partnerOrder && inCaliforniaUS(b.pickup) && inCaliforniaUS(b.dropoff))
     return res.status(400).json({ error: 'Shipping is for destinations outside California. For a delivery within California, choose Pickup + Delivery.', caToCa: true });
