@@ -472,6 +472,7 @@ function quoteAlertWhy(o) {
   if (o.rush) why.push('rush');
   if (o.dedicated) why.push('dedicated trip');
   if (o.sizeCheckQuote) why.push('size check');
+  if (o.quote && o.quote.trailerFit) why.push('piece exceeds standard van/trailer dimensions');
   ((o.review || {}).reasons || []).forEach((r) => { if (r && r.text && !why.includes(r.text)) why.push(r.text); });
   if (!why.length) why.push('team quote');
   return why;
@@ -594,8 +595,9 @@ function validate(o) {
   else forPieces('a description', (it) => !String(it.description || '').trim());
   forPieces('a valid item type', (it) => !TYPES[it.type || 'painting']);
   forPieces('Framed? (and Glass? / Frame type when they apply)', (it) => framingErrors([it]));
-  // Wall pieces over 400 lb (Chad, Nov 21 2026) can't be booked online: the form sends the customer to Request a custom quote.
-  if (o.service !== 'crating_shipping') forPieces('a custom quote: wall pieces over 400 lb can’t be booked online. Please request a custom quote at contact@californiaartdelivery.com', (it) => require('./lib/pricing').wallArtTooHeavy(it));
+  // Wall pieces over 1,000 lb can't be booked online: the form sends the customer to Request a custom quote.
+  // Weight is separate from the trailer-dimension gate (public/trailer-fit.js); pieces up to 1,000 lb still auto-quote.
+  if (o.service !== 'crating_shipping') forPieces('a custom quote: wall pieces over 1,000 lb can’t be booked online. Please request a custom quote at contact@californiaartdelivery.com', (it) => require('./lib/pricing').wallArtTooHeavy(it));
   const siteContact = (a) => a && String(a.contactName || '').trim() && String(a.contactPhone || '').trim();
   // Address checks (Samantha, Nov 19): street (with a number), a plausible city and a 5-digit ZIP (or ZIP+4) at every stop.
   if (SERVICES[o.service]?.needsPickup) {

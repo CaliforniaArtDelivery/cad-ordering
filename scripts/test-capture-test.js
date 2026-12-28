@@ -218,7 +218,9 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
   process.env.SHEET_DAYS_FIXTURE = 'catalog'; process.env.NODE_ENV = 'test';
   const SDx = require('../lib/sheet-days'); SDx.loadFixture();
   const daysSrc = { days: JSON.parse(JSON.stringify(SDx.days())) };
-  for (const iso of Object.keys(daysSrc.days)) if (iso > '2026-12-31') delete daysSrc.days[iso];
+  const Y27 = require('./fixtures/schedule-2027-ext');
+  Y27.addScheduleYear(bridge, seed, { cycles: 10 });
+  liveBookObj._mk('SCHEDULE 2027', Y27.rows2027(seed, { cycles: 10 }), 1800, 36);
   delete process.env.SHEET_DAYS_FIXTURE;
   fs.writeFileSync(daysFile, JSON.stringify(daysSrc));
   const stripeLog = path.join(tmp, 'stripe.jsonl'); fs.writeFileSync(stripeLog, '');
@@ -305,7 +307,7 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
     ok(al.subject === `POSSIBLE REAL CLIENT – please call to verify: ${tp.j.id}` && !/^\[TEST SITE\]/.test(al.subject), `subject exactly as specified, no [TEST SITE] prefix ("${al.subject}")`);
     ok(/contact@californiaartdelivery\.com/.test(al.to || ''), `goes to the CAD inbox the way other team alerts do (${al.to})`);
     ok(/Name: Sam Wilder/.test(al.body) && /Phone: 415-221-0199/.test(al.body) && /Email: sam\.wilder@californiaartdelivery\.com/.test(al.body), 'alert: customer name, phone and email');
-    ok(/December/.test(al.body), 'alert: the dates');
+    ok(/December|January/.test(al.body), 'alert: the dates');
     ok(/2001 Union St/.test(al.body) && /3450 Sacramento St/.test(al.body) && /Oil on canvas|painting/i.test(al.body), 'alert: pickup and delivery addresses, items');
     ok(/Would-be price: \$\d/.test(al.body), 'alert: would-be price', al.body.split('\n').filter((l) => /price|Total/i.test(l)));
     ok(/staff test link \(server-verified STAFF_TEST_TOKEN\)/.test(al.body), 'alert: marker and field');
@@ -501,7 +503,7 @@ console.log('\n[C] Confirmation + customer emails never say "Paid" for a test ch
     ok(/withStaffTest\(payload\(\)\)/.test(app) && /withStaffTest\(payload\(/.test(pal) && [app, pal].every((x) => /history\.replaceState\(history\.state, '', u\.pathname \+ u\.search\)/.test(x) && /const hadStaff = staffish\(rawHash, rawSearch\)/.test(x)), 'both pages send the staff test link token with the order and strip it from the address bar');
     ok(/id="dPhoneSoft"/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')) && /fakePhoneNow\(\) && !d\.phoneConfirmed/.test(pal), "Paloma's page: the same inline check, confirm box");
     ok(!/Test booking:<\/b> this order has a test marker/.test(app + pal), 'old "this order has a test marker" wording is gone from both pages');
-    ok(/app\.js\?v=81/.test(fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8')) && /palomas\.js\?v=50/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')), 'cache stamps bumped (app.js v=81, palomas.js v=50)');
+    ok(/app\.js\?v=82/.test(fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8')) && /palomas\.js\?v=50/.test(fs.readFileSync(path.join(ROOT, 'public/palomas/index.html'), 'utf8')), 'cache stamps bumped (app.js v=82, palomas.js v=50)');
     ok(!/STRIPE_SECRET_KEY refused/.test(out), 'server accepted the live-mode configuration');
   } catch (e) { fail++; console.log('  FAIL: exception', e.stack); }
   finally { child.kill(); await bridge.close(); }

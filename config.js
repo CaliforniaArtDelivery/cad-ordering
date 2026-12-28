@@ -87,6 +87,7 @@ module.exports = {
     // Heavy wall pieces (Chad, Nov 21 2026): painting, photograph, mirror, other wall art. Added to pickup & delivery (not install-only).
     // Strictly over each weight. Chad gave 150 lb = +$100 and skipped 250 lb; filled in as +$150 and +$250 so every step goes up.
     // Over maxLb a wall piece can't be booked online: the customer requests a custom quote.
+    // Chad, Dec 2026: heavy pieces still auto-quote up to 1,000 lb. Weight is separate from trailer dimensions.
     wallArtWeight: {
       types: ['painting', 'photograph', 'mirror', 'wallart'],
       tiers: [
@@ -98,7 +99,7 @@ module.exports = {
         { overLb: 100, fee: 100 },
         { overLb: 50, fee: 50 },
       ],
-      maxLb: 400,
+      maxLb: 1000,
     },
     // Hanging hardware already on the back of each hung piece (Chad, Nov 21 2026), per piece, install jobs only.
     hangHardware: {
@@ -285,6 +286,16 @@ module.exports = {
     // never opens Stripe (Stripe cannot charge $0 through Checkout). Rows go to the TEST copy of the schedule, no route slot is held.
     { code: 'CADFREE-R8M2VT', type: 'teamLive', payAmount: 0, label: 'TEAM LIVE TEST (FREE)', company: 'CAD team', active: true, expires: '2027-01-31' },
   ],
+
+  // CAD's largest standard vehicle: 14-ft enclosed trailer (Chad, Dec 2026). Paintings, wall art, mirrors,
+  // and travel frames always travel vertically. The live check is public/trailer-fit.js (same numbers).
+  trailer: {
+    interiorHeightIn: 90,
+    interiorWidthIn: 81,
+    interiorLengthIn: 167,
+    doorHeightIn: 86,
+    doorWidthIn: 75,
+  },
 
   // Order intake limits.
   intake: {

@@ -1,6 +1,6 @@
 /**
  * Chad's Nov 21 2026 ordering feedback: pricing (frame steps, heavy wall pieces, hanging hardware, hanging height),
- * the 400 lb wall-piece block, Glass? independent of Framed?, the pickup + delivery pairs (must match leg=dropoff and the
+ * the 1,000 lb wall-piece block, Glass? independent of Framed?, the pickup + delivery pairs (must match leg=dropoff and the
  * server's own date check exactly), and the referral / heard notes in the schedule rows.
  *   node scripts/chad-nov21-test.js
  */
@@ -35,7 +35,8 @@ for (const [lb, fee] of tiers) ok(wallArtWeightFee(art({ weight: String(lb) })) 
 ['photograph', 'mirror', 'wallart'].forEach((t) => ok(wallArtWeightFee(art({ type: t, weight: '120' })) === 100, `${t} 120 lb → +$100`));
 ok(wallArtWeightFee({ type: 'decor', furnitureKind: 'Mirror', weight: '60' }) === 50, 'Décor → Mirror counts as a mirror');
 ok(wallArtWeightFee({ type: 'sculpture', weight: '300' }) === 0 && wallArtWeightFee({ type: 'furniture', weight: '300' }) === 0, 'sculpture / furniture keep their existing weight logic (no wall surcharge)');
-ok(wallArtTooHeavy(art({ weight: '401' })) && !wallArtTooHeavy(art({ weight: '400' })) && !wallArtTooHeavy({ type: 'sculpture', weight: '1000' }), 'over 400 lb wall piece is blocked; 400 is not; sculpture never');
+ok(wallArtTooHeavy(art({ weight: '1001' })) && !wallArtTooHeavy(art({ weight: '1000' })) && !wallArtTooHeavy(art({ weight: '850' })) && !wallArtTooHeavy({ type: 'sculpture', weight: '1000' }), 'over 1,000 lb wall piece is blocked; 1,000 and 850 are not; sculpture never');
+ok(wallArtWeightFee(art({ weight: '850' })) === 400, '850 lb painting still gets the heavy-wall surcharge and stays bookable');
 const qHeavy = quote(order('pickup_delivery', [art({ weight: '160' })]));
 const qLight = quote(order('pickup_delivery', [art({ weight: '20' })]));
 ok(Math.round((qHeavy.regularTotal || qHeavy.total) - (qLight.regularTotal || qLight.total)) === 150 && qHeavy.lines.some((l) => /Heavy wall piece \(over 150 lb\) — Piece 1, pickup & delivery/.test(l.label)), '160 lb painting adds one +$150 line to pickup & delivery', qHeavy.lines);
@@ -105,12 +106,17 @@ ok(/referred by Ann Lee \(\(415\) 555-0123, ann@example.com\)/.test(notesOf(fake
     ok(v1.status === 200 || (v1.j && !/delivery/i.test(JSON.stringify(v1.j.error || ''))), `${name}: an offered pair (${first} → ${okD}) passes the server date check`, v1.j && v1.j.error);
     if (badD) { const v2 = await post('/api/orders', { ...base, payer: 'me', schedule: { date: first, deliveryDate: badD } }); ok(v2.status === 400, `${name}: a delivery before pickup is refused`); }
   }
-  hdr('7. Server refuses a wall piece over 400 lb');
-  const pr = order('pickup_delivery', [art({ weight: '450' })]);
+  hdr('7. Server refuses a wall piece over 1,000 lb; 850 lb still books');
+  const pr = order('pickup_delivery', [art({ weight: '1001' })]);
   const av = await post('/api/availability', pr);
   const d0 = av.j.days[0].date;
   const heavy = await post('/api/orders', { ...pr, payer: 'me', schedule: { date: d0, deliveryDate: d0 } });
-  ok(heavy.status === 400 && /custom quote/.test(JSON.stringify(heavy.j)), 'order with a 450 lb painting is refused with the custom quote message', heavy.j);
+  ok(heavy.status === 400 && /custom quote/.test(JSON.stringify(heavy.j)), 'order with a 1,001 lb painting is refused with the custom quote message', heavy.j);
+  const local850 = order('pickup_delivery', [art({ weight: '850' })], { dropoff: stop('1 Main St', 'San Francisco', '94110') });
+  const av850 = await post('/api/availability', local850);
+  const d850 = av850.j.days[0].date;
+  const ok850 = await post('/api/orders', { ...local850, payer: 'me', schedule: { date: d850, deliveryDate: d850, timePref: 'none' } });
+  ok(ok850.status === 200 && ok850.j && ok850.j.quote && ok850.j.quote.paymentPlan !== 'quote', 'order with an 850 lb painting still books (weight up to 1,000 lb stays auto-quoted)', ok850.j && (ok850.j.error || ok850.j.quote));
   ok(!/\(\d{3}\)\s*\d{3}-\d{4}/.test(JSON.stringify(heavy.j)), 'no CAD phone number in the message');
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
