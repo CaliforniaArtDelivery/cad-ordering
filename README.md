@@ -17,6 +17,7 @@ Env vars: `PORT`, `BASE_URL`, `ADMIN_KEY` (required for admin: a long random val
 - CAD members get 25% off published rates ($200/month prepaid credit).
 - An additional 10% off for orders of $1,000 or more applies only to jobs that are all furniture and/or décor (the footnote is on the Furniture & Décor card).
 - Declared value is required per piece (in-CA jobs). Pieces up to $50,000: mandatory declared value protection at 1%. Over $50,000: the piece's normal price + a high-value charge of 0.75% of its full declared value, built into one price (no separate line or note; Paloma's shows the high-value charge as its own line). A $51,000 piece can cost less than a $50,000 piece; Chad accepts that (t2314u). Every entry is one piece; there is no quantity (use Duplicate).
+- Trailer clearance (dimensions only): CAD’s largest standard vehicle is the 14-ft enclosed trailer (interior 90" H × 81" W × 167" L; rear door about 86" H × 75" W). Paintings, wall art, mirrors, and travel frames always travel upright. A piece that cannot fit that envelope is a custom quote, not instant checkout. Weight is separate: heavy pieces that fit still auto-quote (sculptures up to 1,000 lb).
 - Shipping (out-of-state only) and any job with an address outside California: custom quote from Samantha, fully insured through CAD's shipping partners. Within California, CAD always provides white-glove delivery.
 
 ## Payment

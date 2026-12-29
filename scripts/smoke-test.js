@@ -56,6 +56,8 @@ const startServer = async (storage, env) => {
 (async () => {
   const seed = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   const bridge = await startBridge({ seed });
+  // SCHEDULE 2026 ends Dec 31 2026; from late December the site offers 2027 route days, so the mock sheet needs that year tab.
+  require('./fixtures/schedule-2027-ext').addScheduleYear(bridge, seed, { cycles: 10 });
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-smoke-'));
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
   await (await fetch(bridge.url, { method: 'POST', body: JSON.stringify({ action: 'seedCalendar', days: seedCal.rows(today, 120), secret: bridge.secret }) })).json();
@@ -123,17 +125,18 @@ const startServer = async (storage, env) => {
     const adminHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.html'), 'utf8');
     ok(/NEEDS MANUAL REVIEW/.test(adminHtml) && /legacyQty/.test(adminHtml), 'admin page has the needs-manual-review banner and original-record view');
 
-    hdr('7. schedule CSV and SCHEDULE 2026 (one tab, rows marked TEST)');
+    hdr('7. schedule CSV and SCHEDULE year tab (rows marked TEST)');
     const csv = await fetch(BASE + '/api/admin/schedule.csv', { headers: { 'x-admin-key': ADMIN } });
     const csvT = await csv.text();
     ok(csv.status === 200 && PIECES.every((p, k) => csvT.includes(`Piece ${k + 1} — ${p.description}`)), 'schedule CSV has one labeled line per piece');
-    // One tab (Chad, Nov 25 2026): every online order goes onto SCHEDULE 2026; mock payments are marked TEST in Update Notes.
-    const tabRows = () => bridge.sheet('SCHEDULE 2026').cells.filter((r) => String(r[9] || '').includes(`ONLINE ORDER ${id} `));
+    // One tab per year (Chad, Nov 25 2026): every online order goes onto SCHEDULE 2026 or SCHEDULE 2027; mock payments are marked TEST in Update Notes.
+    const yearTab = String(D || '').startsWith('2027') ? 'SCHEDULE 2027' : 'SCHEDULE 2026';
+    const tabRows = () => ((bridge.sheet(yearTab) || { cells: [] }).cells).filter((r) => String(r[9] || '').includes(`ONLINE ORDER ${id} `));
     const rows = await waitFor(() => (tabRows().length ? tabRows() : null));
-    ok(rows && rows.length > 0 && rows.every((r) => String(r[9]).startsWith('TEST ORDER (not a real job) · ONLINE ORDER ')), 'the booking reached SCHEDULE 2026, every row marked TEST (mock payment)', (rows || []).map((r) => String(r[9]).slice(0, 60)));
+    ok(rows && rows.length > 0 && rows.every((r) => String(r[9]).startsWith('TEST ORDER (not a real job) · ONLINE ORDER ')), `the booking reached ${yearTab}, every row marked TEST (mock payment)`, (rows || []).map((r) => String(r[9]).slice(0, 60)));
     const rowText = (rows || []).map((r) => r.join(' | ')).join('\n');
     ok(PIECES.every((p, k) => rowText.includes(`Piece ${k + 1} — ${p.description}`)), 'the sheet rows list every piece by number and description', rowText.slice(0, 400));
-    ok(bridge.book._sheets.map((x) => x.name).join('|') === 'SCHEDULE 2026', 'one tab only: no ONLINE ORDERS / TEST ORDERS / RAW LOG tabs', bridge.book._sheets.map((x) => x.name));
+    ok(bridge.book._sheets.map((x) => x.name).filter((n) => !/^SCHEDULE 202[67]$/.test(n)).length === 0, 'no ONLINE ORDERS / TEST ORDERS / RAW LOG tabs', bridge.book._sheets.map((x) => x.name));
     ok(!/"qty"/.test(rowText), 'sheet rows have no quantity field on the pieces');
 
     hdr('8. internal email: pending request and old quantity entry');

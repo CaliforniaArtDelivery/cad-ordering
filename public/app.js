@@ -402,6 +402,7 @@ const payload = () => {
   ['member', 'memberCode', 'memberVerified', 'memberCompany', 'memberError', 'discountInput', 'discountMsg'].forEach((k) => delete o[k]);
   delete o.protectionDeclined; delete o.quoteViaValues; // always included (Chad, Nov 23 2026)
   if (!String(o.discountCode || '').trim()) delete o.discountCode;
+  if (trailerMissOrder()) o.quoteOnly = true;
   if (isQuoteRequest()) {
     o.quoteOnly = true;
     if (avail && (avail.unverified || (avail.legs && Object.values(avail.legs).some((l) => l && l.status && l.status !== 'ok')))) o.unverifiedAddress = true;
@@ -504,7 +505,12 @@ const isShip = isShipState;
 const get = (path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), S);
 const set = (path, v) => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((o, k) => o[k], S)[last] = v; persist(); };
 const isQuote = (q) => !!(q && q.paymentPlan === 'quote');
-const special = () => !!(isShip() || S.rush || S.crating || (S.customDate && dedAny()) || isQuote(quoteData));
+const trailerFit = () => window.CADTrailerFit;
+const trailerMissPiece = (it) => !!(trailerFit() && S.service && S.service !== 'install_only' && !shipService() && trailerFit().pieceNeedsCustomQuote(it));
+const trailerMissOrder = () => !!(trailerFit() && trailerFit().orderNeedsCustomQuote({ service: S.service, items: S.items }));
+const TRAILER_NOTE = () => ((trailerFit() && trailerFit().CLIENT_NOTE) || 'This piece is larger than our standard van and enclosed trailer can carry. Our team will review the options and send you a custom quote. Nothing is charged until you authorize payment.');
+const trailerNoteHtml = (it) => (trailerMissPiece(it) ? `<div class="trailer-block" role="alert" data-trailerfit><b>This piece needs a custom quote.</b><span>${esc(TRAILER_NOTE())}</span><span class="mini">You can still send the details below. We’ll email your quote; nothing is charged until you approve it. Or <a href="https://californiaartdelivery.com/pages/contact" target="_blank" rel="noopener">use our contact form</a>.</span></div>` : '');
+const special = () => !!(isShip() || S.rush || S.crating || (S.customDate && dedAny()) || isQuote(quoteData) || trailerMissOrder());
 // Genuine quote-request fallback only (no bookable paid checkout): unverified / no dates / quote-only. Paid bookings stay "Pay $X and book".
 const isQuoteRequest = () => !!(special() || S.quoteOnly || multiHold() || (avail && (avail.requestQuote || avail.unverified || avail.calendarUnavailable || avail.quote)));
 const hasInstall = () => !!svc().install;
@@ -1650,7 +1656,8 @@ const dimsBlock = (i) => {
   const warn = V.belowMinWarning && V.belowMinWarning(it);
   return `<label class="f">Size in inches (W × H × D)${req}</label>
         <div class="row3">${input(`${p}.w`, 'Width', { type: 'number', ph: 'W', attrs: dimAttrs('w', 'Width (inches)') })}${input(`${p}.h`, 'Height', { type: 'number', ph: 'H', attrs: dimAttrs('h', 'Height (inches)') })}${input(`${p}.d`, 'Depth', { type: 'number', ph: 'D', attrs: dimAttrs('d', 'Depth (inches)') })}</div>
-        ${warn ? `<p class="mini warn-line" data-sizewarn="${i}">${esc(warn.message)}</p>${toggle('sizeCheckQuote', 'Request a quote for this size (manual review)', 'We won’t book a date until the team checks the size.', true)}` : ''}`;
+        ${warn ? `<p class="mini warn-line" data-sizewarn="${i}">${esc(warn.message)}</p>${toggle('sizeCheckQuote', 'Request a quote for this size (manual review)', 'We won’t book a date until the team checks the size.', true)}` : ''}
+        <div data-trailerfit="${i}">${trailerNoteHtml(it)}</div>`;
 };
 const pieceHasSize = (it, ship) => ship || needsDims(it);
 const pieceSize = (it, i, ship) => (pieceHasSize(it, ship) ? dimsBlock(i) + (FRAMING_TYPES.includes(it.type || 'painting') ? framingBlock(it, i) : '') : '');
@@ -2934,6 +2941,8 @@ app.addEventListener('input', (e) => {
     if (it && (it.type === 'furniture' || it.type === 'decor') && V.sizeClassFromDims) {
       it.sizeClass = V.sizeClassFromDims(it, isAccentKind(it.furnitureKind) ? 'accent' : it.furnitureKind);
     }
+    const tw = app.querySelector(`[data-trailerfit="${dimSet[1]}"]`);
+    if (tw && it) { const h = trailerNoteHtml(it); if (tw.innerHTML !== h) tw.innerHTML = h; }
   }
   // Editing a piece in Quick edit: keep the list above it (titles, facts, "Needs details") in step. The quick-edit fields themselves are not re-rendered, so typing keeps its focus.
   if (/^items\.\d+\./.test(p) && e.target.closest('[data-quick]')) { const L = app.querySelector('[data-pclist]'); if (L) L.innerHTML = S.items.map((it, i) => pieceListRow(it, i)).join(''); const sm = app.querySelector('[data-pcsummary]'); if (sm) sm.outerHTML = listSummary(); }
