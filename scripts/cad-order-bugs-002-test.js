@@ -88,16 +88,10 @@ const rush = quote({
   items: [painting({ value: 10000 })],
   pickup: carmelPu, dropoff: emery,
 });
-ok(rush.paymentPlan === 'quote' && rush.quoteRange, '4: rush is a quote with a range', rush);
+ok(rush.paymentPlan === 'quote' && !rush.quoteRange && rush.total === 300, '4: rush is a quote with one firm total', rush);
 const prot = (rush.lines || []).filter((l) => /Declared value protection/.test(l.label)).reduce((s, l) => s + l.amount, 0);
 ok(prot === 100, '4: protection on $10,000 is $100 (1%)', prot);
-ok(rush.quoteRange.valueCharges >= prot, '4: value charges include the unmultiplied protection', rush.quoteRange);
-const expectedLow = movingPortion(rush.quoteRange.movingTotal + prot, prot, 0) * config.pricing.quoteMultiplierMin + prot;
-// movingTotal already excludes protection; low = moving*1.5 + valueCharges
-ok(Math.abs(rush.quoteRange.low - (rush.quoteRange.movingTotal * 1.5 + rush.quoteRange.valueCharges)) < 0.02,
-  '4: rush low = 1.5× moving + unmultiplied protection', rush.quoteRange);
-ok(Math.abs(rush.quoteRange.high - (rush.quoteRange.movingTotal * 2 + rush.quoteRange.valueCharges)) < 0.02,
-  '4: rush high = 2× moving + unmultiplied protection', rush.quoteRange);
+ok(rush.total === 200 + prot, '4: firm rush total is moving price plus unmultiplied protection', { total: rush.total, prot });
 ok(!/final/i.test(rush.quoteNote || ''), '4: rush quoteNote never says final', rush.quoteNote);
 
 // ---------- 7. Hardware fees (install jobs only) ----------

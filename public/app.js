@@ -281,17 +281,38 @@ const persist = () => { if (STEPS[step] === 'Done') return; (S.items || []).forE
 // saved on our server so the team can follow up by phone or text if they stop. Nothing is ever sent to the client from this,
 // nothing is charged or scheduled. Card / bank details are never part of it.
 const capture = (() => {
-  const KEY = 'cad-cap-id', SRC = 'cad-cap-src';
+  const KEY = 'cad-cap-id', SRC = 'cad-cap-src', WHO = 'cad-cap-who';
   const ls = (() => { try { return window.localStorage; } catch (_) { return null; } })();
   const get = (k) => { try { return ls ? ls.getItem(k) : null; } catch (_) { return null; } };
   const set = (k, v) => { try { if (ls) ls.setItem(k, v); } catch (_) { /* ignore */ } };
   try { const src = new URLSearchParams(location.search).get('src'); if (src && !get(SRC)) set(SRC, String(src).replace(/[^\w .:/-]/g, '').slice(0, 60)); } catch (_) { /* ignore */ }
+  const mint = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
   const id = (make) => {
     let v = get(KEY);
-    if (!v && make) { v = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); set(KEY, v); }
+    if (!v && make) { v = mint(); set(KEY, v); }
     return v || '';
   };
-  const reset = () => { try { if (ls) { ls.removeItem(KEY); ls.removeItem(SRC); ls.removeItem(TL); } } catch (_) { /* ignore */ } };
+  const reset = () => { try { if (ls) { ls.removeItem(KEY); ls.removeItem(SRC); ls.removeItem(TL); ls.removeItem(WHO); } } catch (_) { /* ignore */ } };
+  const digits = (p) => String(p || '').replace(/\D/g, '');
+  const whoOf = (name, phone, email) => [String(name || '').trim().toLowerCase(), digits(phone), String(email || '').trim().toLowerCase()].join('|');
+  const identityChanged = (name, phone, email) => {
+    const prev = String(get(WHO) || '');
+    if (!prev) return false;
+    const [pName, pPhone, pEmail] = prev.split('|');
+    const nPhone = digits(phone), nEmail = String(email || '').trim().toLowerCase();
+    if (pEmail && nEmail && pEmail !== nEmail) return true;
+    if (pPhone && nPhone && pPhone.length >= 7 && nPhone.length >= 7 && pPhone !== nPhone) return true;
+    return false;
+  };
+  const rememberWho = (name, phone, email) => set(WHO, whoOf(name, phone, email));
+  const adopt = (next) => { if (next && ID_OK(next)) set(KEY, next); };
+  const ID_OK = (v) => /^[A-Za-z0-9_-]{12,48}$/.test(String(v || ''));
+  const rotateIfNewClient = (name, phone, email) => {
+    if (!identityChanged(name, phone, email)) return id(true);
+    reset();
+    rememberWho(name, phone, email);
+    return id(true);
+  };
   // Step timeline (Chad t2601u / t2603u, Dec 4 2026): the first time this browser shows each screen of the flow, remember the
   // time, so the abandoned-cart Checkout Journey can show how long it took to reach each step. Only screen names and times are
   // kept (no personal data). The first entry is the page opening.
@@ -308,7 +329,7 @@ const capture = (() => {
       set(TL, JSON.stringify(tl));
     } catch (_) { /* never block the order flow */ }
   };
-  return { id, reset, src: () => get(SRC) || '', mark, timeline };
+  return { id, reset, src: () => get(SRC) || '', mark, timeline, rememberWho, rotateIfNewClient, adopt };
 })();
 let captureTimer = 0, captureLast = '';
 function captureSoon() { clearTimeout(captureTimer); captureTimer = setTimeout(captureNow, 1500); }
@@ -331,11 +352,13 @@ function captureNow() {
     const pieces = items.length ? `${items.length} piece${items.length > 1 ? 's' : ''}: ` + items.map((it) => [String(it.description || '').trim() || TYPE_LABEL(it.type), [it.w, it.h, it.d].filter(Boolean).join('×')].filter(Boolean).join(' ')).join('; ') : '';
     const city = [S.pickup && S.pickup.city, S.dropoff && S.dropoff.city].map((x) => String(x || '').trim()).filter(Boolean).join(' to ');
     capture.mark(stepLabel);
-    const body = { id: capture.id(true), flow: 'cad', name, phone, email, city, step: stepLabel, rank: step * 100 + pi, pieces, src: capture.src(), notes: String(S.notes || ''), steps: capture.timeline(), clientNow: Date.now() };
+    const capId = capture.rotateIfNewClient(name, phone, email);
+    capture.rememberWho(name, phone, email);
+    const body = { id: capId, flow: 'cad', name, phone, email, city, step: stepLabel, rank: step * 100 + pi, pieces, src: capture.src(), notes: String(S.notes || ''), steps: capture.timeline(), clientNow: Date.now() };
     const sig = JSON.stringify(body);
     if (sig === captureLast) return;
     captureLast = sig;
-    fetch('/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig, keepalive: true }).catch(() => {});
+    fetch('/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig, keepalive: true }).then((r) => r.json()).then((j) => { if (j && j.id) capture.adopt(j.id); }).catch(() => {});
   } catch (_) { /* never block the order flow */ }
 }
 // What actually gets priced / booked: drop fields that don't apply to the chosen service.
@@ -409,7 +432,7 @@ const payload = () => {
   }
   // Chad t2486u: the capture id is created on the first priced quote (not only once a name is typed), so the server can keep the
   // latest price shown with this browser's abandoned draft. It is a random id; nothing is saved as a draft until a name is typed.
-  { const cid = capture.id(true); if (cid) o.captureId = cid; }
+  { const c = S.contact || {}; const cid = capture.rotateIfNewClient(c.name, c.phone, c.email) || capture.id(true); if (cid) o.captureId = cid; }
   return o;
 };
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -508,7 +531,7 @@ const isQuote = (q) => !!(q && q.paymentPlan === 'quote');
 const trailerFit = () => window.CADTrailerFit;
 const trailerMissPiece = (it) => !!(trailerFit() && S.service && S.service !== 'install_only' && !shipService() && trailerFit().pieceNeedsCustomQuote(it));
 const trailerMissOrder = () => !!(trailerFit() && trailerFit().orderNeedsCustomQuote({ service: S.service, items: S.items }));
-const TRAILER_NOTE = () => ((trailerFit() && trailerFit().CLIENT_NOTE) || 'This piece is larger than our standard van and enclosed trailer can carry. Our team will review the options and send you a custom quote. Nothing is charged until you authorize payment.');
+const TRAILER_NOTE = () => ((trailerFit() && trailerFit().CLIENT_NOTE) || 'Due to its size, this piece requires a custom quote. Our team will review the details and send you a quote. Nothing is charged until you authorize payment.');
 const trailerNoteHtml = (it) => (trailerMissPiece(it) ? `<div class="trailer-block" role="alert" data-trailerfit><b>This piece needs a custom quote.</b><span>${esc(TRAILER_NOTE())}</span><span class="mini">You can still send the details below. We’ll email your quote; nothing is charged until you approve it. Or <a href="https://californiaartdelivery.com/pages/contact" target="_blank" rel="noopener">use our contact form</a>.</span></div>` : '');
 const special = () => !!(isShip() || S.rush || S.crating || (S.customDate && dedAny()) || isQuote(quoteData) || trailerMissOrder());
 // Genuine quote-request fallback only (no bookable paid checkout): unverified / no dates / quote-only. Paid bookings stay "Pay $X and book".
@@ -1077,8 +1100,7 @@ const feeNoteHtml = (q) => (q && q.accessFeeNote ? `<p class="mini access-fee-no
 const payPlan = (q) => {
   if (isQuote(q)) {
     return `<div class="plan">
-      ${q.tripPremium ? `<div class="sum-row"><span>Regular rate</span><span class="amt">${fmt(q.regularTotal || q.total)}</span></div>
-      <div class="sum-row"><span>Price range</span><span class="amt"><b>${fmt(q.quoteRange.low)}–${fmt(q.quoteRange.high)}</b></span></div>` : '<div class="sum-row"><span>Price</span><span>Priced by CAD</span></div>'}
+      ${(q.total || q.regularTotal) > 0 ? `<div class="sum-row"><span>Price</span><span class="amt"><b>${fmt(q.total || q.regularTotal)}</b></span></div>` : '<div class="sum-row"><span>Price</span><span>Priced by CAD</span></div>'}
       ${q.extraQuoted ? `<div class="sum-row"><span>${esc(q.extraQuoted)}</span><span>Quoted by CAD</span></div>` : ''}
       <p class="mini" style="margin:4px 0 10px">${esc(q.quoteNote || 'Our team will email your price within 1 business day. Nothing is charged until you authorize payment.')}</p></div>`;
   }
@@ -1103,7 +1125,7 @@ const priceCard = (q, withProtection) => {
   ${q ? q.lines.map((l, i) => `<div class="sum-row"><span>${esc(l.label)}</span><span class="amt">${l.included ? 'Included' : fmtRow(l.amount)}</span></div>`).join('') : '<div class="sum-row"><span>Calculating…</span><span class="amt"></span></div>'}
   ${withProtection && protectionNote(q) ? `<p class="mini" style="margin:6px 0 0" data-protection-note>${protectionNote(q)}</p>` : ''}
   ${q && q.discount && q.discount.applied && q.discount.note && q.discount.note !== 'invalid' ? `<p class="mini" style="margin:6px 0 0" data-discount-note>${esc(q.discount.note)}</p>` : ''}
-  ${q ? `${accessTbc(q) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${isQuote(q) && !q.tripPremium ? '' : `<div class="total"><span>${isQuote(q) ? 'Regular rate' : accessTbc(q) ? CADAccess.TBC_TOTAL : 'Total'}</span><span class="amt">${fmt(q.regularTotal || q.total)}</span></div>`}${payPlan(q)}` : ''}
+  ${q ? `${accessTbc(q) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${(q.total || q.regularTotal) > 0 ? `<div class="total"><span>${accessTbc(q) ? CADAccess.TBC_TOTAL : 'Total'}</span><span class="amt">${fmt(q.total || q.regularTotal)}</span></div>` : ''}${payPlan(q)}` : ''}
 </div>`;
 };
 
@@ -2247,7 +2269,7 @@ const views = {
         <div class="card">
           <div class="sum-row"><span>Service</span><span>${esc(o.serviceLabel)}${o.rush ? ' · rush' : ''}${esc(dedLabel(o))}</span></div>
           <div class="sum-row"><span>Date</span><span>${esc(longDate(o.schedule.date))}${o.schedule.deliveryDate ? '<br>Delivery ' + esc(longDate(o.schedule.deliveryDate)) : ''}${timePrefSummary(o.schedule.timePref, o.schedule.timeNote) ? '<br><span class="muted">' + esc(timePrefSummary(o.schedule.timePref, o.schedule.timeNote)) + '</span>' : ''}</span></div>
-          ${q && q.tripPremium && q.quoteRange ? `<div class="sum-row"><span>Price range</span><span class="amt"><b>${fmt(q.quoteRange.low)}–${fmt(q.quoteRange.high)}</b></span></div>` : '<div class="sum-row"><span>Price</span><span>Set by our team</span></div>'}
+          ${(q && (q.total || q.regularTotal) > 0) ? `<div class="sum-row"><span>Price</span><span class="amt"><b>${fmt(q.total || q.regularTotal)}</b></span></div>` : '<div class="sum-row"><span>Price</span><span>Set by our team</span></div>'}
         </div>
         ${yourPieces(o)}
         <button type="button" class="btn ghost full" id="newOrder">Start a new booking</button>`;
@@ -2583,14 +2605,13 @@ function paintEstimate() {
   if (!S.service && !existing) { el.textContent = '—'; lbl.textContent = 'Total'; return; }
   if ((!existing && isShip()) || (q && q.shipping && !q.approvedPrice)) { el.textContent = 'Quote'; lbl.textContent = 'Shipping'; paintButton(); return; }
   if (!q) return;
-  if (isQuote(q) && !q.tripPremium) { el.textContent = 'Quote'; lbl.textContent = 'Priced by CAD'; }
-  else if (isQuote(q) && q.quoteRange) { el.textContent = `${fmt(q.quoteRange.low)}–${fmt(q.quoteRange.high)}`; lbl.textContent = 'Price range'; }
-  else if (name === 'Pay' && isQuoteRequest()) { el.textContent = fmt(0); lbl.textContent = 'Due now'; quoteBar = true; } // a held order goes to the team as a quote request: nothing is charged now
+  if (isQuote(q) && !((q.total || q.regularTotal) > 0)) { el.textContent = 'Quote'; lbl.textContent = 'Priced by CAD'; }
+  else if (name === 'Pay' && isQuoteRequest()) { el.textContent = fmt(q.total || q.regularTotal); lbl.textContent = 'Quoted total'; quoteBar = true; } // firm system price; nothing is charged until the client authorizes payment
   else if (name === 'Pay') { el.textContent = fmt(q.dueNow); lbl.textContent = accessTbc(q) ? 'Due today (base)' : q.paymentPlan === 'deposit' ? 'Due today (50%)' : 'Total due'; }
   else { el.textContent = fmt(q.total); lbl.textContent = name === 'What' ? 'Total so far' : accessTbc(q) ? 'Total (base)' : 'Total'; }
   el.classList.toggle('long', el.textContent.length > 9 && el.textContent.length <= 13); el.classList.toggle('xlong', el.textContent.length > 13);
   // The bar's price includes the protection charge (unless declined): say so under it.
-  const pn = $('#estNote'); if (pn) { const on = !!(q.protection && q.protection.amount > 0 && !isQuote(q)) || quoteBar; pn.hidden = !on; pn.textContent = quoteBar ? `Quote request: nothing is charged until approved. Estimate ${fmt(q.total)}.` : on ? PROTECTION_DOCK : ''; }
+  const pn = $('#estNote'); if (pn) { const on = !!(q.protection && q.protection.amount > 0) || quoteBar; pn.hidden = !on; pn.textContent = quoteBar ? `Quote request: nothing is charged until approved. Estimate ${fmt(q.total || q.regularTotal)}.` : on ? PROTECTION_DOCK : ''; }
   // Refresh the value hints on the pieces step once the live quote is in.
   if (name === 'What') S.items.forEach((_, i) => updateItemHints(i));
   paintButton();
@@ -3481,7 +3502,7 @@ app.addEventListener('click', async (e) => {
   }
   if (t.dataset.level) { S.shipping.serviceLevel = t.dataset.level; persist(); render(); return; }
   if (t.dataset.deldate) { S.schedule.deliveryDate = t.dataset.deldate; if (S.schedule.date && !dedOn('pickup') && !pairOk(S.schedule.date, S.schedule.deliveryDate)) { S.schedule.date = ''; S.rush = false; } installFitMsg = ''; persist(); render(); return; }
-  if (t.id === 'newOrder') { try { window.sessionStorage.clear(); } catch (_) { /* ignore */ } draftStore.clear(); location.href = '/'; }
+  if (t.id === 'newOrder') { try { window.sessionStorage.clear(); } catch (_) { /* ignore */ } draftStore.clear(); capture.reset(); location.href = '/'; }
   if (t.dataset.startover != null) {
     if (!window.confirm('Start over? This clears what you entered on this device.')) return;
     try { DRAFT_KEYS.forEach((k) => sessionStorage.removeItem(k)); sessionStorage.removeItem('cad-done'); } catch (_) { /* ignore */ }

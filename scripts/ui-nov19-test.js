@@ -167,9 +167,9 @@ const hdr = (t) => console.log('\n[' + t + ']');
     ok(/Code JT applied/.test(msg) && (await page.$('.discount-ok')), 'Enter applies the code (it does not jump to the next step); message says it was applied', { msg, panel: await panel() });
     ok((await panel()) === 'review', 'still on Review & pay after pressing Enter in the code box');
     pt = await priceText();
-    // Customer prices at the nearest $5 (Chad, Nov 25 2026, 240215f): 25% of $325 is shown as −$80, total $245.
-    ok(/Discount code JT \(25% off\)/.test(pt) && /−\$80\b/.test(pt) && /\$245\b/.test(pt), 'the discount is its own line (−$80) and the total is $245', pt);
-    ok(/\$245\b/.test(await page.textContent('#estTotal')), 'the bottom bar shows the discounted amount due', await page.textContent('#estTotal'));
+    // Customer prices at the nearest $5: 25% of the $200 moving price is −$50; protection stays $125; total $275.
+    ok(/Discount code JT \(25% off\)/.test(pt) && /−\$50\b/.test(pt) && /\$275\b/.test(pt) && /Declared value protection\s*\$125\b/.test(pt), 'the discount is its own line (−$50), protection stays $125, and the total is $275', pt);
+    ok(/\$275\b/.test(await page.textContent('#estTotal')), 'the bottom bar shows the discounted amount due', await page.textContent('#estTotal'));
     ok(await page.isVisible('[data-discount-remove]') && (await page.inputValue('#discountInput')) === 'JT', 'applied code shows in the box with a Remove button');
     const lastQ3 = quoteBodies[quoteBodies.length - 1] || {};
     ok(lastQ3.discountCode === 'JT' && !('discountInput' in lastQ3), 'the quote request carries only the applied code', Object.keys(lastQ3));

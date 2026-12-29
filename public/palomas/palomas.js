@@ -212,18 +212,37 @@ const payload = (payMode = 'now') => ({
   schedule: { date: S.pickupDate, deliveryDate: S.deliveryDate, customDateNote: S.customDateNote },
   ...(isQuoteRequest() ? { quoteOnly: true, unverifiedAddress: !!(S.avail && S.avail.unverified) } : {}),
   // Chad t2486u: create the capture id on the first priced quote so the latest price shown is kept with the abandoned draft.
-  ...(palCapture.id(true) ? { captureId: palCapture.id(true) } : {}),
+  ...((() => { const name = (($('#dName') && $('#dName').value) || '').trim(); const phone = (($('#dPhone') && $('#dPhone').value) || '').trim(); const email = (($('#dEmail') && $('#dEmail').value) || '').trim(); const cid = palCapture.rotateIfNewClient(name, phone, email) || palCapture.id(true); return cid ? { captureId: cid } : {}; })()),
 });
 // ---------- Abandoned-order capture (Chad t2277u, Nov 30 2026) ----------
 // Once the CLIENT's name plus a mobile or email is typed (never the staff member's details), progress is saved on our server,
 // tagged Paloma's, so the CAD team can follow up by phone or text. Nothing is ever sent to the client or to Paloma's staff.
 const palCapture = (() => {
-  const KEY = 'pal-cap-id', SRC = 'pal-cap-src';
+  const KEY = 'pal-cap-id', SRC = 'pal-cap-src', WHO = 'pal-cap-who';
   const get = (k) => { try { return sessionStorage.getItem(k); } catch (_) { return null; } };
   const set = (k, v) => { try { sessionStorage.setItem(k, v); } catch (_) { /* ignore */ } };
   try { const src = new URLSearchParams(location.search).get('src'); if (src && !get(SRC)) set(SRC, String(src).replace(/[^\w .:/-]/g, '').slice(0, 60)); } catch (_) { /* ignore */ }
-  const id = (make) => { let v = get(KEY); if (!v && make) { v = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); set(KEY, v); } return v || ''; };
-  const reset = () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(TL); } catch (_) { /* ignore */ } };
+  const mint = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+  const id = (make) => { let v = get(KEY); if (!v && make) { v = mint(); set(KEY, v); } return v || ''; };
+  const reset = () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(TL); sessionStorage.removeItem(WHO); } catch (_) { /* ignore */ } };
+  const digits = (p) => String(p || '').replace(/\D/g, '');
+  const identityChanged = (phone, email) => {
+    const prev = String(get(WHO) || '');
+    if (!prev) return false;
+    const [, pPhone, pEmail] = prev.split('|');
+    const nPhone = digits(phone), nEmail = String(email || '').trim().toLowerCase();
+    if (pEmail && nEmail && pEmail !== nEmail) return true;
+    if (pPhone && nPhone && pPhone.length >= 7 && nPhone.length >= 7 && pPhone !== nPhone) return true;
+    return false;
+  };
+  const rememberWho = (name, phone, email) => set(WHO, [String(name || '').trim().toLowerCase(), digits(phone), String(email || '').trim().toLowerCase()].join('|'));
+  const adopt = (next) => { if (/^[A-Za-z0-9_-]{12,48}$/.test(String(next || ''))) set(KEY, next); };
+  const rotateIfNewClient = (name, phone, email) => {
+    if (!identityChanged(phone, email)) return id(true);
+    reset();
+    rememberWho(name, phone, email);
+    return id(true);
+  };
   // Step timeline (Chad t2601u / t2603u / t2605u, Dec 4 2026): first time each Paloma's screen is shown, remember the time, so the
   // abandoned-cart Checkout Journey can show how long it took to reach each step. Screen names and times only (no personal data).
   const TL = 'pal-cap-steps';
@@ -238,7 +257,7 @@ const palCapture = (() => {
       set(TL, JSON.stringify(tl));
     } catch (_) { /* never block the order flow */ }
   };
-  return { id, reset, src: () => get(SRC) || '', mark, timeline };
+  return { id, reset, src: () => get(SRC) || '', mark, timeline, rememberWho, rotateIfNewClient, adopt };
 })();
 const PAL_STEP_LABEL = (sid) => ({ start: 'Start', items: 'Items', client: 'Client details', address: 'Delivery address', access: 'Access', dates: 'Dates', review: 'Review & pay' })[sid] || sid;
 let palCapTimer = 0, palCapLast = '';
@@ -253,11 +272,13 @@ function palCaptureNow() {
     palCapture.mark(label);
     const items = (S.items || []).filter(Boolean);
     const pieces = items.length ? items.map((i) => `${i.qty || 1} × ${String(i.name || i.kind || 'item')}`).join('; ') : '';
-    const body = { id: palCapture.id(true), flow: 'palomas', name, phone, email, city: v('dCity'), step: label, rank: Math.max(0, ALL_STEPS.indexOf(sid)) * 100, pieces, src: palCapture.src(), notes: v('dNotes'), placedBy: (S.placedBy === 'Other' ? String(S.placedOther || '').trim() : S.placedBy) || '', steps: palCapture.timeline(), clientNow: Date.now() };
+    const capId = palCapture.rotateIfNewClient(name, phone, email);
+    palCapture.rememberWho(name, phone, email);
+    const body = { id: capId, flow: 'palomas', name, phone, email, city: v('dCity'), step: label, rank: Math.max(0, ALL_STEPS.indexOf(sid)) * 100, pieces, src: palCapture.src(), notes: v('dNotes'), placedBy: (S.placedBy === 'Other' ? String(S.placedOther || '').trim() : S.placedBy) || '', steps: palCapture.timeline(), clientNow: Date.now() };
     const sig = JSON.stringify(body);
     if (sig === palCapLast) return;
     palCapLast = sig;
-    fetch('/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig, keepalive: true }).catch(() => {});
+    fetch('/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig, keepalive: true }).then((r) => r.json()).then((j) => { if (j && j.id) palCapture.adopt(j.id); }).catch(() => {});
   } catch (_) { /* never block the order flow */ }
 }
 async function api(url, body) {

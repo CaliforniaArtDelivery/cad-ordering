@@ -50,7 +50,9 @@ ok(TRAILER.pieceNeedsCustomQuote({ type: 'sculpture', w: 48, h: 36, d: 36, weigh
 hdr('2. Quote engine: dimensions gate, weight stays separate');
 const tooBig = quote(order('pickup_delivery', [art({ w: 104, h: 94, d: 8, weight: 400, description: 'Travel frame' })]));
 ok(tooBig.paymentPlan === 'quote' && tooBig.dueNow === 0 && tooBig.trailerClearance === true, '94" x 104" x 8" (400 lb) is a custom quote, blocked from instant checkout', { plan: tooBig.paymentPlan, due: tooBig.dueNow, kind: tooBig.quoteKind });
-ok(/custom quote/i.test(tooBig.quoteNote || '') && /standard van and trailer/i.test(tooBig.quoteNote || ''), 'quote note is warm and explains the trailer limit', tooBig.quoteNote);
+ok(/Due to its size, this piece requires a custom quote/.test(tooBig.quoteNote || '') && !/van|trailer|vehicle/i.test(tooBig.quoteNote || ''), 'quote note uses the vague custom-quote wording and does not mention vehicles', tooBig.quoteNote);
+ok(TRAILER.CLIENT_NOTE === 'Due to its size, this piece requires a custom quote. Our team will review the details and send you a quote. Nothing is charged until you authorize payment.', 'client note is Chad’s singular wording');
+ok(TRAILER.CLIENT_NOTE_PLURAL === 'Due to their size, one or more pieces require a custom quote. Our team will review the details and send you a quote. Nothing is charged until you authorize payment.', 'plural client note is Chad’s wording');
 ok(tooBig.protection && tooBig.protection.amount > 0, 'oversized quote still carries required declared value protection', tooBig.protection);
 
 const fits = quote(order('pickup_delivery', [art({ w: 95, h: 72, d: 2, weight: 150 })]));

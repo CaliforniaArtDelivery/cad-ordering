@@ -37,14 +37,14 @@ function findJob(sf, id) {
     contact: { name: 'Test Client', email: 'quote.test@example.com', phone: '415-555-0142' },
     pickup: SF, dropoff: TRUCKEE, items: [paint()],
     schedule: { date: '', deliveryDate: '', timePref: 'none', deliveryTimePref: 'none' },
-    quote: { paymentPlan: 'quote', total: 0, regularTotal: 800, quoteRange: { low: 1200, high: 1600 } },
+    quote: { paymentPlan: 'quote', total: 800, regularTotal: 800, quoteRange: null },
   };
   const built = AS.quoteRequestRows(sample, { draftId: 'CAD-PURE1', why: ['remote area', 'possible Level 2'] });
   ok(built.length === 2 && built[0][5] === 'PU' && built[1][5] === 'DEL', 'builder: PU row directly above DEL row');
   ok(String(built[0][9]).startsWith(AS.QUOTE_TAG) && /Draft ID CAD-PURE1/.test(String(built[0][9])), 'builder: notes start with CUSTOM QUOTE REQUIRED and include Draft ID');
   ok(/700 32nd/.test(String(built[0][13])) && /94121/.test(String(built[0][13])) && /Truckee/.test(String(built[0][20])) && /96161/.test(String(built[0][20])), 'builder: full pickup and delivery addresses with ZIPs');
   ok(/84/.test(String(built[0][12])) && /75/.test(String(built[0][12])) && /40,000|40000/.test(String(built[0][12])), 'builder: piece dimensions, weight and value');
-  ok(/Suggested range/.test(String(built[0][30])) && /1,200/.test(String(built[0][30])), 'builder: suggested range in Amount Due');
+  ok(/\$800/.test(String(built[0][30])) && !/Suggested range|–/.test(String(built[0][30])), 'builder: firm quoted total in Amount Due');
   ok(String(built[0][6]) === AS.QUOTE_TAG && String(built[0][8]) === AS.QUOTE_TAG && String(built[0][31]) === AS.QUOTE_TAG && String(built[1][6]) === AS.QUOTE_TAG && String(built[1][8]) === AS.QUOTE_TAG && String(built[1][31]) === AS.QUOTE_TAG, 'builder: Job Assignments, Update Status, and Payment Status are CUSTOM QUOTE REQUIRED on both rows');
   ok(/CUSTOM QUOTE REQUIRED/.test(String(built[0][36])) && !built[1][36], 'builder: journey on the first row only leads with CUSTOM QUOTE REQUIRED');
 
@@ -92,7 +92,7 @@ function findJob(sf, id) {
       console.log('   NOTES:', JSON.stringify(notes));
     }
     ok(/Preferred dates/.test(notes) && notes.includes(id) && /Draft ID /.test(notes), 'row has preferred dates, order id and Draft ID');
-    ok(/Suggested range|Estimate|No card rate/.test(notes + String(rows[0].row[30])), 'row has estimate or suggested range');
+    ok(/Estimate \$|\$[0-9]/.test(notes + String(rows[0].row[30])) && !/Suggested range/.test(notes + String(rows[0].row[30])), 'row has one firm estimate, not a range');
     ok(JSON.stringify(bridge.sheet('SCHEDULE 2026').cells) === snap26, 'SCHEDULE 2026 is unchanged (no pending quote row)');
 
     console.log('\n[2] Team email asks for a custom quote and has no admin path');

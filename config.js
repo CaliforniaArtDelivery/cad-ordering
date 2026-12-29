@@ -265,7 +265,8 @@ module.exports = {
   // ---------- DISCOUNT CODES (Chad, Nov 19 2026) ----------
   // Checked on the SERVER only (this table is never sent to the browser). Codes are case-insensitive. To add one, add a row:
   //   code      the text the customer types
-  //   type      'percent'        -> `percent` off the ORDER TOTAL (every line, protection included)
+  //   type      'percent'        -> `percent` off the moving / service price only. Declared value protection and the
+  //                                 over-$50,000 high-value charge are never discounted.
   //             'deliveryCredit' -> up to `amount` dollars off the STANDARD pickup + delivery transport price only. It never touches
   //                                 installation or hanging, stairs or technical carry, oversize / heavy / frame markups, declared value
   //                                 protection, or the 0.75% value charge on pieces over $50,000.
