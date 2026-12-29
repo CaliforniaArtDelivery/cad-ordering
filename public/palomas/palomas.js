@@ -212,33 +212,37 @@ const payload = (payMode = 'now') => ({
   schedule: { date: S.pickupDate, deliveryDate: S.deliveryDate, customDateNote: S.customDateNote },
   ...(isQuoteRequest() ? { quoteOnly: true, unverifiedAddress: !!(S.avail && S.avail.unverified) } : {}),
   // Chad t2486u: create the capture id on the first priced quote so the latest price shown is kept with the abandoned draft.
-  ...((() => { const name = (($('#dName') && $('#dName').value) || '').trim(); const phone = (($('#dPhone') && $('#dPhone').value) || '').trim(); const email = (($('#dEmail') && $('#dEmail').value) || '').trim(); const cid = palCapture.rotateIfNewClient(name, phone, email) || palCapture.id(true); return cid ? { captureId: cid } : {}; })()),
+  ...((() => { const name = (($('#dName') && $('#dName').value) || '').trim(); const phone = (($('#dPhone') && $('#dPhone').value) || '').trim(); const email = (($('#dEmail') && $('#dEmail').value) || '').trim(); const cid = palCapture.rotateIfNewClient(name, phone, email) || palCapture.id(true); return cid ? { captureId: cid, jobNonce: palCapture.jobNonce(), quoteSeq: palCapture.nextSeq() } : {}; })()),
 });
 // ---------- Abandoned-order capture (Chad t2277u, Nov 30 2026) ----------
 // Once the CLIENT's name plus a mobile or email is typed (never the staff member's details), progress is saved on our server,
 // tagged Paloma's, so the CAD team can follow up by phone or text. Nothing is ever sent to the client or to Paloma's staff.
 const palCapture = (() => {
-  const KEY = 'pal-cap-id', SRC = 'pal-cap-src', WHO = 'pal-cap-who';
+  const KEY = 'pal-cap-id', SRC = 'pal-cap-src', WHO = 'pal-cap-who', JOB = 'pal-cap-job', SEQ = 'pal-cap-seq';
   const get = (k) => { try { return sessionStorage.getItem(k); } catch (_) { return null; } };
   const set = (k, v) => { try { sessionStorage.setItem(k, v); } catch (_) { /* ignore */ } };
   try { const src = new URLSearchParams(location.search).get('src'); if (src && !get(SRC)) set(SRC, String(src).replace(/[^\w .:/-]/g, '').slice(0, 60)); } catch (_) { /* ignore */ }
   const mint = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+  const mintJob = () => 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   const id = (make) => { let v = get(KEY); if (!v && make) { v = mint(); set(KEY, v); } return v || ''; };
-  const reset = () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(TL); sessionStorage.removeItem(WHO); } catch (_) { /* ignore */ } };
+  const jobNonce = () => { let v = get(JOB); if (!v) { v = mintJob(); set(JOB, v); } return v; };
+  const nextSeq = () => { const n = Number(get(SEQ) || 0) + 1; set(SEQ, String(n)); return n; };
+  const reset = () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(TL); sessionStorage.removeItem(WHO); sessionStorage.removeItem(JOB); sessionStorage.removeItem(SEQ); } catch (_) { /* ignore */ } };
   const digits = (p) => String(p || '').replace(/\D/g, '');
-  const identityChanged = (phone, email) => {
+  const identityChanged = (name, phone, email) => {
     const prev = String(get(WHO) || '');
     if (!prev) return false;
-    const [, pPhone, pEmail] = prev.split('|');
-    const nPhone = digits(phone), nEmail = String(email || '').trim().toLowerCase();
+    const [pName, pPhone, pEmail] = prev.split('|');
+    const nName = String(name || '').trim().toLowerCase(), nPhone = digits(phone), nEmail = String(email || '').trim().toLowerCase();
+    if (pName && nName && pName !== nName) return true;
     if (pEmail && nEmail && pEmail !== nEmail) return true;
     if (pPhone && nPhone && pPhone.length >= 7 && nPhone.length >= 7 && pPhone !== nPhone) return true;
     return false;
   };
   const rememberWho = (name, phone, email) => set(WHO, [String(name || '').trim().toLowerCase(), digits(phone), String(email || '').trim().toLowerCase()].join('|'));
-  const adopt = (next) => { if (/^[A-Za-z0-9_-]{12,48}$/.test(String(next || ''))) set(KEY, next); };
+  const adopt = (next, expected) => { if (!/^[A-Za-z0-9_-]{12,48}$/.test(String(next || ''))) return; if (expected && get(KEY) && get(KEY) !== expected) return; set(KEY, next); };
   const rotateIfNewClient = (name, phone, email) => {
-    if (!identityChanged(phone, email)) return id(true);
+    if (!identityChanged(name, phone, email)) return id(true);
     reset();
     rememberWho(name, phone, email);
     return id(true);
@@ -257,7 +261,7 @@ const palCapture = (() => {
       set(TL, JSON.stringify(tl));
     } catch (_) { /* never block the order flow */ }
   };
-  return { id, reset, src: () => get(SRC) || '', mark, timeline, rememberWho, rotateIfNewClient, adopt };
+  return { id, reset, src: () => get(SRC) || '', mark, timeline, rememberWho, rotateIfNewClient, adopt, jobNonce, nextSeq };
 })();
 const PAL_STEP_LABEL = (sid) => ({ start: 'Start', items: 'Items', client: 'Client details', address: 'Delivery address', access: 'Access', dates: 'Dates', review: 'Review & pay' })[sid] || sid;
 let palCapTimer = 0, palCapLast = '';
@@ -274,11 +278,11 @@ function palCaptureNow() {
     const pieces = items.length ? items.map((i) => `${i.qty || 1} × ${String(i.name || i.kind || 'item')}`).join('; ') : '';
     const capId = palCapture.rotateIfNewClient(name, phone, email);
     palCapture.rememberWho(name, phone, email);
-    const body = { id: capId, flow: 'palomas', name, phone, email, city: v('dCity'), step: label, rank: Math.max(0, ALL_STEPS.indexOf(sid)) * 100, pieces, src: palCapture.src(), notes: v('dNotes'), placedBy: (S.placedBy === 'Other' ? String(S.placedOther || '').trim() : S.placedBy) || '', steps: palCapture.timeline(), clientNow: Date.now() };
+    const body = { id: capId, flow: 'palomas', name, phone, email, city: v('dCity'), step: label, rank: Math.max(0, ALL_STEPS.indexOf(sid)) * 100, pieces, src: palCapture.src(), notes: v('dNotes'), placedBy: (S.placedBy === 'Other' ? String(S.placedOther || '').trim() : S.placedBy) || '', steps: palCapture.timeline(), clientNow: Date.now(), saveSeq: palCapture.nextSeq(), jobNonce: palCapture.jobNonce(), items: (S.items || []).map((i) => ({ id: i.catalogId || i.name, type: i.kind, description: i.name, value: i.value })) };
     const sig = JSON.stringify(body);
     if (sig === palCapLast) return;
     palCapLast = sig;
-    fetch('/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig, keepalive: true }).then((r) => r.json()).then((j) => { if (j && j.id) palCapture.adopt(j.id); }).catch(() => {});
+    fetch('/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig, keepalive: true }).then((r) => r.json()).then((j) => { if (j && j.id) palCapture.adopt(j.id, capId); }).catch(() => {});
   } catch (_) { /* never block the order flow */ }
 }
 async function api(url, body) {

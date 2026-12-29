@@ -281,32 +281,49 @@ const persist = () => { if (STEPS[step] === 'Done') return; (S.items || []).forE
 // saved on our server so the team can follow up by phone or text if they stop. Nothing is ever sent to the client from this,
 // nothing is charged or scheduled. Card / bank details are never part of it.
 const capture = (() => {
-  const KEY = 'cad-cap-id', SRC = 'cad-cap-src', WHO = 'cad-cap-who';
+  const KEY = 'cad-cap-id', SRC = 'cad-cap-src', WHO = 'cad-cap-who', JOB = 'cad-cap-job', SEQ = 'cad-cap-seq', RESUME = 'cad-cap-resume';
+  const ss = (() => { try { return window.sessionStorage; } catch (_) { return null; } })();
   const ls = (() => { try { return window.localStorage; } catch (_) { return null; } })();
-  const get = (k) => { try { return ls ? ls.getItem(k) : null; } catch (_) { return null; } };
-  const set = (k, v) => { try { if (ls) ls.setItem(k, v); } catch (_) { /* ignore */ } };
-  try { const src = new URLSearchParams(location.search).get('src'); if (src && !get(SRC)) set(SRC, String(src).replace(/[^\w .:/-]/g, '').slice(0, 60)); } catch (_) { /* ignore */ }
+  const getS = (k) => { try { return ss ? ss.getItem(k) : null; } catch (_) { return null; } };
+  const setS = (k, v) => { try { if (ss) ss.setItem(k, v); } catch (_) { /* ignore */ } };
+  const delS = (k) => { try { if (ss) ss.removeItem(k); } catch (_) { /* ignore */ } };
+  const getL = (k) => { try { return ls ? ls.getItem(k) : null; } catch (_) { return null; } };
+  const setL = (k, v) => { try { if (ls) ls.setItem(k, v); } catch (_) { /* ignore */ } };
+  const delL = (k) => { try { if (ls) ls.removeItem(k); } catch (_) { /* ignore */ } };
+  try { const src = new URLSearchParams(location.search).get('src'); if (src && !getL(SRC)) setL(SRC, String(src).replace(/[^\w .:/-]/g, '').slice(0, 60)); } catch (_) { /* ignore */ }
   const mint = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+  const mintJob = () => 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  const persistIds = (capId, job) => { setS(KEY, capId); setS(JOB, job); setL(RESUME, JSON.stringify({ id: capId, job })); };
   const id = (make) => {
-    let v = get(KEY);
-    if (!v && make) { v = mint(); set(KEY, v); }
+    let v = getS(KEY);
+    if (!v) {
+      try { const resume = JSON.parse(getL(RESUME) || 'null'); if (resume && resume.id && draftStore.getItem('cad-order')) { v = resume.id; setS(KEY, v); if (resume.job) setS(JOB, resume.job); } } catch (_) { /* ignore */ }
+    }
+    if (!v && make) { v = mint(); persistIds(v, getS(JOB) || mintJob()); }
     return v || '';
   };
-  const reset = () => { try { if (ls) { ls.removeItem(KEY); ls.removeItem(SRC); ls.removeItem(TL); ls.removeItem(WHO); } } catch (_) { /* ignore */ } };
+  const jobNonce = () => { let v = getS(JOB); if (!v) { v = mintJob(); setS(JOB, v); } return v; };
+  const nextSeq = () => { const n = Number(getS(SEQ) || 0) + 1; setS(SEQ, String(n)); return n; };
+  const reset = () => { try { delS(KEY); delS(TL); delS(WHO); delS(JOB); delS(SEQ); delL(SRC); delL(RESUME); } catch (_) { /* ignore */ } };
   const digits = (p) => String(p || '').replace(/\D/g, '');
   const whoOf = (name, phone, email) => [String(name || '').trim().toLowerCase(), digits(phone), String(email || '').trim().toLowerCase()].join('|');
   const identityChanged = (name, phone, email) => {
-    const prev = String(get(WHO) || '');
+    const prev = String(getS(WHO) || '');
     if (!prev) return false;
     const [pName, pPhone, pEmail] = prev.split('|');
-    const nPhone = digits(phone), nEmail = String(email || '').trim().toLowerCase();
+    const nName = String(name || '').trim().toLowerCase(), nPhone = digits(phone), nEmail = String(email || '').trim().toLowerCase();
+    if (pName && nName && pName !== nName) return true;
     if (pEmail && nEmail && pEmail !== nEmail) return true;
     if (pPhone && nPhone && pPhone.length >= 7 && nPhone.length >= 7 && pPhone !== nPhone) return true;
     return false;
   };
-  const rememberWho = (name, phone, email) => set(WHO, whoOf(name, phone, email));
-  const adopt = (next) => { if (next && ID_OK(next)) set(KEY, next); };
+  const rememberWho = (name, phone, email) => setS(WHO, whoOf(name, phone, email));
   const ID_OK = (v) => /^[A-Za-z0-9_-]{12,48}$/.test(String(v || ''));
+  const adopt = (next, expected) => {
+    if (!next || !ID_OK(next)) return;
+    if (expected && getS(KEY) && getS(KEY) !== expected) return; // stale tab / out-of-order response
+    persistIds(next, jobNonce());
+  };
   const rotateIfNewClient = (name, phone, email) => {
     if (!identityChanged(name, phone, email)) return id(true);
     reset();
@@ -317,7 +334,7 @@ const capture = (() => {
   // time, so the abandoned-cart Checkout Journey can show how long it took to reach each step. Only screen names and times are
   // kept (no personal data). The first entry is the page opening.
   const TL = 'cad-cap-steps';
-  const timeline = () => { try { const v = JSON.parse(get(TL) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; } };
+  const timeline = () => { try { const v = JSON.parse(getS(TL) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; } };
   const mark = (label) => {
     try {
       label = String(label || '').trim().slice(0, 80); if (!label) return;
@@ -326,10 +343,10 @@ const capture = (() => {
       if (tl.some((e) => e && e.s === label)) return; // first visit to each screen only
       if (tl.length >= 40) return;
       tl.push({ s: label, t: Date.now() });
-      set(TL, JSON.stringify(tl));
+      setS(TL, JSON.stringify(tl));
     } catch (_) { /* never block the order flow */ }
   };
-  return { id, reset, src: () => get(SRC) || '', mark, timeline, rememberWho, rotateIfNewClient, adopt };
+  return { id, reset, src: () => getL(SRC) || '', mark, timeline, rememberWho, rotateIfNewClient, adopt, jobNonce, nextSeq };
 })();
 let captureTimer = 0, captureLast = '';
 function captureSoon() { clearTimeout(captureTimer); captureTimer = setTimeout(captureNow, 1500); }
@@ -354,11 +371,11 @@ function captureNow() {
     capture.mark(stepLabel);
     const capId = capture.rotateIfNewClient(name, phone, email);
     capture.rememberWho(name, phone, email);
-    const body = { id: capId, flow: 'cad', name, phone, email, city, step: stepLabel, rank: step * 100 + pi, pieces, src: capture.src(), notes: String(S.notes || ''), steps: capture.timeline(), clientNow: Date.now() };
+    const body = { id: capId, flow: 'cad', name, phone, email, city, step: stepLabel, rank: step * 100 + pi, pieces, src: capture.src(), notes: String(S.notes || ''), steps: capture.timeline(), clientNow: Date.now(), saveSeq: capture.nextSeq(), jobNonce: capture.jobNonce(), items: (S.items || []).map((it) => ({ id: it.id, type: it.type, description: it.description, w: it.w, h: it.h, d: it.d, value: it.value })) };
     const sig = JSON.stringify(body);
     if (sig === captureLast) return;
     captureLast = sig;
-    fetch('/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig, keepalive: true }).then((r) => r.json()).then((j) => { if (j && j.id) capture.adopt(j.id); }).catch(() => {});
+    fetch('/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig, keepalive: true }).then((r) => r.json()).then((j) => { if (j && j.id) capture.adopt(j.id, capId); }).catch(() => {});
   } catch (_) { /* never block the order flow */ }
 }
 // What actually gets priced / booked: drop fields that don't apply to the chosen service.
@@ -432,7 +449,7 @@ const payload = () => {
   }
   // Chad t2486u: the capture id is created on the first priced quote (not only once a name is typed), so the server can keep the
   // latest price shown with this browser's abandoned draft. It is a random id; nothing is saved as a draft until a name is typed.
-  { const c = S.contact || {}; const cid = capture.rotateIfNewClient(c.name, c.phone, c.email) || capture.id(true); if (cid) o.captureId = cid; }
+  { const c = S.contact || {}; const cid = capture.rotateIfNewClient(c.name, c.phone, c.email) || capture.id(true); if (cid) { o.captureId = cid; o.jobNonce = capture.jobNonce(); o.quoteSeq = capture.nextSeq(); } }
   return o;
 };
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
