@@ -474,7 +474,7 @@ function quoteAlertWhy(o) {
   if (o.rush) why.push('rush');
   if (o.dedicated) why.push('dedicated trip');
   if (o.sizeCheckQuote) why.push('size check');
-  if ((o.quote && o.quote.trailerClearance) || TRAILER.orderNeedsCustomQuote(o)) why.push('piece exceeds standard van/trailer dimensions');
+  if ((o.quote && o.quote.trailerClearance) || TRAILER.orderNeedsCustomQuote(o)) why.push('piece requires a custom quote');
   ((o.review || {}).reasons || []).forEach((r) => { if (r && r.text && !why.includes(r.text)) why.push(r.text); });
   if (!why.length) why.push('team quote');
   return why;
@@ -1653,7 +1653,7 @@ app.post('/api/drafts', (req, res) => {
   // Coarse device for the Checkout Journey (Mobile / Tablet / Desktop + browser family). No IP, no fingerprint.
   if (b && typeof b === 'object' && !b.device) b.device = DRAFTS.deviceOf(req.get('user-agent'));
   const r = DRAFTS.upsert(b, b.flow === 'palomas' ? 'palomas' : 'cad');
-  res.status(r.ok ? 200 : 400).json(r.ok ? { ok: true } : { ok: false, error: r.error });
+  res.status(r.ok ? 200 : 400).json(r.ok ? { ok: true, id: r.id } : { ok: false, error: r.error });
 });
 app.get('/api/drafts/:id', (req, res) => res.json(DRAFTS.brief(req.params.id)));
 app.get('/api/admin/abandoned', admin, (req, res) => res.json({ status: DRAFTS.status(), columns: DRAFTS.COLUMNS, drafts: DRAFTS.list({ all: req.query.all === '1' }) }));

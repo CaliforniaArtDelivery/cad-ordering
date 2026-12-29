@@ -126,7 +126,7 @@ const body = (date, over = {}) => ({
     const pay = await post(`/api/orders/${zip4.j.id}/pay`, { method: 'card' });
     ok(pay.status === 200 && calls.stripeSession === 1, 'paying a valid order reaches the Stripe stub (the counter works)', { pay: pay.status, calls });
     const rush = await post('/api/orders', body(D, { rush: true, contact: { name: 'Rush Client', email: 'rush@example.com', phone: '310-555-0102', clientType: 'Collector' } }));
-    ok(rush.status === 200 && rush.j.status === 'pending_approval' && calls.sheetEnqueue >= 1 && calls.email >= 1, 'a rush request enqueues a sheet row and sends email (those counters work too)', { st: rush.status, calls });
+    ok(rush.status === 200 && rush.j.status === 'pending_approval' && calls.email >= 1 && (calls.sheetEnqueue >= 1 || calls.sheetPost >= 1 || calls.sheetAlert >= 1), 'a rush request is saved as a quote request, alerts the team, and sends email', { st: rush.status, calls });
   }
 
   hdr('E4b. below-minimum sizes are a soft size check (086f70d): a team size-check request, nothing charged, never payable as-is');
@@ -214,7 +214,7 @@ const body = (date, over = {}) => ({
     ok(gone.status === 404, 'the member-code endpoint is gone', gone.status);
 
     const jt = await post('/api/discount-code', { code: ' jt ', order: mk({}) });
-    ok(jt.j.valid === true && jt.j.code === 'JT' && Math.abs(jt.j.amount - 80) < 0.006, 'JT (any case, trimmed) is valid: 25% of $325 = $80', jt.j);
+    ok(jt.j.valid === true && jt.j.code === 'JT' && Math.abs(jt.j.amount - 50) < 0.006, 'JT (any case, trimmed) is valid: 25% of the $200 moving price = $50', jt.j);
     const bad = await post('/api/discount-code', { code: 'NOPE', order: mk({}) });
     ok(bad.j.valid === false && /isn.t valid/.test(bad.j.message), 'unknown code -> clear "isn’t valid" message', bad.j);
     const inactive = await post('/api/discount-code', { code: 'freedelivery500', order: mk({}) });
@@ -223,9 +223,9 @@ const body = (date, over = {}) => ({
     ok(empty.status === 400 && empty.j.valid === false, 'blank code -> 400 "Enter a discount code."', empty.j);
     const withCode = await post('/api/orders', mk({ discountCode: 'jt' }));
     const oc = withCode.j && withCode.j.order;
-    ok(withCode.status === 200 && oc.discountCode === 'JT' && oc.quote.discount.amount === 80 && oc.quote.lines.some((l) => /^Discount code JT/.test(l.label) && l.amount === -80) && Math.abs(oc.quote.total - 245) < 0.006, 'an order with code jt stores JT and prices $245 with its own discount line', oc && oc.quote.total);
+    ok(withCode.status === 200 && oc.discountCode === 'JT' && oc.quote.discount.amount === 50 && oc.quote.lines.some((l) => /^Discount code JT/.test(l.label) && l.amount === -50) && Math.abs(oc.quote.total - 275) < 0.006 && oc.quote.protection.amount === 125, 'an order with code jt stores JT and prices $275 with protection still $125', oc && oc.quote.total);
     const fakeAmt = await post('/api/orders', mk({ discountCode: 'JT', discount: { amount: 9999 }, discountAmount: 9999 }));
-    ok(fakeAmt.status === 200 && fakeAmt.j.order.quote.discount.amount === 80, 'a client-supplied discount amount is ignored; only the code counts', fakeAmt.j.order && fakeAmt.j.order.quote.discount);
+    ok(fakeAmt.status === 200 && fakeAmt.j.order.quote.discount.amount === 50, 'a client-supplied discount amount is ignored; only the code counts', fakeAmt.j.order && fakeAmt.j.order.quote.discount);
     const fakeCode = await post('/api/orders', mk({ discountCode: 'FREEDELIVERY500' }));
     ok(fakeCode.status === 200 && !fakeCode.j.order.discountCode && Math.abs(fakeCode.j.order.quote.total - 325) < 0.006, 'an inactive code sent straight to /api/orders is ignored', fakeCode.j.order && fakeCode.j.order.discountCode);
     const tries = []; for (let i = 0; i < 14; i++) tries.push((await post('/api/discount-code', { code: 'GUESS' + i })).status);

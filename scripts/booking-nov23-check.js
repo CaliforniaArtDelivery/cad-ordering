@@ -52,7 +52,7 @@ const BAD = /(?<!TEST MODE · )(?:nothing is charged)|(?<!Other )request|(?<!cus
     }
     const rev = await page.evaluate(() => document.body.innerText);
     if (!/Review & pay/.test(rev)) problems.push(`${vw}: review heading missing`);
-    if (!/^Pay \$245( and book)?$/.test(r.btn)) problems.push(`${vw}: main button is "${r.btn}"`);
+    if (!/^Pay \$275( and book)?$/.test(r.btn)) problems.push(`${vw}: main button is "${r.btn}"`);
     if (/Declared value protection applies to pieces valued/.test(rev)) problems.push(`${vw}: repeated protection line still there`);
     if (vw === 1440) await page.screenshot({ path: `${OUT}/${TAG}_1440_review_full.png`, fullPage: true });
     if (process.env.PAY === '1' && vw === 393) {

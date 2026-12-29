@@ -22,8 +22,15 @@
 
   const UPRIGHT_TYPES = ['painting', 'photograph', 'mirror', 'wallart'];
   const HUNG_DECOR = ['Wall Decor', 'Wall sculptures', 'Tapestries & textiles', 'Mirror'];
-  const CLIENT_NOTE = 'This piece is larger than our standard van and enclosed trailer can carry. Our team will review the options and send you a custom quote. Nothing is charged until you authorize payment.';
-  const QUOTE_NOTE = 'One or more pieces exceed our standard van and trailer dimensions, so our team needs to review the options and provide a custom quote. Nothing is charged until you authorize payment.';
+  const CLIENT_NOTE = 'Due to its size, this piece requires a custom quote. Our team will review the details and send you a quote. Nothing is charged until you authorize payment.';
+  const CLIENT_NOTE_PLURAL = 'Due to their size, one or more pieces require a custom quote. Our team will review the details and send you a quote. Nothing is charged until you authorize payment.';
+  const QUOTE_NOTE = CLIENT_NOTE_PLURAL;
+  function clientNote(orderOrCount) {
+    const n = typeof orderOrCount === 'number'
+      ? orderOrCount
+      : (Array.isArray(orderOrCount && orderOrCount.items) ? orderOrCount.items.filter(Boolean).length : 1);
+    return n > 1 ? CLIENT_NOTE_PLURAL : CLIENT_NOTE;
+  }
 
   const DEC_RX = /^(\d+(\.\d+)?|\.\d+)$/;
   function parseDim(raw) {
@@ -97,7 +104,7 @@
   }
 
   return {
-    TRAILER, VERTICAL_IN, DOOR_WIDTH_IN, LENGTH_IN, CLIENT_NOTE, QUOTE_NOTE,
+    TRAILER, VERTICAL_IN, DOOR_WIDTH_IN, LENGTH_IN, CLIENT_NOTE, CLIENT_NOTE_PLURAL, QUOTE_NOTE, clientNote,
     parseDim, dimsOf, travelsUpright, pieceFits, pieceNeedsCustomQuote, orderNeedsCustomQuote, unfitPieces,
   };
 });

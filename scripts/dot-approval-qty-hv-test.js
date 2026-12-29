@@ -141,10 +141,10 @@ check(near(cadHv.total, lineSum(cadHv)), 'CAD total equals the sum of displayed 
 // Rush / dedicated adjustments exclude the value charge.
 const rushProt = cad([sculpture(40000)], { rush: true });
 const rushHv = cad([sculpture(75000)], { rush: true });
-check(rushProt.paymentPlan === 'quote' && rushHv.paymentPlan === 'quote', 'CAD rush orders go to the quote range path');
-check(near(rushProt.quoteRange.movingTotal, rushHv.quoteRange.movingTotal) && rushProt.quoteRange.movingTotal === 300, 'CAD rush moving portion is the same whether the piece is protected or high-value', { prot: rushProt.quoteRange, hv: rushHv.quoteRange });
-check(near(rushHv.quoteRange.valueCharges, 562.5) && near(rushHv.quoteRange.low, roundToNearest5(300 * 1.5 + 562.5)) && near(rushHv.quoteRange.high, roundToNearest5(300 * 2 + 562.5)), 'CAD rush multiplies only the moving price; $562.50 high-value is added unmultiplied', rushHv.quoteRange);
-check(near(rushProt.quoteRange.valueCharges, 400) && near(rushProt.quoteRange.low, 300 * 1.5 + 400), 'CAD rush also leaves declared value protection unmultiplied', rushProt.quoteRange);
+check(rushProt.paymentPlan === 'quote' && rushHv.paymentPlan === 'quote' && !rushProt.quoteRange && !rushHv.quoteRange, 'CAD rush orders keep one firm total, not a range');
+check(near(rushProt.total, cad([sculpture(40000)]).total) && near(rushHv.total, cad([sculpture(75000)]).total), 'CAD rush firm total matches the regular price whether the piece is protected or high-value', { prot: rushProt.total, hv: rushHv.total });
+check((rushHv.highValueItems || []).some((x) => near(x.perPiece, 562.5)) && near(rushHv.total, cad([sculpture(75000)]).total), 'CAD rush keeps the $562.50 high-value charge unmultiplied on the firm total', { total: rushHv.total, items: rushHv.highValueItems });
+check(near(rushProt.protection.amount, 400) && near(rushProt.total, cad([sculpture(40000)]).total), 'CAD rush also leaves declared value protection unmultiplied', { total: rushProt.total, prot: rushProt.protection });
 
 const palDed = (v) => PAL.partnerQuote(palBase([palItem('Dining Table', 'medium', v, 1)], { dedicatedPickup: true, dedicatedDelivery: true, schedule: { date: '2026-12-10', deliveryDate: '2026-12-11' } }));
 const dLow = palDed(1000), d50 = palDed(50000), dHv = palDed(75000), dTop = palDed(100001);

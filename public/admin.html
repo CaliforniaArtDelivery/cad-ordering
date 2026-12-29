@@ -49,7 +49,7 @@ async function load() {
 function estimateCell(o) {
   const q = o.quote || {};
   if (q.shipping && !q.approvedPrice) return 'Shipping quote<br><span class="muted">priced by Samantha</span>';
-  if (q.paymentPlan === 'quote' && q.quoteRange) return `${fmt(q.quoteRange.low)}–${fmt(q.quoteRange.high)}<br><span class="muted">range · regular ${fmt(q.regularTotal || q.total)}</span>`;
+  if (q.paymentPlan === 'quote' && (q.total || q.regularTotal) > 0) return `${fmt(q.total || q.regularTotal)}<br><span class="muted">firm quoted total</span>`;
   return fmt(q.total);
 }
 function draw() {
