@@ -156,7 +156,7 @@ async function apiTests() {
   hdr('API 5: $0 / blank declared value');
   {
     const lowq = await quoteOf([sculpt({ value: 1 })]);
-    ok(lowq.total === 400 && lines(lowq, DVP).length === 1 && lines(lowq, DVP)[0].amount === 0, '$1 value: protection is $0.02, shown at the nearest $5 ($0); there is no minimum fee', lowq.lines);
+    ok(lowq.total === 401 && lines(lowq, DVP).length === 1 && lines(lowq, DVP)[0].amount === 1, '$1 value: required protection never rounds to $0; the $1 minimum applies', lowq.lines);
     const q0 = await quoteOf([sculpt({ value: 0 })]);
     ok(!lines(q0, DVP).length && !q0.protection, 'quote: $0 value adds no protection and no markup (nothing to protect)');
     const r0 = await post('/api/orders', await orderBody([sculpt({ value: 0, description: 'Zero piece' })]));

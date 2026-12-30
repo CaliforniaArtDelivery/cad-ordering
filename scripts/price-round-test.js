@@ -40,22 +40,24 @@ ok(rawMember.total === 261.25, 'unrounded Paloma chair engine total is $261.25 (
 
 const plan = paymentPlan(273.75, 'pickup_delivery');
 ok(plan.dueNow === 275 && !/\.\d/.test(plan.paymentSummary || ''), 'payment plan charges the rounded $275 and shows no cents', plan);
+ok(paymentPlan(201, 'pickup_delivery').dueNow === 201, 'payment plan keeps a $201 total that includes $1 required protection');
+ok(paymentPlan(201.5, 'pickup_delivery').dueNow === 201.5, 'payment plan keeps a $201.50 total that includes $1.50 required protection');
 
-// Declared value $1–$249: 1% rounds to $0 on the $5 step and the line shows as Included (Chad, Nov 28 2026; threshold follows the 1% rate as of Nov 30).
+// Required protection never rounds to $0. $100 declared value is 1% = $1.
 const lowCad = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value: 100, description: 'small painting' }] });
 const lowProt = (lowCad.lines || []).find((l) => l.kind === 'protection' || /^Declared value protection/.test(l.label));
-ok(lowProt && lowProt.included && lowProt.amount === 0 && lowCad.protection && lowCad.protection.amount === 0, 'CAD $100 declared value: protection line is Included, not $0', lowProt);
+ok(lowProt && !lowProt.included && lowProt.amount === 1 && lowCad.protection && lowCad.protection.amount === 1 && lowCad.total === 201 && lowCad.dueNow === 201, 'CAD $100 declared value: protection is $1 and the total/payment include it', { line: lowProt, total: lowCad.total, due: lowCad.dueNow });
 const email = require('../lib/email');
 const lowOrder = { id: 'CAD-TEST1', service: 'pickup_delivery', quote: lowCad, contact: { name: 'Pat', email: 'pat@example.com' }, status: 'awaiting_payment' };
 const confBody = (email.confirmationText(lowOrder, false) || {}).body || '';
-ok(/Declared value protection: Included/.test(confBody) && !/Declared value protection: \$0/.test(confBody), 'confirmation email says Included, not $0, for a $100 declared value', confBody);
+ok(/Declared value protection: \$1/.test(confBody) && !/Declared value protection: Included/.test(confBody) && !/Declared value protection: \$0/.test(confBody), 'confirmation email shows $1, not Included or $0, for a $100 declared value', confBody);
 const lowPal = Pal.partnerQuote({
   items: [{ name: 'Table Lamp', kind: 'Table Lamp', qty: 1, value: 100 }],
   pickupLocation: 'salinas', access: { mode: 'ground' },
   delivery: { name: 'Test', phone: '8315550100', email: 'a@b.com', street: '1 Ocean', city: 'Carmel', state: 'CA', zip: '93921' },
 });
 const palProt = (lowPal.lines || []).find((l) => l.protection);
-ok(palProt && palProt.included && palProt.amount === 0, 'Paloma\'s $100 declared value: protection line is Included', palProt);
+ok(palProt && !palProt.included && palProt.amount === 1 && lowPal.protectionAmount === 1, 'Paloma\'s $100 declared value: protection is $1', palProt);
 
 if (errors.length) { console.error('\n' + errors.length + ' failed'); process.exit(1); }
 console.log('\nAll price-round checks passed');

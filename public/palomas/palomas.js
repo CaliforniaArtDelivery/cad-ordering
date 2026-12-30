@@ -542,7 +542,7 @@ function renderSummary() {
     barTotal.textContent = 'Quote';
   } else {
     const extras = q.volumeOff > 0 || q.courtesyOff > 0;
-    const showAmt = (l, n) => (l.included || (l.protection && !(Number(n) > 0))) ? 'Included' : usd(n);
+    const showAmt = (l, n) => usd(n);
     const each = (l) => (l.qty > 1 ? ` · ${Math.round(l.after * 100) % l.qty === 0 ? '' : 'about '}${usd(l.each)} each` : '');
     html += q.lines.map((l) => `<div class="li"><div class="li-l">${esc(l.label)}</div>
       <div class="li-p">${l.standard != null && l.standard !== l.amount ? `<s>${usd(l.standard)}</s> ` : ''}<b>${showAmt(l, l.amount)}</b>${l.standard != null && l.standard !== l.amount ? '<small> partnership price</small>' : ''}</div>
