@@ -403,6 +403,21 @@ for (const f of ['public/app.js', 'public/index.html', 'lib/email.js']) {
 check(!/What are we moving|Anything else to move/i.test(appJs), 'customer copy must not say "What are we moving?" / "Anything else to move?"');
 for (const [k, h] of [['pickup_delivery', 'delivering'], ['delivery_install', 'delivering and installing'], ['install_only', 'installing'], ['crating_shipping', 'shipping']]) check(new RegExp(`${k}: '${h}'`).test(appJs), `items-step heading for ${k} is "What are we ${h}?"`);
 check(/Within California/.test(appJs) && /Domestic & International/.test(appJs) && /crating_shipping: 'Outside California, anywhere in the US or overseas\.'/.test(appJs), 'service cards carry the Within California / Domestic & International subtitles and the short Shipping description (fd0820e, shorter service copy)');
+check(/Required Declared Value Protection \(1% of declared value\) is added to your quote\./.test(appJs), 'service screen says required Declared Value Protection is added to the quote');
+check(!/Starting prices don’t include declared value protection|Starting prices don't include declared value protection|before protection/i.test(appJs), 'service screen does not say starting prices exclude protection');
+check(!/protection[^\n]{0,40}optional|optional[^\n]{0,40}protection/i.test(appJs) && !/0\.75%/.test(appJs), 'customer copy never calls protection optional and never shows 0.75%');
+
+// Required protection never rounds to $0. Customer quotes keep other $5 prices unchanged.
+{
+  const quoted = (value) => quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value, description: 'p' }] });
+  const p100 = quoted(100), p150 = quoted(150), p1000 = quoted(1000), p50k = quoted(50000), p50k1 = quoted(50001);
+  check(p100.protection && p100.protection.amount === 1 && p100.total === 201 && p100.dueNow === 201, '$100 declared value: protection $1, total and payment $201', p100);
+  check(p150.protection && p150.protection.amount === 1.5 && p150.total === 201.5 && p150.dueNow === 201.5, '$150 declared value: protection $1.50, total and payment $201.50', p150);
+  check(p1000.protection && p1000.protection.amount === 10 && p1000.total === 210 && p1000.dueNow === 210, '$1,000 declared value: protection $10, total $210', p1000);
+  check(p50k.protection && p50k.protection.amount === 500 && p50k.total === 700 && p50k.dueNow === 700, '$50,000 declared value: protection $500, total $700', p50k);
+  check(!p50k1.protection && p50k1.highValueItems && p50k1.highValueItems[0].perPiece === 375.01 && p50k1.total === 575, '$50,001 declared value: no protection line; 0.75% stays built in', p50k1);
+  check(!/0\.75%|optional|before protection/i.test(JSON.stringify(p50k1.lines) + JSON.stringify(p50k1.notes || [])), '$50,001 customer quote does not mention 0.75%, optional, or before protection');
+}
 
 // ---- Chad, Dec 29 2026: one public standard price list. Furniture/décor use former member rates; Mirror and Wall Decor keep published card rates. ----
 {

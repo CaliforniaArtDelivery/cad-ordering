@@ -141,7 +141,7 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   ok(!hvq.volumeEligible && hvq.volumeOff === 0, 'the high-value charge does not count toward the $1,000 / 10% threshold');
   const lowV = PAL.partnerQuote(base([it('Table Lamp', 'small', 100)]));
   const prot0 = lowV.lines.find((l) => l.protection);
-  ok(prot0 && prot0.included && prot0.amount === 0, 'declared value $1–$249: the protection line is present and marked Included (1% rounds to $0 on the $5 step)');
+  ok(prot0 && !prot0.included && prot0.amount === 1, 'declared value $100: required protection is $1, never $0 or Included');
   const twin = PAL.partnerQuote(base([it('Dining Table', 'medium', 700, 1, 'Table A'), it('Dining Table', 'medium', 700, 1, 'Table B')]));
   const twins = twin.lines.filter((l) => /Dining Table/.test(l.label) && !l.protection && !l.highValue);
   ok(twins.length === 2 && twins[0].amount === twins[1].amount && twins[0].after === twins[1].after && twins[0].standard === twins[1].standard && twins[0].amount % 5 === 0, 'identical Paloma\'s pieces show the same per-piece partnership, standard and all-in prices on the $5 step');

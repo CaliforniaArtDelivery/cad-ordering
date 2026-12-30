@@ -1139,7 +1139,7 @@ const isProtLine = (l) => /^Declared value protection/.test(l.label);
 // Declared value protection controls (Chad, Nov 19 2026): small, visible text links, never a big toggle and never hidden.
 const priceCard = (q, withProtection) => {
   return `<div class="card price-card">
-  ${q ? q.lines.map((l, i) => `<div class="sum-row"><span>${esc(l.label)}</span><span class="amt">${l.included ? 'Included' : fmtRow(l.amount)}</span></div>`).join('') : '<div class="sum-row"><span>Calculating…</span><span class="amt"></span></div>'}
+  ${q ? q.lines.map((l, i) => `<div class="sum-row"><span>${esc(l.label)}</span><span class="amt">${fmtRow(l.amount)}</span></div>`).join('') : '<div class="sum-row"><span>Calculating…</span><span class="amt"></span></div>'}
   ${withProtection && protectionNote(q) ? `<p class="mini" style="margin:6px 0 0" data-protection-note>${protectionNote(q)}</p>` : ''}
   ${q && q.discount && q.discount.applied && q.discount.note && q.discount.note !== 'invalid' ? `<p class="mini" style="margin:6px 0 0" data-discount-note>${esc(q.discount.note)}</p>` : ''}
   ${q ? `${accessTbc(q) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${(q.total || q.regularTotal) > 0 ? `<div class="total"><span>${accessTbc(q) ? CADAccess.TBC_TOTAL : 'Total'}</span><span class="amt">${fmt(q.total || q.regularTotal)}</span></div>` : ''}${payPlan(q)}` : ''}
@@ -1953,7 +1953,7 @@ const views = {
     panels.push(panel('service', `<h1>${S.service === 'install_only' ? 'What are we installing?' : 'How can we help?'}</h1><p class="sub">Art, furniture, decor, and antiques are our specialty, plus other fragile or valuable pieces.</p>
       <div class="choices">${Object.entries(CFG.services).map(([k, v]) => `<button type="button" class="choice ${S.service === k ? 'on' : ''}" data-service="${k}" aria-pressed="${S.service === k ? 'true' : 'false'}">
         <span class="ico">${ICONS[k]}</span><span class="txt"><b>${v.label}</b>${SUBTITLE[k] ? `<span class="svc-sub">${esc(SUBTITLE[k])}</span>` : ''}<span class="d">${DESC[k]}</span></span><span class="from">${base[k] == null ? 'Custom quote' : 'from ' + fmt(base[k])}</span></button>`).join('')}</div>
-      <p class="mini" data-from-note>Starting prices don’t include declared value protection.</p>`));
+      <p class="mini" data-from-note>Required Declared Value Protection (1% of declared value) is added to your quote.</p>`));
     if (S.service) {
       S.items.forEach((item, i) => {
         panels.push(panel(`p${i}a`, `<h1>${pieceTitle(i)}</h1>${itemA(item, i)}`));
