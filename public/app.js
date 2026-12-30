@@ -1117,8 +1117,11 @@ const feeNoteHtml = (q) => (q && q.accessFeeNote ? `<p class="mini access-fee-no
 const hideRoutePrice = (q) => !!(trailerMissOrder() || (q && (q.trailerClearance || q.offRoute || q.customQuote || q.routePriceSuppressed)));
 const payPlan = (q) => {
   if (isQuote(q)) {
+    if (hideRoutePrice(q)) {
+      return q.extraQuoted ? `<div class="plan"><div class="sum-row"><span>${esc(q.extraQuoted)}</span><span>Quoted by CAD</span></div></div>` : '';
+    }
     return `<div class="plan">
-      ${hideRoutePrice(q) ? '<div class="sum-row"><span>Price</span><span>Custom quote</span></div>' : ((q.total || q.regularTotal) > 0 ? `<div class="sum-row"><span>Price</span><span class="amt"><b>${fmt(q.total || q.regularTotal)}</b></span></div>` : '<div class="sum-row"><span>Price</span><span>Custom quote</span></div>')}
+      ${(q.total || q.regularTotal) > 0 ? `<div class="sum-row"><span>Price</span><span class="amt"><b>${fmt(q.total || q.regularTotal)}</b></span></div>` : '<div class="sum-row"><span>Price</span><span>Custom quote</span></div>'}
       ${q.extraQuoted ? `<div class="sum-row"><span>${esc(q.extraQuoted)}</span><span>Quoted by CAD</span></div>` : ''}
       <p class="mini" style="margin:4px 0 10px">${esc(q.quoteNote || 'Our team will email your price within 1 business day. Nothing is charged until you authorize payment.')}</p></div>`;
   }
@@ -1144,11 +1147,11 @@ const isProtLine = (l) => /^Declared Value Protection/.test(l.label);
 const priceCard = (q, withProtection) => {
   const custom = hideRoutePrice(q);
   return `<div class="card price-card">
-  ${custom ? `<div class="trailer-block" role="alert" data-trailerfit-flow><b>This trip needs a custom quote.</b><span>${esc(q && q.offRoute ? (q.quoteNote || 'This trip needs a custom quote. Nothing is charged until you authorize payment.') : TRAILER_NOTE())}</span></div>` : ''}
+  ${custom ? `<div class="trailer-block" role="alert" data-trailerfit-flow><b>This trip needs a custom quote.</b><span>${esc(q && q.offRoute ? (/off-route date/.test(q.quoteKind || '') ? 'That date is not a regular route day for this address. Northern California stops on a Southern California week need a dedicated trip or are blocked. Nothing is charged until you authorize payment.' : 'This address is outside CAD’s regular route area, so it needs a dedicated trip or a custom quote. Nothing is charged until you authorize payment.') : TRAILER_NOTE())}</span></div>` : ''}
   ${q && !custom ? (q.lines || []).map((l, i) => `<div class="sum-row"><span>${esc(l.label)}</span><span class="amt">${fmtRow(l.amount)}</span></div>`).join('') : (!q ? '<div class="sum-row"><span>Calculating…</span><span class="amt"></span></div>' : '')}
   ${withProtection && !custom && protectionNote(q) ? `<p class="mini" style="margin:6px 0 0" data-protection-note>${protectionNote(q)}</p>` : ''}
   ${q && q.discount && q.discount.applied && q.discount.note && q.discount.note !== 'invalid' ? `<p class="mini" style="margin:6px 0 0" data-discount-note>${esc(q.discount.note)}</p>` : ''}
-  ${q ? `${accessTbc(q) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${custom ? '<div class="total"><span>Price</span><span class="amt">Custom quote</span></div>' : ((q.total || q.regularTotal) > 0 ? `<div class="total"><span>${accessTbc(q) ? CADAccess.TBC_TOTAL : 'Total'}</span><span class="amt">${fmt(q.total || q.regularTotal)}</span></div>` : '')}${payPlan(q)}` : ''}
+  ${q ? `${accessTbc(q) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${custom ? '<div class="total"><span>Total</span><span class="amt">Custom quote</span></div>' : ((q.total || q.regularTotal) > 0 ? `<div class="total"><span>${accessTbc(q) ? CADAccess.TBC_TOTAL : 'Total'}</span><span class="amt">${fmt(q.total || q.regularTotal)}</span></div>` : '')}${payPlan(q)}` : ''}
 </div>`;
 };
 
@@ -2228,7 +2231,7 @@ const views = {
       ${q && q.notes && q.notes.filter((n) => n !== CADAccess.PRICE_NOTE && n !== CADAccess.WEIGHT_NOTE).length ? `<p class="mini">${q.notes.filter((n) => n !== CADAccess.PRICE_NOTE && n !== CADAccess.WEIGHT_NOTE).map((n) => esc(n)).join(' ')}</p>` : ''}
       ${discountBlock()}
       ${sp ? '<div class="err" id="err"></div>' : `<h2>Payment</h2>${paymentBlock(q)}`}
-      <p class="mini">${sp ? esc(q && q.quoteNote || 'Send this as a quote request. Nothing is charged until approved.') : 'Need to change or cancel? Reply to your confirmation email.'}</p>`);
+      <p class="mini">${sp && !hideRoutePrice(q) ? esc(q && q.quoteNote || 'Send this as a quote request. Nothing is charged until approved.') : (sp ? '' : 'Need to change or cancel? Reply to your confirmation email.')}</p>`);
   },
 
   ShipPay() {
