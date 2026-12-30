@@ -355,20 +355,21 @@ module.exports = {
   // SLO/Pismo → SB or Fresno → SB (or straight to LA if no SB).
   // Midweek of a SoCal week: Tue Coachella Valley, Wed San Diego County, Thu Orange County.
   // SoCal Fri–Sun: no regular stops (OC overflow only; farther out only if a big job).
-  // Dedicated trip fee (Chad, Nov 25 2026, t2069u / t2071u / t2073u / t2074u). INTERNAL ONLY: the customer sees one total price.
+  // Dedicated trip fee (Chad, Nov 25 2026, t2069u / t2071u / t2073u / t2074u; added driving once, Dec 30 2026). INTERNAL ONLY.
   // The rate, hours, start point, weekend charge and this formula are never shown (no line item; the fee is folded into the price).
-  //   1. Extra hours, per dedicated side = round-trip drive from the closest starting point that day to the address:
-  //      the nearest hub, or the center of a route region the van serves on that date when that is closer
-  //      (e.g. Tahoe on a Sacramento route day). Drive time = straight-line km x roadFactor / avgKmh (~45 mph, rush-hour-safe),
-  //      round trip, rounded to the nearest roundHoursTo. Pickup + delivery = one pool of hours (the sum).
+  //   1. Extra hours = added driving CAD would not otherwise do. Same-day dedicated pickup and delivery are one loop
+  //      (anchor → pickup → delivery → anchor). Different dedicated dates are separate detours. A single dedicated stop is
+  //      anchor → stop → anchor. The anchor is that week's home base (San Jose / Gradell Place on NorCal weeks, Irvine Spectrum
+  //      on SoCal weeks) or the nearest point on that day's scheduled route when the route is closer.
+  //      Drive time = straight-line km x roadFactor / avgKmh (~45 mph), applied once per driven leg, rounded to roundHoursTo.
   //   2. Fee = ratePerHour for the first tierHours, then ratePerHourAfter for each hour beyond; at least minFee.
   //   3. + weekendFee once when any dedicated date is a Saturday or Sunday. Added on top of the normal price; total to nearest $5.
   //   Calibration: Carmel ~3 h = $300; Sacramento ~5 h = $500; a 7 h pool = 5x100 + 2x50 = $600.
   // Dates: any day at least leadTimeDays out (PT), not a holiday / blackout, up to maxDaysOut; Sundays only when allowSundays.
   dedicatedTrip: {
     hubs: [
-      { name: 'San Jose (Gradell Place)', region: 'NorCal', ll: [37.3375, -121.7886] },
-      { name: 'Irvine', region: 'SoCal', ll: [33.68, -117.79] },
+      { name: 'San Jose (Gradell Place)', region: 'NorCal', ll: [37.337535158949, -121.788186818437] }, // 3446 Gradell Place, San Jose 95148
+      { name: 'Irvine', region: 'SoCal', ll: [33.675785760882, -117.765942642737] }, // 6401 Oak Canyon, Irvine 92618
     ],
     useRouteDayStart: true,
     roadFactor: 1.3,
@@ -385,6 +386,11 @@ module.exports = {
     leadTimeDays: 2,
     maxDaysOut: 120,
     allowSundays: true,
+    // Added driving (Chad, Dec 30 2026): charge only the extra road time CAD would not otherwise drive. Same-day dedicated
+    // pickup and delivery are one loop from the day's anchor (route region, or San Jose / Irvine when nothing closer is scheduled).
+    // Hours use straight-line km × roadFactor at avgKmh (~45 mph), applied once per driven leg. No live router is in the app.
+    // Week base (Chad, Dec 30 2026): NorCal weeks start from 3446 Gradell Place, San Jose; SoCal weeks from 6401 Oak Canyon, Irvine,
+    // unless that day's scheduled route is closer. Route Legend 2027: weeks alternate; 2027 starts south the week of Jan 4.
     // Capacity (t2075u, approximation): a dedicated side needs ceil((round-trip hours + onSiteHours) / hoursPerRow) free job rows
     // on that date in the CAD SCHEDULE (sheet-days capacityLeft, 8 rows = 10 h). When the day before is full and the date already
     // has jobs, one extra row is required (early jobs after a long day). Overnight leg: when the date has no jobs booked yet, the

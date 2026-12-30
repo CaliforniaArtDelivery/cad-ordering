@@ -1,7 +1,8 @@
 /**
  * Dedicated trips per side (Chad, Nov 25 2026: t2069u, t2071u, t2073u, t2074u, t2075u).
- *   - Pricing (internal, config.dedicatedTrip): pooled round-trip extra hours, $100/h for the first 5 h, $50/h after, $50 minimum,
- *     +$100 weekend, folded into the price (no line item, rate or hours shown to the customer).
+ *   - Pricing (internal, config.dedicatedTrip): added driving hours, $100/h for the first 5 h, $50/h after, $50 minimum,
+ *     +$100 weekend, folded into the price (no line item, rate or hours shown to the customer). Same-day pickup and delivery
+ *     are one loop, not two round trips.
  *   - Dates: a dedicated side drops the route-date requirement; any open date that fits the CAD SCHEDULE; Next enables once picked.
  *   - Custom date request when no dedicated date works.
  * API + headless Chromium at 390 px. Screenshots (optional): DED_SHOTS=1 -> /workspace/reviews/dedicated-local-*.png
@@ -52,7 +53,8 @@ const dow = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
   const pu = quote({ ...base, dedicatedPickup: true }).total, de = quote({ ...base, dedicatedDelivery: true }).total, both = quote({ ...base, dedicatedPickup: true, dedicatedDelivery: true }).total;
   ok(pu - reg === 300, `dedicated pickup (Carmel) adds $300: ${reg} -> ${pu}`);
   ok(de - reg === 500, `dedicated delivery (Sacramento) adds $500: ${reg} -> ${de}`);
-  ok(both - reg === 650, `both sides pool 3 + 5 = 8 h = $650: ${reg} -> ${both}`);
+  const bothFee = F.fees({ ...base, dedicatedPickup: true, dedicatedDelivery: true });
+  ok(both - reg === bothFee.fee && bothFee.hours === 8 && bothFee.fee === 650, `both sides one Carmel → Sacramento loop = 8 h = $650: ${reg} -> ${both}`, bothFee);
   const sat = (() => { let d = F.window().min; while (dow(d) !== 6 || F.dateProblem(d)) d = addDays(d, 1); return d; })();
   const satOrder = { ...base, dedicatedPickup: true, schedule: { ...base.schedule, date: sat, deliveryDate: addDays(sat, 3) } };
   const satFee = F.fees(satOrder);
