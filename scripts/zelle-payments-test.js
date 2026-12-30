@@ -48,6 +48,7 @@ const paint = (d, v, o = {}) => ({ type: 'painting', framed: 'no', w: 30, h: 40,
   console.log('\n[2] Real server: Pay by Zelle');
   const seed = JSON.parse(fs.readFileSync('/workspace/fixtures/schedule-2026.json', 'utf8'));
   const bridge = await startBridge({ seed });
+  require('./fixtures/schedule-2027-ext').addScheduleYear(bridge, seed, { cycles: 10 });
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-zelle-'));
   const child = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, STORAGE_DIR: storage, TEST_MODE: '1', ADMIN_KEY: ADMIN, BASE_URL: BASE, NODE_ENV: 'test', SKIP_GEOCODE: '1', SHEETS_WEBHOOK_URL: bridge.url, SHEETS_WEBHOOK_SECRET: bridge.secret, SHEETS_PUMP_MS: '250', SHEETS_BACKOFF_SCALE: '0.01', HOLD_MS: '60000', ZELLE_HOLD_HOURS: '0.0008', ZELLE_SWEEP_MS: '700' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', () => {});
@@ -71,7 +72,7 @@ const paint = (d, v, o = {}) => ({ type: 'painting', framed: 'no', w: 30, h: 40,
     ok(z.status === 200 && o && o.status === 'confirmed' && o.payment.method === 'zelle' && o.payment.status === 'zelle_requested', 'Pay by Zelle books the order at once, payment "zelle_requested" (not paid)');
     ok(o && Math.abs(Date.parse(o.payment.dueBy) - Date.parse(o.payment.requestedAt) - 0.0008 * 3600e3) < 2000, 'payment due-by = request time + the hold window (24 h in production)');
     await sleep(1500);
-    const rows = bridge.sheet('TEST SCHEDULE 2026') || bridge.sheet('SCHEDULE 2026');
+    const rows = bridge.sheet('TEST SCHEDULE 2027') || bridge.sheet('SCHEDULE 2027') || bridge.sheet('TEST SCHEDULE 2026') || bridge.sheet('SCHEDULE 2026');
     const mine = rows.cells.filter((r) => String(r[9] || '').includes(id));
     ok(mine.length >= 1 && mine.filter((r) => r[31] === 'Payment Requested').length === 1 && mine.every((r) => ['Payment Requested', '...'].includes(r[31])), `schedule rows written; the payment leg has AF = "Payment Requested", never PAID (${mine.map((r) => r[31]).join(', ')})`);
     ok(mine.some((r) => /ZELLE REQUESTED/.test(String(r[34] || ''))) && mine.every((r) => r[32] === '' || r[32] == null), 'Payment Notes say ZELLE REQUESTED; Amount Paid stays empty');
