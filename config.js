@@ -166,6 +166,7 @@ module.exports = {
       // [small/light, medium/average, large/heavy] published card rates.
       // Public standard (Chad, Dec 29 2026): former member rates (printed itemMembers, else 25% off),
       // except Mirror and Wall Decor, which keep these published card rates.
+      // Small Wall Decor is $200 (Chad, Dec 30 2026) so it is never cheaper than a painting.
       items: {
         'Sofa': [400, 475, 550],
         'Loveseat': [340, 400, 460],
@@ -200,7 +201,7 @@ module.exports = {
         'Table Lamp': [150, 175, 200],
         'Floor Lamp': [180, 210, 240],
         'Chandelier': [370, 455, 545],
-        'Wall Decor': [190, 235, 305],
+        'Wall Decor': [200, 235, 305],
       },
       // Printed former-member prices for Décor & Lighting rows (25% off, rounded to the nearest $5 as on the card).
       // Public standard uses these for Table Lamp, Floor Lamp, and Chandelier. Mirror and Wall Decor keep the published card rates above.

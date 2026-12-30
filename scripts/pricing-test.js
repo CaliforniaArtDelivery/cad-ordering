@@ -437,9 +437,21 @@ check(!/protection[^\n]{0,40}optional|optional[^\n]{0,40}protection/i.test(appJs
   check(unit(decor('Chandelier', 'small'), /Chandelier/) === 280, 'public Chandelier small uses the printed former member rate $280');
   check(unit(decor('Chandelier', 'medium'), /Chandelier/) === 340, 'public Chandelier medium uses the printed former member rate $340');
   check(unit(decor('Chandelier', 'large'), /Chandelier/) === 410, 'public Chandelier large uses the printed former member rate $410');
-  check(unit(decor('Wall Decor', 'small'), /Wall Decor/) === 190, 'Wall Decor small keeps the published card rate $190');
+  check(unit(decor('Wall Decor', 'small'), /Wall Decor/) === 200, 'Wall Decor small is $200, never cheaper than a painting');
   check(unit(decor('Wall Decor', 'medium'), /Wall Decor/) === 235, 'Wall Decor medium keeps the published card rate $235');
   check(unit(decor('Wall Decor', 'large'), /Wall Decor/) === 305, 'Wall Decor large keeps the published card rate $305');
+  check(unit(decor('Tapestries & textiles', 'small'), /Tapestries/) === 200, 'small tapestries price as Wall Decor at $200');
+  check(unit(decor('Wall sculptures', 'small'), /Wall sculptures/) === 200, 'small wall sculptures price as Wall Decor at $200');
+  const paintFloor = q('pickup_delivery', [{ qty: 1, type: 'painting', framed: 'no', w: 20, h: 20, description: 'p' }]);
+  for (const size of ['small', 'medium', 'large']) {
+    const wall = decor('Wall Decor', size);
+    check(unit(wall, /Wall Decor/) >= paintFloor.total, `Wall Decor ${size} is not cheaper than a painting ($${paintFloor.total})`, { wall: unit(wall, /Wall Decor/), paint: paintFloor.total });
+  }
+  for (const face of [20, 40, 48, 60, 72]) {
+    const mirror = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: face, h: face, description: 'm' }]);
+    const paint = q('pickup_delivery', [{ qty: 1, type: 'painting', framed: 'no', w: face, h: face, description: 'p' }]);
+    check(mirror.total >= paint.total, `${face}×${face} mirror is not cheaper than a painting of the same size`, { mirror: mirror.total, paint: paint.total });
+  }
   check(unit(decor('Vases', 'medium'), /Vases/) === 145, 'public accent Vases medium uses the former member accent rate $145');
   const mirrorPd = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 40, h: 40, description: 'm' }]);
   const paintPd = q('pickup_delivery', [{ qty: 1, type: 'painting', framed: 'no', w: 40, h: 40, description: 'p' }]);
