@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Dimensions-only trailer clearance gate (Chad): pieces that cannot fit upright in the 14-ft enclosed trailer
- * go to Custom Quote. Weight is never part of this check. Declared value protection stays required.
+ * go to Custom Quote. Weight is never part of this check. Declared Value Protection stays required.
  *   node scripts/trailer-fit-test.js
  */
 if (!process.env.SHEET_DAYS_FIXTURE) process.env.SHEET_DAYS_FIXTURE = 'catalog';
@@ -53,7 +53,7 @@ ok(tooBig.paymentPlan === 'quote' && tooBig.dueNow === 0 && tooBig.trailerCleara
 ok(/Due to its size, this piece requires a custom quote/.test(tooBig.quoteNote || '') && !/van|trailer|vehicle/i.test(tooBig.quoteNote || ''), 'quote note uses the vague custom-quote wording and does not mention vehicles', tooBig.quoteNote);
 ok(TRAILER.CLIENT_NOTE === 'Due to its size, this piece requires a custom quote. Our team will review the details and send you a quote. Nothing is charged until you authorize payment.', 'client note is Chad’s singular wording');
 ok(TRAILER.CLIENT_NOTE_PLURAL === 'Due to their size, one or more pieces require a custom quote. Our team will review the details and send you a quote. Nothing is charged until you authorize payment.', 'plural client note is Chad’s wording');
-ok(tooBig.protection && tooBig.protection.amount > 0, 'oversized quote still carries required declared value protection', tooBig.protection);
+ok(tooBig.protection && tooBig.protection.amount > 0, 'oversized quote still carries required Declared Value Protection', tooBig.protection);
 
 const fits = quote(order('pickup_delivery', [art({ w: 95, h: 72, d: 2, weight: 150 })]));
 ok(fits.paymentPlan !== 'quote' && fits.total > 0 && fits.dueNow > 0 && !fits.trailerClearance, '72" x 95" x 2" (150 lb) still quotes normally', { plan: fits.paymentPlan, total: fits.total, due: fits.dueNow });
@@ -70,10 +70,10 @@ ok(tooLong.paymentPlan === 'quote' && tooLong.trailerClearance === true, 'piece 
 const wall400 = quote(order('pickup_delivery', [art({ w: 40, h: 50, d: 2, weight: 400 })]));
 ok(wall400.paymentPlan !== 'quote' && wall400.dueNow > 0, '400 lb wall piece that fits still books (weight cap stays the existing 400 lb wall rule, not this gate)', { plan: wall400.paymentPlan });
 
-hdr('3. Declared value protection remains required');
+hdr('3. Declared Value Protection remains required');
 ok(config.pricing.valuation.optional === false && config.pricing.valuation.rate === 0.01 && config.pricing.valuation.maxValue === 50000 && config.pricing.valuation.overRate === 0.0075, 'protection config: required, 1% up to $50,000, 0.75% unlabeled high-value charge above $50,000', config.pricing.valuation);
 const prot = quote(order('pickup_delivery', [art({ value: 12344 })]));
-ok(prot.protection && prot.protection.rate === 0.01 && prot.protection.eligibleValue === 12344 && prot.lines.some((l) => /^Declared value protection/.test(l.label)), 'in-CA quote includes required 1% protection', prot.protection);
+ok(prot.protection && prot.protection.rate === 0.01 && prot.protection.eligibleValue === 12344 && prot.lines.some((l) => /^Declared Value Protection/.test(l.label)), 'in-CA quote includes required 1% protection', prot.protection);
 const declined = quote(order('pickup_delivery', [art({ value: 12344 })], { protectionDeclined: true }));
 ok(declined.protection && declined.protection.eligibleValue === 12344 && declined.protection.amount === prot.protection.amount, 'protectionDeclined is ignored; protection stays required');
 const hv = quote(order('pickup_delivery', [art({ value: 60000 })]));

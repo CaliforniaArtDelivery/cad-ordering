@@ -39,18 +39,18 @@ const job = (over = {}) => ({
 (async () => {
   console.log('\n[1] Pricing: firm totals, protection never discounted');
   const customer = quote(job());
-  ok(customer.total === 325 && customer.protection && customer.protection.amount === 125 && !customer.quoteRange, 'customer painting quote is one firm $325 including $125 protection', customer);
+  ok(customer.total === 323.44 && customer.protection && customer.protection.amount === 123.44 && !customer.quoteRange, 'customer painting quote is one firm $323.44 including $123.44 Declared Value Protection', customer);
   const staff = quote(job({ contact: { name: 'Staff Entry', email: 'staff.entry@example.com', phone: '415-555-0199' } }));
   ok(staff.total === customer.total && staff.protection.amount === customer.protection.amount, 'staff-entered and customer-entered quotes match for the same scope', { staff: staff.total, customer: customer.total });
 
   const jt = quote(job({ discountCode: 'JT' }));
-  ok(jt.discount && jt.discount.applied && jt.protection.amount === 125 && near(jt.discount.amount, 50) && jt.total === 275, 'JT 25% comes off the $200 moving price only; protection stays $125; total $275', { total: jt.total, prot: jt.protection && jt.protection.amount, off: jt.discount && jt.discount.amount });
+  ok(jt.discount && jt.discount.applied && jt.protection.amount === 123.44 && near(jt.discount.amount, 50) && jt.total === 273.44, 'JT 25% comes off the $200 moving price only; Declared Value Protection stays $123.44; total $273.44', { total: jt.total, prot: jt.protection && jt.protection.amount, off: jt.discount && jt.discount.amount });
   const hv = quote(job({ items: [art({ value: 60000 })] }));
   const hvJt = quote(job({ items: [art({ value: 60000 })], discountCode: 'JT' }));
   ok(hv.total === 650 && hvJt.total === 600 && hvJt.discount.amount === 50, 'over $50,000: JT does not reduce the $450 high-value charge ($650 → $600)', { hv: hv.total, hvJt: hvJt.total, off: hvJt.discount && hvJt.discount.amount });
 
   const rush = quote(job({ rush: true }));
-  ok(rush.paymentPlan === 'quote' && rush.total === 325 && rush.dueNow === 0 && !rush.quoteRange, 'rush quote keeps one firm $325 total, not a 1.5×–2× range', rush);
+  ok(rush.paymentPlan === 'quote' && rush.total === 323.44 && rush.dueNow === 0 && !rush.quoteRange, 'rush quote keeps one firm $323.44 total, not a 1.5×–2× range', rush);
   const missing = quote(job({ items: [art({ value: '' })] }));
   ok(missing.missingDeclaredValue === true && !missing.protection, 'a missing declared value is flagged and does not invent a protection amount', missing);
 
@@ -86,19 +86,19 @@ const job = (over = {}) => ({
 
     const C1 = 'dcartpriceclientone1';
     const cust = await saveCart(C1, job(), { name: 'Casey Customer', phone: '310-555-0144', email: 'casey.customer@example.com' });
-    ok(cust.q.j.total === 325 && cust.d.j.ok, 'customer cart quoted and saved', { total: cust.q.j && cust.q.j.total, draft: cust.d.j });
+    ok(cust.q.j.total === 323.44 && cust.d.j.ok, 'customer cart quoted and saved', { total: cust.q.j && cust.q.j.total, draft: cust.d.j });
     let L = await get('/api/admin/abandoned?all=1', { 'x-admin-key': ADMIN });
     let d1 = (L.j.drafts || []).find((x) => x.id === C1);
-    ok(d1 && d1.quote && d1.quote.total === 325 && d1.quote.totalText === '$325' && !d1.quote.quoteRange, 'saved customer cart has one firm $325 total, no range', d1 && d1.quote);
-    ok(d1 && /Declared value protection \$125/.test(d1.quote.breakdown) && /Total \$325/.test(d1.quote.breakdown), 'saved breakdown includes protection and the firm total', d1 && d1.quote && d1.quote.breakdown);
+    ok(d1 && d1.quote && d1.quote.total === 323.44 && d1.quote.totalText === '$323.44' && !d1.quote.quoteRange, 'saved customer cart has one firm $323.44 total, no range', d1 && d1.quote);
+    ok(d1 && /Declared Value Protection \$123.44/.test(d1.quote.breakdown) && /Total \$323.44/.test(d1.quote.breakdown), 'saved breakdown includes protection and the firm total', d1 && d1.quote && d1.quote.breakdown);
 
     const staffBody = job({ contact: { name: 'Riley Staffcart', email: 'riley.staffcart@example.com', phone: '415-555-0166', clientType: 'Gallery' }, discountCode: 'JT' });
     const S1 = 'dcartpriceclienttwo2';
     const st = await saveCart(S1, staffBody, { name: 'Riley Staffcart', phone: '415-555-0166', email: 'riley.staffcart@example.com' });
-    ok(st.q.j.total === 275 && st.q.j.protection.amount === 125, 'staff-entered JT cart stays $275 with $125 protection', { total: st.q.j.total, prot: st.q.j.protection });
+    ok(st.q.j.total === 273.44 && st.q.j.protection.amount === 123.44, 'staff-entered JT cart stays $273.44 with $123.44 protection', { total: st.q.j.total, prot: st.q.j.protection });
     L = await get('/api/admin/abandoned?all=1', { 'x-admin-key': ADMIN });
     const dStaff = (L.j.drafts || []).find((x) => x.id === S1);
-    ok(dStaff && dStaff.quote && dStaff.quote.total === 275 && dStaff.quote.totalText === '$275', 'staff cart saved total matches the on-screen $275', dStaff && dStaff.quote);
+    ok(dStaff && dStaff.quote && dStaff.quote.total === 273.44 && dStaff.quote.totalText === '$273.44', 'staff cart saved total matches the on-screen $273.44', dStaff && dStaff.quote);
 
     // Same browser, second client reuses the first capture id: the first cart must survive.
     const overwrite = await post('/api/drafts', { id: C1, flow: 'cad', name: 'Riley Staffcart', phone: '415-555-0166', email: 'riley.staffcart@example.com', city: 'Oakland to Berkeley', step: 'Review & pay', rank: 800, pieces: '1 piece: Canvas' });
@@ -106,14 +106,14 @@ const job = (over = {}) => ({
     L = await get('/api/admin/abandoned?all=1', { 'x-admin-key': ADMIN });
     d1 = (L.j.drafts || []).find((x) => x.id === C1);
     const d2 = (L.j.drafts || []).find((x) => x.id === overwrite.j.id);
-    ok(d1 && d1.name === 'Casey Customer' && d1.quote && d1.quote.total === 325, 'first client cart is not overwritten', d1 && { name: d1.name, total: d1.quote && d1.quote.total });
+    ok(d1 && d1.name === 'Casey Customer' && d1.quote && d1.quote.total === 323.44, 'first client cart is not overwritten', d1 && { name: d1.name, total: d1.quote && d1.quote.total });
     ok(d2 && d2.name === 'Riley Staffcart', 'second client cart is stored under its own ID', d2 && d2.name);
 
     const rushId = 'dcartpricerushquote3';
     const rq = await saveCart(rushId, job({ rush: true, contact: { name: 'Rush Client', email: 'rush.client@example.com', phone: '510-555-0133' } }), { name: 'Rush Client', phone: '510-555-0133', email: 'rush.client@example.com' });
     L = await get('/api/admin/abandoned?all=1', { 'x-admin-key': ADMIN });
     const dRush = (L.j.drafts || []).find((x) => x.id === rushId);
-    ok(rq.q.j.total === 325 && dRush && dRush.quote.total === 325 && !/–/.test(dRush.quote.totalText || ''), 'rush cart saves the firm $325 total, not a range', dRush && dRush.quote);
+    ok(rq.q.j.total === 323.44 && dRush && dRush.quote.total === 323.44 && !/–/.test(dRush.quote.totalText || ''), 'rush cart saves the firm $323.44 total, not a range', dRush && dRush.quote);
 
     const missId = 'dcartpricemissingval';
     await post('/api/quote', { ...job({ items: [art({ value: '' })], contact: { name: 'No Value', email: 'novalue.client@example.com', phone: '650-555-0122' } }), captureId: missId });
@@ -126,7 +126,7 @@ const job = (over = {}) => ({
       ...job({ quoteOnly: true, contact: { name: 'Quote Request', email: 'quote.request@example.com', phone: '415-555-0188' } }),
       payer: 'me', schedule: { date: '', deliveryDate: '', timePref: 'none', deliveryTimePref: 'none' },
     });
-    ok(created.status === 200 && created.j.quote && created.j.quote.total === 325 && created.j.quote.dueNow === 0, 'quote request keeps the firm $325 total and charges nothing now', created.j && created.j.quote);
+    ok(created.status === 200 && created.j.quote && created.j.quote.total === 323.44 && created.j.quote.dueNow === 0, 'quote request keeps the firm $323.44 total and charges nothing now', created.j && created.j.quote);
     const qid = created.j && created.j.id;
     let rows = [];
     for (let i = 0; i < 30; i++) {
@@ -137,11 +137,11 @@ const job = (over = {}) => ({
     }
     const amt = String((rows[0] && rows[0].row[30]) || '');
     const notes = String((rows[0] && rows[0].row[9]) || '');
-    ok(rows.length >= 1 && /\$325/.test(amt) && !/Suggested range|–/.test(amt + notes) && !/\$0/.test(amt), 'ABANDONED CARTS Amount Due is the firm $325, not $0 or a range', { amt, notes: notes.slice(0, 240) });
+    ok(rows.length >= 1 && /\$323.44/.test(amt) && !/Suggested range|–/.test(amt + notes) && !/\$0/.test(amt), 'ABANDONED CARTS Amount Due is the firm $323.44, not $0 or a range', { amt, notes: notes.slice(0, 240) });
     ok(/CUSTOM QUOTE REQUIRED/.test(notes), 'team-facing CUSTOM QUOTE REQUIRED label is unchanged');
     const team = bridge.mails.find((m) => /CUSTOM QUOTE REQUIRED/.test(m.subject) && qid && m.subject.includes(qid));
-    ok(team && /Estimate \$325/.test(team.body) && !/Suggested range/.test(team.body) && !/\$0\.00/.test(team.body), 'team email estimate matches the firm $325 total', team && team.body.slice(0, 400));
-    ok(AS.estimateText({ quote: created.j.quote, items: job().items }) === 'Estimate $325.00', 'estimateText is the firm total');
+    ok(team && /Estimate \$323.44/.test(team.body) && !/Suggested range/.test(team.body) && !/\$0\.00/.test(team.body), 'team email estimate matches the firm $323.44 total', team && team.body.slice(0, 400));
+    ok(AS.estimateText({ quote: created.j.quote, items: job().items }) === 'Estimate $323.44', 'estimateText is the firm total');
 
     const html = await (await fetch(BASE + '/trailer-fit.js')).text();
     ok(html.includes(TRAILER.CLIENT_NOTE) && html.includes(TRAILER.CLIENT_NOTE_PLURAL) && !/standard van and enclosed trailer/.test(html), 'served trailer-fit.js uses the vague client wording');

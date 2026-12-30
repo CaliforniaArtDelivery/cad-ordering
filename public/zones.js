@@ -81,7 +81,7 @@ const ZONE_ZIPS = {
     for (const [z, prefixes] of Object.entries(ZONE_ZIPS)) {
       if (prefixes.includes(p)) return z;
     }
-    return macro === 'SoCal' ? 'LA' : 'BayWest';
+    return null;
   }
   function regionOfZone(z) { return macroOfZone(z); }
   function regionForZip(addr) {

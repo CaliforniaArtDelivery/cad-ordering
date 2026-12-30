@@ -102,7 +102,7 @@ function waitForServer(child) {
       delivery: { name: 'Alex Client', phone: '4155550100', email: 'alex@example.com', street: '1230 65th St', city: 'Emeryville', state: 'CA', zip: '94608' },
       access: { mode: 'ground' },
     });
-    ok(palQ.status === 200 && palQ.j.protectionAmount > 0 && palQ.j.lines.some((l) => /Declared value protection/.test(l.label)),
+    ok(palQ.status === 200 && palQ.j.protectionAmount > 0 && palQ.j.lines.some((l) => /Declared Value Protection/.test(l.label)),
       '3: Paloma quote API includes DVP', palQ.j.protectionAmount);
 
     const palConflict = await api('/api/palomas/availability', {

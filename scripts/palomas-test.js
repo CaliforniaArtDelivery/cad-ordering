@@ -31,8 +31,8 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   let q = PAL.partnerQuote(base([it('Table Lamp', 'small', 995)]));
   ok(!q.special && q.partner === 115 && q.standard === 115, `lamp: public standard now matches the partnership rate $115 (got ${q.standard} → ${q.partner})`);
   ok(q.volumeOff === 0 && q.courtesyOff === 0, 'no 10% / 15% off on a small order');
-  // Declared value protection is required on Paloma's like the general flow (Chad, Nov 23 / Nov 25 2026, ddc0b38; 1% as of Nov 30): 1% of $995 = $9.95 → $10 on the $5 step.
-  ok(q.protectionAmount === 10 && q.protection && near(q.total, q.partner + 10), `declared value protection: 1% of the $995 declared value ($${q.protectionAmount}), added to the partner price (total $${q.total})`);
+  // Declared Value Protection is required on Paloma's like the general flow (Chad, Nov 23 / Nov 25 2026, ddc0b38; 1% as of Nov 30): 1% of $995 = $9.95 → $10 on the $5 step.
+  ok(q.protectionAmount === 9.95 && q.protection && near(q.total, q.partner + 9.95), `Declared Value Protection: exact 1% of the $995 declared value ($${q.protectionAmount}), added to the partner price (total $${q.total})`);
   // search combos (accents are cheap increments) to land under and over $1,000 partner price
   const kinds = [['Dining Table', 'medium'], ['Sofa', 'small'], ['Armchair / Accent Chair', 'medium'], ['Coffee Table', 'small'], ['Table Lamp', 'small'], ['Vases', 'large'], ['Chandelier', 'medium'], ['Console Table', 'small']];
   let under = null, over = null, exact = null;
@@ -53,7 +53,7 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   const on = PAL.partnerQuote(base(over.items, { courtesy: true }));
   ok(on.courtesy && step5(on.courtesyOff, on.afterVolume * 0.15) && on.courtesyOff % 5 === 0, `Manager's courtesy ON: 15% of the after-10% price, on the $5 step ($${on.courtesyOff} of $${on.afterVolume})`);
   ok(near(on.delivery, on.partner - on.volumeOff - on.courtesyOff), 'delivery price = partnership price − 10% − 15% (exactly, as on the receipt)');
-  ok(near(on.total, on.delivery + on.protectionAmount), 'total = delivery price + declared value protection');
+  ok(near(on.total, on.delivery + on.protectionAmount), 'total = delivery price + Declared Value Protection');
   const off = PAL.partnerQuote(base(over.items, { courtesy: false }));
   ok(off.courtesyOff === 0 && near(off.delivery, off.afterVolume), "Manager's courtesy OFF: no 15%");
   const smallOn = PAL.partnerQuote(base([it('Table Lamp', 'small', 995)], { courtesy: true }));
@@ -70,7 +70,7 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
     const sumAfter = r2(qm.lines.reduce((x, l) => x + l.after, 0));
     ok(Math.abs(Math.round(sumAfter * 100) - Math.round(qm.total * 100)) === 0, `${label}: per-item all-in prices add up exactly to the total ($${sumAfter} = $${qm.total})`);
     ok(qm.lines.every((l) => l.standard > 0 && l.amount > 0 && l.standard >= l.amount), `${label}: every line has a standard price and a lower partnership price`);
-    // The declared value protection line (required since ddc0b38) is not part of the partnership/standard delivery price.
+    // The Declared Value Protection line (required since ddc0b38) is not part of the partnership/standard delivery price.
     const dl = qm.lines.filter((l) => !l.protection);
     ok(near(dl.reduce((x, l) => x + l.amount, 0), qm.partner) && near(dl.reduce((x, l) => x + l.standard, 0), qm.standard), `${label}: delivery line prices add up to the standard and partnership totals`);
     ok(qm.lines.every((l) => l.each > 0 && Math.abs(l.each * l.qty - l.after) < 0.5 * l.qty + 0.01), `${label}: per-unit price is consistent with the line`);
@@ -486,7 +486,7 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   ok(!/price[ -]sensitive/i.test(hay), 'the words "price sensitive" appear nowhere in the page, catalog or email');
   ok(!/Your call|no approval needed|Staff options/i.test(files.join('\n')), 'no "Your call, no approval needed" or "Staff options" text anywhere in the Paloma\'s page');
   // Declared value and its protection came back on Paloma's (Chad, Nov 23 / Nov 25 2026, ddc0b38), so the page now asks for it.
-  ok(/Declared value/.test(files.join('\n')) && /Declared value protection/.test(files.join('\n')), 'the Paloma\'s page asks for the declared value and shows declared value protection');
+  ok(/Declared value/.test(files.join('\n')) && /Declared Value Protection/.test(files.join('\n')), 'the Paloma\'s page asks for the declared value and shows Declared Value Protection');
   ok(!/Oversized or very heavy|Size tier|Anything tight\?|stairs can add a fee|Paloma's is paying/i.test(files.join('\n')), 'removed wording is gone: oversized, size tier, anything tight, stairs-can-add-a-fee, "Paloma\'s is paying"');
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

@@ -206,19 +206,19 @@ const paint71 = q('install_only', [{ qty: 1, type: 'painting', framed: 'no', w: 
 check(paint60.total === 75, '60×40 painting install should stay $75', paint60);
 check(paint71.total === 75, '71×40 painting install should stay $75 (no 72" fee yet)', paint71);
 
-// ---- Chad, Nov 16 2026, decision 1: declared value protection is a REQUIRED 1% line, worded honestly (rate Nov 30, t2311u) ----
+// ---- Chad, Nov 16 2026, decision 1: Declared Value Protection is a REQUIRED 1% line, worded honestly (rate Nov 30, t2311u) ----
 const config = require('../config');
 check(config.pricing.valuation.optional === false && config.pricing.valuation.rate === 0.01 && config.pricing.valuation.maxValue === 50000 && config.pricing.valuation.overRate === 0.0075, 'protection config must be required, 1% up to $50,000, and a flat 0.75% high-value overRate', config.pricing.valuation);
 check(!config.pricing.valuation.overTiers, 'no overTiers: high-value is a flat 0.75% of full declared value (Chad t2314u)', config.pricing.valuation);
 const sc = (value, extra = {}) => q('pickup_delivery', [{ qty: 1, type: 'sculpture', weight: 120, value, description: 's', ...extra }]);
 const at50 = sc(50000), over50 = sc(50001);
-// Customer label is the name only, no rate or formula (approved Nov 26, eefa87f: "Declared value protection plus the dollar amount only").
-const DVP = /^Declared value protection( — Piece \d+ \([^)]*\))?$/;
+// Customer label is the name only, no rate or formula (approved Nov 26, eefa87f: "Declared Value Protection plus the dollar amount only").
+const DVP = /^Declared Value Protection( — Piece \d+ \([^)]*\))?$/;
 const pl = line(at50, DVP);
-check(pl && pl.label === 'Declared value protection' && pl.amount === 500, '$50,000 piece: required protection line, $500', at50.lines);
+check(pl && pl.label === 'Declared Value Protection' && pl.amount === 500, '$50,000 piece: required protection line, $500', at50.lines);
 check(at50.protection && at50.protection.amount === 500 && at50.protection.eligibleValue === 50000, '$50,000 piece: quote.protection should carry $500 on $50,000 eligible', at50.protection);
 check(!line(at50, /High-value/), '$50,000 piece: no high-value markup', at50.lines);
-check(!line(over50, /declared value protection/i) && !over50.protection && !line(over50, /High-value/) && near(line(over50, /Sculpture/).amount, 775.01) && near(over50.total, 775.01), '$50,001 piece: no protection line or handling label; $400 move + $375.01 built in = $775.01', over50.lines);
+check(!line(over50, /Declared Value Protection/i) && !over50.protection && !line(over50, /High-value/) && near(line(over50, /Sculpture/).amount, 775.01) && near(over50.total, 775.01), '$50,001 piece: no protection line or handling label; $400 move + $375.01 built in = $775.01', over50.lines);
 check(over50.highValueItems && over50.highValueItems[0].perPiece === 375.01 && over50.highValueItems[0].pct === 0.75, '$50,001: admin records the built-in $375.01 at 0.75%', over50.highValueItems);
 check(!(over50.notes || []).length, '$50,001: no customer note', over50.notes);
 // Dot, Nov 16 2026: protection uses only ELIGIBLE pieces (each <= $50,000, times quantity), never the total declared value.
@@ -234,14 +234,14 @@ check(mixedDv.protection && mixedDv.protection.eligibleValue === 71000 && mixedD
 check(!line(mixedDv, /High-value/) && sumLines(mixedDv, /Sculpture:.*· b/) === 2550 && mixedDv.lines.filter((l) => /Sculpture:.*· b/.test(l.label)).every((l) => l.amount === 850), 'mixed: each $60,000 sculpture is $400 + 0.75% of $60,000 ($450) = $850 in its own line (3 pieces = $2,550)', mixedDv.lines);
 check((mixedDv.highValueItems || []).length === 3 && mixedDv.highValueItems.every((h) => h.perPiece === 450 && h.qty === 1 && h.pct === 0.75) && mixedDv.highValueItems.map((h) => h.index).join() === '2,3,4', 'mixed: admin records the built-in $450 for each of the three $60,000 pieces (pieces 3, 4, 5)', mixedDv.highValueItems);
 const onlyHv = q('pickup_delivery', [{ qty: 2, type: 'sculpture', weight: 120, value: 75000, description: 'x' }]);
-check(!line(onlyHv, /declared value protection/i) && !onlyHv.protection && !line(onlyHv, /High-value/) && near(onlyHv.total, 1925), 'only over-$50,000 pieces: no protection line or handling label; 2 × ($400 + 0.75% of $75,000 = $562.50) = $1,925 total', onlyHv.lines);
+check(!line(onlyHv, /Declared Value Protection/i) && !onlyHv.protection && !line(onlyHv, /High-value/) && near(onlyHv.total, 1925), 'only over-$50,000 pieces: no protection line or handling label; 2 × ($400 + 0.75% of $75,000 = $562.50) = $1,925 total', onlyHv.lines);
 const cents = q('pickup_delivery', [{ qty: 3, type: 'sculpture', weight: 120, value: 12345.67, description: 'x' }]);
 check(cents.lines.filter((l) => DVP.test(l.label)).length === 3 && cents.lines.filter((l) => DVP.test(l.label)).every((l) => l.amount === 123.46 && /Piece [123]/.test(l.label)) && sumLines(cents, DVP) === 370.38 && cents.protection.amount === 370.38, '3 pieces × $12,345.67 → 1% each = $123.46 (rounded per piece) = $370.38, one labeled line per piece', cents.lines);
 const instP = q('install_only', [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 30, value: 2000, description: 'p' }]);
-check(line(instP, DVP) && line(instP, DVP).label === 'Declared value protection' && line(instP, DVP).amount === 20, 'install only also carries the required protection line', instP.lines);
+check(line(instP, DVP) && line(instP, DVP).label === 'Declared Value Protection' && line(instP, DVP).amount === 20, 'install only also carries the required protection line', instP.lines);
 for (const r of [at50, over50, mixedDv, instP, onlyHv]) for (const t of [...r.lines.map((l) => l.label), ...(r.notes || [])]) check(!/optional|insur|full coverage|fully covered/i.test(t), 'protection wording must not say optional, insurance or full coverage: ' + t);
 const shipP = q('crating_shipping', [{ qty: 1, type: 'painting', value: 20000, description: 'x' }]);
-check(!line(shipP, /declared value protection/i) && !shipP.protection, 'shipping quotes carry no protection line', shipP.lines);
+check(!line(shipP, /Declared Value Protection/i) && !shipP.protection, 'shipping quotes carry no protection line', shipP.lines);
 
 // ---- Decision 2: over 500 lb and 72"+ pieces book and pay now (no quote review, no "CAD confirms" copy) ----
 const noGate = (name, r) => {
@@ -286,14 +286,14 @@ check(q('pickup_delivery', [{ qty: 1, type: 'sculpture', weightUnsure: true, val
   for (const [v, total, protAmt] of cases) {
     const r = sc2(v);
     check(near(r.total, total), `$${v.toLocaleString()} 120 lb sculpture totals $${total}`, r.lines);
-    if (protAmt) check(lines2(r, /declared value protection/i).length === 1 && lines2(r, /declared value protection/i)[0].amount === protAmt, `$${v.toLocaleString()} adds a $${protAmt} protection line`, r.lines);
+    if (protAmt) check(lines2(r, /Declared Value Protection/i).length === 1 && lines2(r, /Declared Value Protection/i)[0].amount === protAmt, `$${v.toLocaleString()} adds a $${protAmt} protection line`, r.lines);
     else check(!lines2(r, /protection|handling|high-value|0\.75/i).length && !r.protection && !(r.notes || []).some((n) => /protection|0\.75|50,000/i.test(n)), `$${v.toLocaleString()}: ${(total - 400).toFixed(2)} is built in; no separate line, protection wording or note`, [r.lines, r.notes]);
   }
   check(near(sc2(50001).total - 400, 375.01) && near(sc2(75000).total - 400, 562.5) && near(sc2(100000).total - 400, 750) && near(sc2(100001).total - 400, 750.01) && near(sc2(500000).total - 400, 3750), 'built-in amounts: $50,001 → $375.01, $75,000 → $562.50, $100,000 → $750, $100,001 → $750.01, $500,000 → $3,750');
   check(!(sc2(75000).lines || []).some((l) => /protection/i.test(l.label)) && sc2(75000).lines.length === 1, 'an over-$50,000 piece is one price line');
   // threshold is per piece: two pieces at $40,000 (order total $80,000) both keep protection
   const two = q('pickup_delivery', [{ type: 'sculpture', weight: 120, value: 40000, description: 'a' }, { type: 'sculpture', weight: 120, value: 40000, description: 'b' }]);
-  check(lines2(two, /declared value protection/i).length === 2 && near(two.total, 800 + 800), 'two $40,000 pieces keep protection (limit is per piece, not per order)', two.lines);
+  check(lines2(two, /Declared Value Protection/i).length === 2 && near(two.total, 800 + 800), 'two $40,000 pieces keep protection (limit is per piece, not per order)', two.lines);
   // very low and zero values
   const low = sc2(1), zero = sc2(0);
   check(near(low.total, 400.01) && lines2(low, /protection/i)[0].amount === 0.01, '$1 value: 1% rounds to $0.01, no minimum fee', low.lines);
@@ -311,8 +311,8 @@ check(q('pickup_delivery', [{ qty: 1, type: 'sculpture', weightUnsure: true, val
     check(!mixed.lines.some((l) => /Piece 2\b/.test(l.label) && /protection|0\.75|high-value/i.test(l.label)) && !(mixed.notes || []).some((n) => /protection|0\.75|50,000/i.test(n)), `${svc}: no extra wording on the over-$50,000 line`, mixed.lines);
     const group = mixed.lines.filter((l) => /× 2/.test(l.label) && /Pieces 1, 3/.test(l.label));
     check(group.length === own.length, `${svc}: ordinary paintings stay grouped as "× 2 (Pieces 1, 3)"`, mixed.lines);
-    const protLines = mixed.lines.filter((l) => /^Declared value protection/.test(l.label));
-    const moveNow = mixed.total - protLines.reduce((a, l) => a + l.amount, 0), movePlain = plain.total - plain.lines.filter((l) => /^Declared value protection/.test(l.label)).reduce((a, l) => a + l.amount, 0);
+    const protLines = mixed.lines.filter((l) => /^Declared Value Protection/.test(l.label));
+    const moveNow = mixed.total - protLines.reduce((a, l) => a + l.amount, 0), movePlain = plain.total - plain.lines.filter((l) => /^Declared Value Protection/.test(l.label)).reduce((a, l) => a + l.amount, 0);
     check(near(moveNow, movePlain + 562.5), `${svc}: moving total is exactly the grouped price + $562.50 (0.75% of $75,000) – carving the line out changes nothing else`, [moveNow, movePlain]);
   }
   const solo = q('pickup_delivery', [P(75000, 'solo')]);
@@ -320,7 +320,7 @@ check(q('pickup_delivery', [{ qty: 1, type: 'sculpture', weightUnsure: true, val
   const two = q('pickup_delivery', [P(60000, 'x'), P(80000, 'y')]);
   check(two.lines.length === 2 && two.lines.every((l) => /^Piece [12] — Painting delivery$/.test(l.label)), 'two over-$50,000 paintings: one line each, no empty group line', two.lines);
   const edge = q('pickup_delivery', [P(50000, 'e'), P(50001, 'f')]);
-  check(edge.lines.some((l) => /^Piece 2 — Painting delivery$/.test(l.label)) && !edge.lines.some((l) => /^Piece 1 — Painting delivery$/.test(l.label)) && edge.lines.filter((l) => /^Declared value protection/.test(l.label)).length === 1, '$50,000 stays grouped with protection; $50,001 gets its own line', edge.lines);
+  check(edge.lines.some((l) => /^Piece 2 — Painting delivery$/.test(l.label)) && !edge.lines.some((l) => /^Piece 1 — Painting delivery$/.test(l.label)) && edge.lines.filter((l) => /^Declared Value Protection/.test(l.label)).length === 1, '$50,000 stays grouped with protection; $50,001 gets its own line', edge.lines);
 }
 // ---- (retired) Nov 16 tiered high-value markup replaced by the stepped high-value % rule above ----
 check(!('highValueFloor' in config.pricing.valuation), 'the old 1.5% high-value minimum is no longer the rule (Chad, Nov 16 2026)');
@@ -341,13 +341,13 @@ for (const [name, svc, it] of kinds) for (const qty of [1, 3]) {
   check(line(a, DVP) && sumLines(a, DVP) === Math.round(Math.round(49999 * 0.01 * 100 + 1e-6) * qty) / 100, `${name} × ${qty}: $49,999 includes the 1% protection charge`, a.lines);
   check(line(b, DVP) && sumLines(b, DVP) === 500 * qty && b.lines.filter((l) => DVP.test(l.label)).length === qty, `${name} × ${qty}: $50,000 keeps $500 per piece protection`, b.lines);
   check(quiet(a) && quiet(b), `${name} × ${qty}: $49,999 and $50,000 have no handling line or over-$50,000 note`, [a.lines, a.notes, b.lines, b.notes]);
-  check(!line(c, /declared value protection/i) && !c.protection, `${name} × ${qty}: $50,001 gets no protection line`, c.lines);
+  check(!line(c, /Declared Value Protection/i) && !c.protection, `${name} × ${qty}: $50,001 gets no protection line`, c.lines);
   check(quiet(c) && (c.highValueItems || []).length && c.highValueItems[0].perPiece > 0, `${name} × ${qty}: $50,001 is quiet for the customer; admin still has the markup`, { l: c.lines, n: c.notes, h: c.highValueItems });
 }
 const flo = q('pickup_delivery', [{ qty: 1, type: 'sculpture', weight: 120, value: 50001, description: 's' }]);
-check(!line(flo, /High-value|declared value protection/i) && !flo.protection && near(line(flo, /Sculpture/).amount, 775.01) && near(flo.total, 775.01) && quiet(flo), '$50,001 120 lb sculpture: $400 move + $375.01 built in = $775.01, no protection line or note', flo.lines);
+check(!line(flo, /High-value|Declared Value Protection/i) && !flo.protection && near(line(flo, /Sculpture/).amount, 775.01) && near(flo.total, 775.01) && quiet(flo), '$50,001 120 lb sculpture: $400 move + $375.01 built in = $775.01, no protection line or note', flo.lines);
 const floQty = q('pickup_delivery', [{ qty: 2, type: 'sculpture', weight: 120, value: 50001, description: 's' }]);
-check(!line(floQty, /declared value protection|High-value/i) && !floQty.protection && near(sumLines(floQty, /Sculpture/), 1550.02) && near(floQty.total, 1550.02), '2 pieces × $50,001 120 lb sculpture: $775.01 each, no protection line', floQty.lines);
+check(!line(floQty, /Declared Value Protection|High-value/i) && !floQty.protection && near(sumLines(floQty, /Sculpture/), 1550.02) && near(floQty.total, 1550.02), '2 pieces × $50,001 120 lb sculpture: $775.01 each, no protection line', floQty.lines);
 const big = q('pickup_delivery', [{ qty: 1, type: 'sculpture', weight: 900, value: 1000001, description: 's' }]);
 check(!line(big, /High-value/) && near(line(big, /Sculpture/).amount, 8500.01) && near(big.total, 8500.01) && big.highValueItems[0].perPiece === 7500.01 && big.highValueItems[0].pct === 0.75, '$1,000,001 900 lb sculpture: $1,000 + 0.75% of $1,000,001 ($7,500.01) = $8,500.01 in the sculpture line', big.lines);
 const big2 = q('pickup_delivery', [{ qty: 1, type: 'sculpture', weight: 900, value: 60000, description: 's' }]);
@@ -396,16 +396,16 @@ const appJs = fs.readFileSync(path.join(__dirname, '..', 'public/app.js'), 'utf8
 check(!appJs.includes('data-protection-terms') && !/valued up to \$50,000|Covers each piece valued up to|coverage confirmation|insurance limit/i.test(appJs), 'checkout does not mention a $50,000 coverage limit or confirmation');
 for (const f of ['public/app.js', 'public/index.html', 'lib/email.js']) {
   const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-  check(!/protection not offered|isn’t eligible for declared value protection|isn't eligible for declared value protection/i.test(src), `${f} must not tell the customer protection is not offered`);
+  check(!/protection not offered|isn’t eligible for Declared Value Protection|isn't eligible for Declared Value Protection/i.test(src), `${f} must not tell the customer protection is not offered`);
 }
 
 // CAD are fine art handlers, not movers (Chad, Nov 18 2026): the items-step heading follows the service and customer copy never says "moving".
 check(!/What are we moving|Anything else to move/i.test(appJs), 'customer copy must not say "What are we moving?" / "Anything else to move?"');
 for (const [k, h] of [['pickup_delivery', 'delivering'], ['delivery_install', 'delivering and installing'], ['install_only', 'installing'], ['crating_shipping', 'shipping']]) check(new RegExp(`${k}: '${h}'`).test(appJs), `items-step heading for ${k} is "What are we ${h}?"`);
 check(/Within California/.test(appJs) && /Domestic & International/.test(appJs) && /crating_shipping: 'Outside California, anywhere in the US or overseas\.'/.test(appJs), 'service cards carry the Within California / Domestic & International subtitles and the short Shipping description (fd0820e, shorter service copy)');
-check(/Required Declared Value Protection \(1% of declared value\) is added to your quote\./.test(appJs), 'service screen says required Declared Value Protection is added to the quote');
-check(!/Starting prices don’t include declared value protection|Starting prices don't include declared value protection|before protection/i.test(appJs), 'service screen does not say starting prices exclude protection');
-check(!/protection[^\n]{0,40}optional|optional[^\n]{0,40}protection/i.test(appJs) && !/0\.75%/.test(appJs), 'customer copy never calls protection optional and never shows 0.75%');
+check(/Required Declared Value Protection is 1% of each piece valued at \$50,000 or less\. Pieces over \$50,000 include a 0\.75% high-value charge in the price\./.test(appJs), 'service screen states the per-piece 1% / over-$50,000 0.75% rule');
+check(!/Starting prices don’t include Declared Value Protection|Starting prices don't include Declared Value Protection|before protection/i.test(appJs), 'service screen does not say starting prices exclude protection');
+check(!/protection[^\n]{0,40}optional|optional[^\n]{0,40}protection/i.test(appJs), 'customer copy never calls Declared Value Protection optional');
 
 // Required protection never rounds to $0. Customer quotes keep other $5 prices unchanged.
 {
@@ -415,7 +415,7 @@ check(!/protection[^\n]{0,40}optional|optional[^\n]{0,40}protection/i.test(appJs
   check(p150.protection && p150.protection.amount === 1.5 && p150.total === 201.5 && p150.dueNow === 201.5, '$150 declared value: protection $1.50, total and payment $201.50', p150);
   check(p1000.protection && p1000.protection.amount === 10 && p1000.total === 210 && p1000.dueNow === 210, '$1,000 declared value: protection $10, total $210', p1000);
   check(p50k.protection && p50k.protection.amount === 500 && p50k.total === 700 && p50k.dueNow === 700, '$50,000 declared value: protection $500, total $700', p50k);
-  check(!p50k1.protection && p50k1.highValueItems && p50k1.highValueItems[0].perPiece === 375.01 && p50k1.total === 575, '$50,001 declared value: no protection line; 0.75% stays built in', p50k1);
+  check(!p50k1.protection && p50k1.highValueItems && p50k1.highValueItems[0].perPiece === 375.01 && p50k1.total === 575.01, '$50,001 declared value: no protection line; 0.75% stays built in at $375.01', p50k1);
   check(!/0\.75%|optional|before protection/i.test(JSON.stringify(p50k1.lines) + JSON.stringify(p50k1.notes || [])), '$50,001 customer quote does not mention 0.75%, optional, or before protection');
 }
 

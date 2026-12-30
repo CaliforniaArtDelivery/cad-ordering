@@ -184,19 +184,19 @@ const body = (date, over = {}) => ({
     ok(avNo.status === 200 && avNo.j.days.length > 0, 'availability still works for a ticked no-number address, with a real ZIP', avNo.status);
   }
 
-  // Declared value protection is always included on eligible pieces (Chad, Nov 23 2026, 1212877): there is no opt-out, so even an
+  // Declared Value Protection is always included on eligible pieces (Chad, Nov 23 2026, 1212877): there is no opt-out, so even an
   // explicit protectionDeclined = true sent straight to the API is ignored and nothing is recorded.
   hdr('E7. protection always included (no opt-out), member flag and discount codes through the real handlers');
   {
     const mk = (over) => body(D, { contact: { name: 'Opt Client ' + Math.random().toString(36).slice(2, 6), email: 'opt@example.com', phone: '310-555-0107', clientType: 'Collector' }, items: [art(12344)], ...over });
     const dflt = await post('/api/quote', mk({}));
-    ok(Math.abs(dflt.j.total - 325) < 0.006 && dflt.j.protection && dflt.j.protectionOption.declined === false, 'default: protection is included ($325)', dflt.j.total);
+    ok(Math.abs(dflt.j.total - 323.44) < 0.006 && dflt.j.protection && dflt.j.protectionOption.declined === false, 'default: Declared Value Protection is included ($323.44)', dflt.j.total);
     for (const [n, v] of [['string "true"', 'true'], ['1', 1], ['"yes"', 'yes'], ['false', false], ['null', null]]) {
       const r = await post('/api/quote', mk({ protectionDeclined: v }));
-      ok(r.j.protection && Math.abs(r.j.total - 325) < 0.006, `protectionDeclined = ${n} is ignored`, r.j.total);
+      ok(r.j.protection && Math.abs(r.j.total - 323.44) < 0.006, `protectionDeclined = ${n} is ignored`, r.j.total);
     }
     const dec = await post('/api/quote', mk({ protectionDeclined: true }));
-    ok(dec.j.protection && Math.abs(dec.j.total - 325) < 0.006 && !(dec.j.protectionOption && dec.j.protectionOption.declined) && dec.j.lines.some((l) => /^Declared value protection/.test(l.label) && l.amount === 125), 'protectionDeclined = true is ignored too: protection stays ($125, total $325)', dec.j && { total: dec.j.total, opt: dec.j.protectionOption });
+    ok(dec.j.protection && Math.abs(dec.j.total - 323.44) < 0.006 && !(dec.j.protectionOption && dec.j.protectionOption.declined) && dec.j.lines.some((l) => /^Declared Value Protection/.test(l.label) && l.amount === 123.44), 'protectionDeclined = true is ignored too: Declared Value Protection stays ($123.44, total $323.44)', dec.j && { total: dec.j.total, opt: dec.j.protectionOption });
     const o1 = await post('/api/orders', mk({ protectionDeclined: true }));
     const stored = o1.j && o1.j.order;
     ok(o1.status === 200 && !stored.protectionDeclined && !stored.protectionDeclinedAt && stored.declaredValueProtection === true && !!stored.quote.protection, 'an order sent with protectionDeclined = true keeps protection and records no opt-out', stored && { d: stored.protectionDeclined, at: stored.protectionDeclinedAt, dvp: stored.declaredValueProtection });
@@ -223,11 +223,11 @@ const body = (date, over = {}) => ({
     ok(empty.status === 400 && empty.j.valid === false, 'blank code -> 400 "Enter a discount code."', empty.j);
     const withCode = await post('/api/orders', mk({ discountCode: 'jt' }));
     const oc = withCode.j && withCode.j.order;
-    ok(withCode.status === 200 && oc.discountCode === 'JT' && oc.quote.discount.amount === 50 && oc.quote.lines.some((l) => /^Discount code JT/.test(l.label) && l.amount === -50) && Math.abs(oc.quote.total - 275) < 0.006 && oc.quote.protection.amount === 125, 'an order with code jt stores JT and prices $275 with protection still $125', oc && oc.quote.total);
+    ok(withCode.status === 200 && oc.discountCode === 'JT' && oc.quote.discount.amount === 50 && oc.quote.lines.some((l) => /^Discount code JT/.test(l.label) && l.amount === -50) && Math.abs(oc.quote.total - 273.44) < 0.006 && oc.quote.protection.amount === 123.44, 'an order with code jt stores JT and prices $273.44 with Declared Value Protection still $123.44', oc && oc.quote.total);
     const fakeAmt = await post('/api/orders', mk({ discountCode: 'JT', discount: { amount: 9999 }, discountAmount: 9999 }));
     ok(fakeAmt.status === 200 && fakeAmt.j.order.quote.discount.amount === 50, 'a client-supplied discount amount is ignored; only the code counts', fakeAmt.j.order && fakeAmt.j.order.quote.discount);
     const fakeCode = await post('/api/orders', mk({ discountCode: 'FREEDELIVERY500' }));
-    ok(fakeCode.status === 200 && !fakeCode.j.order.discountCode && Math.abs(fakeCode.j.order.quote.total - 325) < 0.006, 'an inactive code sent straight to /api/orders is ignored', fakeCode.j.order && fakeCode.j.order.discountCode);
+    ok(fakeCode.status === 200 && !fakeCode.j.order.discountCode && Math.abs(fakeCode.j.order.quote.total - 323.44) < 0.006, 'an inactive code sent straight to /api/orders is ignored', fakeCode.j.order && fakeCode.j.order.discountCode);
     const tries = []; for (let i = 0; i < 14; i++) tries.push((await post('/api/discount-code', { code: 'GUESS' + i })).status);
     ok(tries.includes(429), 'guessing codes is rate-limited (429 after repeated misses)', tries);
   }

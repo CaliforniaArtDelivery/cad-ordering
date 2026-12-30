@@ -49,7 +49,7 @@ const priced = (items, over = {}) => quote({
   let r = DRAFTS.upsert(jobA, 'cad');
   ok(r.ok && r.id === jobA.id, 'first gallery job keeps its ID', r);
   const qA = priced([{ type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value: 12344, description: 'Harbor canvas' }]);
-  ok(qA.total === 325 && qA.protection && qA.protection.amount === 125, 'job A prices $325 with $125 protection', { total: qA.total, prot: qA.protection && qA.protection.amount });
+  ok(qA.total === 323.44 && qA.protection && qA.protection.amount === 123.44, 'job A prices $323.44 with $123.44 protection', { total: qA.total, prot: qA.protection && qA.protection.amount });
   DRAFTS.recordQuote(jobA.id, { ...jobA, captureId: jobA.id, contact: gallery, service: 'pickup_delivery', quoteSeq: 2 }, qA, 'cad');
   r = DRAFTS.upsert(jobB, 'cad');
   ok(r.ok && r.id && r.id !== jobA.id, 'second gallery job with the same contact gets a new stable ID', r);
@@ -57,7 +57,7 @@ const priced = (items, over = {}) => quote({
   const qB = priced([{ type: 'sculpture', w: 20, h: 20, d: 20, weight: 40, value: 8000, description: 'Bronze study' }], { dropoff: stop('1 Main St', 'Berkeley', '94704') });
   DRAFTS.recordQuote(idB, { ...jobB, id: idB, captureId: idB, contact: gallery, service: 'pickup_delivery', quoteSeq: 2 }, qB, 'cad');
   const a = DRAFTS._get(jobA.id), b = DRAFTS._get(idB);
-  ok(a && a.pieces.includes('Harbor canvas') && a.quote && a.quote.total === 325, 'job A cart is not overwritten', a && { pieces: a.pieces, total: a.quote && a.quote.total });
+  ok(a && a.pieces.includes('Harbor canvas') && a.quote && a.quote.total === 323.44, 'job A cart is not overwritten', a && { pieces: a.pieces, total: a.quote && a.quote.total });
   ok(b && b.pieces.includes('Bronze study') && b.quote && b.quote.total === qB.total, 'job B cart is stored separately', b && { pieces: b.pieces, total: b.quote && b.quote.total });
 
   const edit = DRAFTS.upsert({ ...jobA, pieces: '1 piece: Harbor canvas 32×40', saveSeq: 3, items: [{ ...jobA.items[0], w: 32 }] }, 'cad');
@@ -91,12 +91,12 @@ const priced = (items, over = {}) => quote({
   DRAFTS.upsert({ id: blankId, flow: 'cad', name: 'Value Client', phone: '650-555-0166', email: 'value.iso@example.com', pieces: '1 piece: Canvas', jobNonce: 'blank-1', saveSeq: 1 }, 'cad');
   const full = priced([{ type: 'painting', w: 30, h: 40, d: 2, value: 12344, description: 'Canvas' }]);
   DRAFTS.recordQuote(blankId, { captureId: blankId, contact: { name: 'Value Client', phone: '650-555-0166', email: 'value.iso@example.com' }, jobNonce: 'blank-1', quoteSeq: 2, items: [{ type: 'painting', description: 'Canvas', value: 12344, w: 30, h: 40, d: 2 }] }, full, 'cad');
-  ok(DRAFTS._get(blankId).quote.total === 325, 'priced cart starts at $325');
+  ok(DRAFTS._get(blankId).quote.total === 323.44, 'priced cart starts at $323.44');
   const blankQ = priced([{ type: 'painting', w: 30, h: 40, d: 2, value: '', description: 'Canvas' }]);
   DRAFTS.recordQuote(blankId, { captureId: blankId, contact: { name: 'Value Client', phone: '650-555-0166', email: 'value.iso@example.com' }, jobNonce: 'blank-1', quoteSeq: 3, items: [{ type: 'painting', description: 'Canvas', value: '', w: 30, h: 40, d: 2 }] }, blankQ, 'cad');
   const blanked = DRAFTS._get(blankId).quote;
   ok(blanked && blanked.invalidated && !(blanked.total > 0) && !blanked.totalText, 'blank value invalidates the current price', blanked);
-  ok(blanked && Array.isArray(blanked.history) && blanked.history[0] && blanked.history[0].total === 325, 'old $325 price is kept only as history', blanked && blanked.history);
+  ok(blanked && Array.isArray(blanked.history) && blanked.history[0] && blanked.history[0].total === 323.44, 'old $323.44 price is kept only as history', blanked && blanked.history);
   ok(DRAFTS.rowOf(DRAFTS._get(blankId))[13] === 'Price invalidated — declared value missing', 'abandoned-cart quoted total no longer shows the stale price');
 
   console.log('\n[4] Exact-ID conversion');
@@ -132,7 +132,7 @@ const priced = (items, over = {}) => quote({
     });
     let L = await list();
     let draftA = (L.drafts || []).find((d) => d.id === apiA);
-    ok(draftA && draftA.quote && draftA.quote.total === 325, 'API quote records the firm total on the matching job', draftA && draftA.quote);
+    ok(draftA && draftA.quote && draftA.quote.total === 323.44, 'API quote records the firm total on the matching job', draftA && draftA.quote);
     await post('/api/quote', {
       captureId: apiA, jobNonce: 'api-b', quoteSeq: 3, service: 'pickup_delivery', contact: gallery,
       items: [{ type: 'sculpture', w: 20, h: 20, d: 20, weight: 40, value: 8000, description: 'Bronze study' }],
@@ -140,7 +140,7 @@ const priced = (items, over = {}) => quote({
     });
     L = await list();
     draftA = (L.drafts || []).find((d) => d.id === apiA);
-    ok(draftA && draftA.quote && draftA.quote.total === 325, 'API quote for a different job nonce does not overwrite this cart', draftA && draftA.quote);
+    ok(draftA && draftA.quote && draftA.quote.total === 323.44, 'API quote for a different job nonce does not overwrite this cart', draftA && draftA.quote);
     const second = await post('/api/drafts', { ...jobB, id: apiA, jobNonce: 'api-b', saveSeq: 1 });
     ok(second.j && second.j.id && second.j.id !== apiA, 'API save of a second gallery job forks a new ID', second.j);
   } finally {

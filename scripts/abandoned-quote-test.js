@@ -44,7 +44,7 @@ const RUN = Date.now().toString(36);
     const L = await get('/api/admin/abandoned?all=1', { 'x-admin-key': ADMIN });
     const d = (L.j.drafts || []).find((x) => x.id === Q);
     ok(d && d.quote && d.quote.totalText === '$315', 'draft carries the quote computed before it existed: ' + (d && d.quote && d.quote.totalText));
-    ok(d && /Declared value protection \$50/.test(d.quote.breakdown) && /Due now \$315/.test(d.quote.breakdown), 'breakdown lists every line and due now');
+    ok(d && /Declared Value Protection \$50/.test(d.quote.breakdown) && /Due now \$315/.test(d.quote.breakdown), 'breakdown lists every line and due now');
     ok(d && /Pickup: Rohnert Park 94928/.test(d.quote.inputs) && /Delivery: Ross 94957/.test(d.quote.inputs) && /value \$5,000/.test(d.quote.inputs), 'inputs: cities + ZIPs + declared value');
     ok(d && !/Hidden Street|Secret Ave/.test(JSON.stringify(d.quote)), 'no street address stored in the quote');
 

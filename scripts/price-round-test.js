@@ -24,8 +24,8 @@ ok(chair.payment && chair.payment.dueNow === 260, 'chair dueNow (Stripe charge) 
 ok(Math.round(chair.payment.dueNow * 100) === 26000, 'Stripe unit_amount cents would be 26000');
 
 const paint = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value: 12344, description: 'painting' }] });
-ok(paint.total === 325 && paint.dueNow === 325, 'CAD 30×40 painting + $12,344 DV totals $325 (1% of $12,344 = $123.44 → $125)', { total: paint.total, dueNow: paint.dueNow, prot: paint.protection && paint.protection.amount });
-ok(sumLines(paint) === 325 && noCents(paint.total), 'painting lines sum to $325 with no cents');
+ok(paint.total === 323.44 && paint.dueNow === 323.44 && paint.protection && paint.protection.amount === 123.44, 'CAD 30×40 painting + $12,344 DV totals $323.44 (exact 1% = $123.44)', { total: paint.total, dueNow: paint.dueNow, prot: paint.protection && paint.protection.amount });
+ok(sumLines(paint) === 323.44, 'painting lines sum to $323.44');
 
 const cadChair = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: 'Armchair / Accent Chair', sizeClass: 'medium', w: 32, h: 36, d: 32, value: 2500, description: 'armchair' }] });
 ok(cadChair.total === 260 && cadChair.dueNow === 260, 'CAD medium armchair + $2,500 DV totals $260 (former member $236.25 → $235 + $25 protection)', cadChair.total);
@@ -39,18 +39,18 @@ const rawMember = quote(Pal.engineOrder({
 ok(rawMember.total === 261.25, 'unrounded Paloma chair engine total is $261.25 (delivery + 1% of $2,500)', rawMember.total);
 
 const plan = paymentPlan(273.75, 'pickup_delivery');
-ok(plan.dueNow === 275 && !/\.\d/.test(plan.paymentSummary || ''), 'payment plan charges the rounded $275 and shows no cents', plan);
+ok(plan.dueNow === 273.75, 'payment plan keeps a $273.75 total that includes exact Declared Value Protection cents', plan);
 ok(paymentPlan(201, 'pickup_delivery').dueNow === 201, 'payment plan keeps a $201 total that includes $1 required protection');
 ok(paymentPlan(201.5, 'pickup_delivery').dueNow === 201.5, 'payment plan keeps a $201.50 total that includes $1.50 required protection');
 
 // Required protection never rounds to $0. $100 declared value is 1% = $1.
 const lowCad = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value: 100, description: 'small painting' }] });
-const lowProt = (lowCad.lines || []).find((l) => l.kind === 'protection' || /^Declared value protection/.test(l.label));
+const lowProt = (lowCad.lines || []).find((l) => l.kind === 'protection' || /^Declared Value Protection/.test(l.label));
 ok(lowProt && !lowProt.included && lowProt.amount === 1 && lowCad.protection && lowCad.protection.amount === 1 && lowCad.total === 201 && lowCad.dueNow === 201, 'CAD $100 declared value: protection is $1 and the total/payment include it', { line: lowProt, total: lowCad.total, due: lowCad.dueNow });
 const email = require('../lib/email');
 const lowOrder = { id: 'CAD-TEST1', service: 'pickup_delivery', quote: lowCad, contact: { name: 'Pat', email: 'pat@example.com' }, status: 'awaiting_payment' };
 const confBody = (email.confirmationText(lowOrder, false) || {}).body || '';
-ok(/Declared value protection: \$1/.test(confBody) && !/Declared value protection: Included/.test(confBody) && !/Declared value protection: \$0/.test(confBody), 'confirmation email shows $1, not Included or $0, for a $100 declared value', confBody);
+ok(/Declared Value Protection: \$1/.test(confBody) && !/Declared Value Protection: Included/.test(confBody) && !/Declared Value Protection: \$0/.test(confBody), 'confirmation email shows $1, not Included or $0, for a $100 declared value', confBody);
 const lowPal = Pal.partnerQuote({
   items: [{ name: 'Table Lamp', kind: 'Table Lamp', qty: 1, value: 100 }],
   pickupLocation: 'salinas', access: { mode: 'ground' },
