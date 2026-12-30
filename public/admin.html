@@ -38,7 +38,7 @@ tr.o{cursor:pointer} tr.o:hover td{background:#faf9f6}
 <script>
 const key = new URLSearchParams(location.search).get('key') || prompt('Admin key') || '';
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const fmt = (n) => '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 });
+const fmt = (n) => { const x = Number(n); const cents = Math.round(x * 100) % 100 !== 0; return '$' + x.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 }); };
 let DATA = null; let open = null;
 document.getElementById('csv').href = `/api/admin/schedule.csv?key=${encodeURIComponent(key)}`;
 async function load() {
