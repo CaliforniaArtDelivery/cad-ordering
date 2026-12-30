@@ -257,7 +257,7 @@ app.post('/api/quote', async (req, res) => {
   if (problem) return res.status(400).json({ error: problem, validation: true });
   try { await require('./lib/dedicated-fee').prefetch(req.body); } catch (_) { /* dedicated fallback estimate */ }
   const q = quote(req.body);
-  require('./lib/quote-validate').applyRouteQuoteGate(req.body, q);
+  require('./lib/quote-validate').applyCustomerQuoteGates(req.body, q);
   const u = installUpsell(req.body);
   if (u && u.show) q.installUpsell = { amount: u.amount, asLittle: !!u.asLittle };
   // Chad t2486u: remember the latest price this draft was shown, for the ABANDONED CART tab.
@@ -297,7 +297,7 @@ app.post('/api/discount-code', async (req, res) => {
   // Price the order with the code, so the customer sees exactly what it does (the amount itself always comes from the server).
   const order = (b.order && typeof b.order === 'object') ? { ...b.order, discountCode: hit.code } : null;
   if (order) { try { await require('./lib/dedicated-fee').prefetch(order); } catch (_) { /* dedicated fallback estimate */ } }
-  const q = order ? quote(order) : null;
+  const q = order ? require('./lib/quote-validate').applyCustomerQuoteGates(order, quote(order)) : null;
   const d = q && q.discount;
   res.json({
     valid: true, code: hit.code, type: hit.row.type, description: DISCOUNTS.describe(hit.row),
@@ -856,6 +856,7 @@ app.post('/api/orders', alertFlaggedOrders, async (req, res) => {
     emails: [],
   };
   order.quote = quote(order);  // server-side price is authoritative
+  require('./lib/quote-validate').applyCustomerQuoteGates(order, order.quote);
   // The opt-out is only recorded when there was protection to decline (an eligible piece up to $50,000, in-California white glove job).
   if (order.needsManualReview) teamAlert(`NEEDS MANUAL REVIEW: order ${order.id} was submitted with an old quantity entry`, `Order ${order.id}: ${order.manualReviewReason}\nPieces:\n${piecesOf(order).map((it, i) => '  ' + require('./lib/itemtypes').pieceDetail(it, i)).join('\n')}`);
   // Normal orders hold their date while the client pays. Review orders (pencil-in, helper, Monday OC) hold it while the team decides.

@@ -1114,12 +1114,16 @@ const accessBlock = (key, a) => {
 
 // ---------- pricing blocks ----------
 const feeNoteHtml = (q) => (q && q.accessFeeNote ? `<p class="mini access-fee-note" data-access-fee-note>${esc(q.accessFeeNote)}</p>` : '');
+const hideRoutePrice = (q) => !!(trailerMissOrder() || (q && (q.trailerClearance || q.offRoute || q.customQuote || q.routePriceSuppressed)));
 const payPlan = (q) => {
   if (isQuote(q)) {
     return `<div class="plan">
-      ${(q.total || q.regularTotal) > 0 ? `<div class="sum-row"><span>Price</span><span class="amt"><b>${fmt(q.total || q.regularTotal)}</b></span></div>` : '<div class="sum-row"><span>Price</span><span>Priced by CAD</span></div>'}
+      ${hideRoutePrice(q) ? '<div class="sum-row"><span>Price</span><span>Custom quote</span></div>' : ((q.total || q.regularTotal) > 0 ? `<div class="sum-row"><span>Price</span><span class="amt"><b>${fmt(q.total || q.regularTotal)}</b></span></div>` : '<div class="sum-row"><span>Price</span><span>Custom quote</span></div>')}
       ${q.extraQuoted ? `<div class="sum-row"><span>${esc(q.extraQuoted)}</span><span>Quoted by CAD</span></div>` : ''}
       <p class="mini" style="margin:4px 0 10px">${esc(q.quoteNote || 'Our team will email your price within 1 business day. Nothing is charged until you authorize payment.')}</p></div>`;
+  }
+  if (q.paymentPlan === 'estimate' || q.missingDeclaredValue || q.payable === false) {
+    return `<div class="plan"><p class="mini" style="margin:4px 0 10px">${esc(q.paymentSummary || 'This is an estimate. Enter each piece’s declared value before payment.')}</p></div>`;
   }
   if (q.paymentPlan === 'deposit') {
     return `<div class="plan"><div class="plan-head">Orders of ${fmt(CFG.payment.depositThreshold)}+ are split 50/50</div>
@@ -1138,11 +1142,11 @@ const fmtRow = (n) => (Number(n) < 0 ? '−' + fmt(-Number(n)) : fmt(n));
 const isProtLine = (l) => /^Declared Value Protection/.test(l.label);
 // Declared Value Protection controls (Chad, Nov 19 2026): small, visible text links, never a big toggle and never hidden.
 const priceCard = (q, withProtection) => {
-  const custom = !!(q && (q.trailerClearance || trailerMissOrder()));
+  const custom = hideRoutePrice(q);
   return `<div class="card price-card">
-  ${custom ? `<div class="trailer-block" role="alert" data-trailerfit-flow><b>This piece needs a custom quote.</b><span>${esc(TRAILER_NOTE())}</span></div>` : ''}
-  ${q && !custom ? q.lines.map((l, i) => `<div class="sum-row"><span>${esc(l.label)}</span><span class="amt">${fmtRow(l.amount)}</span></div>`).join('') : (!q ? '<div class="sum-row"><span>Calculating…</span><span class="amt"></span></div>' : '')}
-  ${withProtection && protectionNote(q) ? `<p class="mini" style="margin:6px 0 0" data-protection-note>${protectionNote(q)}</p>` : ''}
+  ${custom ? `<div class="trailer-block" role="alert" data-trailerfit-flow><b>This trip needs a custom quote.</b><span>${esc(q && q.offRoute ? (q.quoteNote || 'This trip needs a custom quote. Nothing is charged until you authorize payment.') : TRAILER_NOTE())}</span></div>` : ''}
+  ${q && !custom ? (q.lines || []).map((l, i) => `<div class="sum-row"><span>${esc(l.label)}</span><span class="amt">${fmtRow(l.amount)}</span></div>`).join('') : (!q ? '<div class="sum-row"><span>Calculating…</span><span class="amt"></span></div>' : '')}
+  ${withProtection && !custom && protectionNote(q) ? `<p class="mini" style="margin:6px 0 0" data-protection-note>${protectionNote(q)}</p>` : ''}
   ${q && q.discount && q.discount.applied && q.discount.note && q.discount.note !== 'invalid' ? `<p class="mini" style="margin:6px 0 0" data-discount-note>${esc(q.discount.note)}</p>` : ''}
   ${q ? `${accessTbc(q) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${custom ? '<div class="total"><span>Price</span><span class="amt">Custom quote</span></div>' : ((q.total || q.regularTotal) > 0 ? `<div class="total"><span>${accessTbc(q) ? CADAccess.TBC_TOTAL : 'Total'}</span><span class="amt">${fmt(q.total || q.regularTotal)}</span></div>` : '')}${payPlan(q)}` : ''}
 </div>`;
@@ -2625,13 +2629,13 @@ function paintEstimate() {
   if (!S.service && !existing) { el.textContent = '—'; lbl.textContent = 'Total'; return; }
   if ((!existing && isShip()) || (q && q.shipping && !q.approvedPrice)) { el.textContent = 'Quote'; lbl.textContent = 'Shipping'; paintButton(); return; }
   if (!q) return;
-  if (trailerMissOrder() || (isQuote(q) && (q.trailerClearance || !((q.total || q.regularTotal) > 0)))) { el.textContent = 'Quote'; lbl.textContent = 'Custom quote'; quoteBar = true; }
+  if (hideRoutePrice(q) || (isQuote(q) && (q.trailerClearance || q.offRoute || !((q.total || q.regularTotal) > 0)))) { el.textContent = 'Custom quote'; lbl.textContent = 'Price'; quoteBar = true; }
   else if (name === 'Pay' && isQuoteRequest()) { el.textContent = fmt(q.total || q.regularTotal); lbl.textContent = 'Quoted total'; quoteBar = true; } // firm system price; nothing is charged until the client authorizes payment
   else if (name === 'Pay') { el.textContent = fmt(q.dueNow); lbl.textContent = accessTbc(q) ? 'Due today (base)' : q.paymentPlan === 'deposit' ? 'Due today (50%)' : 'Total due'; }
   else { el.textContent = fmt(q.total); lbl.textContent = name === 'What' ? 'Total so far' : accessTbc(q) ? 'Total (base)' : 'Total'; }
   el.classList.toggle('long', el.textContent.length > 9 && el.textContent.length <= 13); el.classList.toggle('xlong', el.textContent.length > 13);
   // The bar's price includes Declared Value Protection: say so under it.
-  const pn = $('#estNote'); if (pn) { const on = !!(q.protection && q.protection.amount > 0) || quoteBar; pn.hidden = !on; pn.textContent = trailerMissOrder() || (q && q.trailerClearance) ? 'This piece needs a custom quote. Nothing is charged until you authorize payment.' : quoteBar ? `Quote request: nothing is charged until approved. Estimate ${fmt(q.total || q.regularTotal)}.` : on ? PROTECTION_DOCK : ''; }
+  const pn = $('#estNote'); if (pn) { const on = !!(q.protection && q.protection.amount > 0) || quoteBar; pn.hidden = !on; pn.textContent = hideRoutePrice(q) ? 'This trip needs a custom quote. Nothing is charged until you authorize payment.' : quoteBar ? `Quote request: nothing is charged until approved. Estimate ${fmt(q.total || q.regularTotal)}.` : on ? PROTECTION_DOCK : ''; }
   // Refresh the value hints on the pieces step once the live quote is in.
   if (name === 'What') S.items.forEach((_, i) => updateItemHints(i));
   paintButton();

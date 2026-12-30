@@ -8,6 +8,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+if (!process.env.SHEET_DAYS_FIXTURE) process.env.SHEET_DAYS_FIXTURE = 'catalog';
 const { quote } = require('../lib/pricing');
 const sched = require('../lib/scheduling');
 const zones = require('../public/zones');
@@ -52,6 +53,7 @@ console.log('\n[3] Custom-quote warning stays visible');
   const app = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
   ok(/data-trailerfit-banner/.test(app) && /trailerNoteHtml\(item\)/.test(app), 'Value and care and later steps keep the custom-quote warning');
   ok(/Custom quote/.test(app) && /trailerMissOrder\(\)/.test(app), 'oversized pieces do not show a payable subtotal in the dock');
+  ok(/hideRoutePrice/.test(app) && /q\.offRoute/.test(app) && /Custom quote/.test(app), 'off-route quotes hide the route price and show Custom quote');
 }
 
 console.log('\n[4] Eureka is not a Bay Area route stop');
@@ -108,10 +110,22 @@ const STAFF = 'staff-test-token-0123456789abcdef';
     ok(valid.status === 200 && valid.j && valid.j.total === 210, 'a valid website quote still returns 200', valid.j && valid.j.total);
     const progressive = await post('/api/quote', { service: 'pickup_delivery', items: [paint(1000)], pickup: {}, dropoff: {} });
     ok(progressive.status === 200 && progressive.j && progressive.j.total === 210, 'website What-step quote with empty addresses still works', progressive.j && progressive.j.total);
+    const bogus = await post('/api/quote', { ...good, items: [paint(1000, { type: 'bogus' })] });
+    ok(bogus.status === 400 && bogus.j && bogus.j.validation, 'unknown item type bogus is 400', bogus);
+    const negVal = await post('/api/quote', { ...good, items: [paint(-100)] });
+    ok(negVal.status === 400 && negVal.j && /negative/i.test(negVal.j.error || ''), 'negative declared value is 400', negVal);
+    const abcVal = await post('/api/quote', { ...good, items: [paint('abc')] });
+    ok(abcVal.status === 400 && abcVal.j && abcVal.j.validation, 'non-numeric declared value is 400', abcVal);
+    const noVal = await post('/api/quote', { service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, description: 'Canvas' }], pickup: {}, dropoff: {} });
+    ok(noVal.status === 200 && noVal.j && noVal.j.missingDeclaredValue && noVal.j.total === 200 && noVal.j.dueNow === 0 && noVal.j.paymentPlan !== 'full' && noVal.j.payable === false, 'blank declared value stays a What-step estimate and is not a payable quote', noVal.j && { total: noVal.j.total, due: noVal.j.dueNow, plan: noVal.j.paymentPlan, payable: noVal.j.payable });
 
     console.log('\n[6] Eureka and NorCal on a SoCal week');
     const eurekaQ = await post('/api/quote', { ...good, dropoff: stop('Eureka', '95501', '531 2nd St') });
-    ok(eurekaQ.status === 200 && eurekaQ.j.paymentPlan === 'quote' && eurekaQ.j.offRoute, 'Eureka delivery is a custom / dedicated quote, not a local $200 route price', eurekaQ.j && { plan: eurekaQ.j.paymentPlan, off: eurekaQ.j.offRoute, total: eurekaQ.j.total });
+    ok(eurekaQ.status === 200 && eurekaQ.j.paymentPlan === 'quote' && eurekaQ.j.offRoute && eurekaQ.j.total === 0 && eurekaQ.j.regularTotal === 0 && eurekaQ.j.customQuote, 'Eureka delivery suppresses the $210 route price and is a custom quote', eurekaQ.j && { plan: eurekaQ.j.paymentPlan, off: eurekaQ.j.offRoute, total: eurekaQ.j.total, regular: eurekaQ.j.regularTotal });
+    const sfOff = await post('/api/quote', { ...good, schedule: { date: '2027-01-05', deliveryDate: '2027-01-05' } });
+    ok(sfOff.status === 200 && sfOff.j.offRoute && sfOff.j.total === 0 && sfOff.j.regularTotal === 0 && !(sfOff.j.lines || []).some((l) => Number(l.amount) > 0), 'SF on a SoCal week (Jan 5) suppresses the regular-route estimate', sfOff.j && { total: sfOff.j.total, regular: sfOff.j.regularTotal, lines: sfOff.j.lines });
+    const oversizeQ = await post('/api/quote', { ...good, items: [paint(5000, { w: 104, h: 94, d: 8, weight: 400, framed: 'yes', description: 'Travel frame' })] });
+    ok(oversizeQ.status === 200 && oversizeQ.j.trailerClearance && oversizeQ.j.total === 0 && oversizeQ.j.regularTotal === 0, 'oversized custom quote suppresses the route price in the API', oversizeQ.j && { total: oversizeQ.j.total, trailer: oversizeQ.j.trailerClearance });
     const eurekaAv = await post('/api/availability', { ...good, dropoff: stop('Eureka', '95501', '531 2nd St') });
     const eurekaDays = ((eurekaAv.j && eurekaAv.j.days) || []).map((d) => d.routeLabel || d.date);
     ok(eurekaAv.status === 200 && !eurekaDays.some((x) => /SF Bay Area|Silicon Valley, SF/.test(String(x))), 'Eureka is not offered SF Bay Area route days', eurekaDays.slice(0, 6));
@@ -132,6 +146,42 @@ const STAFF = 'staff-test-token-0123456789abcdef';
     ok(goodTok.status === 200 && goodTok.j.order && goodTok.j.order.qaChecker === true && goodTok.j.order.test === true && !JSON.stringify(goodTok.j).includes(TOKEN), 'valid checker token marks a test order and never echoes the secret', goodTok.j && goodTok.j.order && { qa: goodTok.j.order.qaChecker, test: goodTok.j.order.test });
     const staff = await post('/api/orders', { ...orderBody, staffTestToken: STAFF, notes: 'staff still works ' + Date.now(), contact: { ...orderBody.contact, email: 'staff.checker@example.com' } });
     ok(staff.status === 200 && staff.j.order && staff.j.order.staffTest === true, 'existing staff token path still works', staff.j && staff.j.order && staff.j.order.staffTest);
+
+    console.log('\n[8] Cents stay exact on receipts, payment links, Stripe, and the schedule');
+    const EM = require('../lib/email');
+    const SCH = require('../lib/schedule');
+    const STRIPE_CO = require('../lib/stripe-checkout');
+    const centsOrder = {
+      id: 'CAD-CENTS',
+      service: 'pickup_delivery',
+      serviceLabel: 'Pickup + Delivery',
+      contact: { name: 'Pat', email: 'pat.cents@example.com', phone: '415-555-0100' },
+      items: [paint(250)],
+      pickup: stop('San Francisco', '94105', '1 Market St'),
+      dropoff: stop('San Francisco', '94105', '2 Market St'),
+      schedule: { date: '2027-01-12', deliveryDate: '2027-01-12', timePref: 'none', deliveryTimePref: 'none' },
+      quote: {
+        total: 202.5, dueNow: 202.5, regularTotal: 202.5, paymentPlan: 'full',
+        lines: [{ label: 'Painting delivery × 1 (Piece 1)', amount: 200 }, { label: 'Declared Value Protection', amount: 2.5, kind: 'protection' }],
+        protection: { amount: 2.5, eligibleValue: 250, pieces: [{ amount: 2.5, value: 250 }] },
+      },
+      payment: { status: 'paid', amount: 202.5, method: 'stripe_card', ref: 'cs_test_cents' },
+      payer: 'me',
+      status: 'confirmed',
+    };
+    const conf = EM.confirmationText(centsOrder, false);
+    ok(/Total: \$202\.50/.test(conf.body) && /Total paid: \$202\.50/.test(conf.body) && !/Total paid: \$203\b/.test(conf.body), 'confirmation email keeps $202.50 on Total and Total paid', conf.body.split('\n').filter((l) => /Total/.test(l)));
+    const confHtml = EM.confirmationHtml(centsOrder, false);
+    ok(/\$202\.50/.test(confHtml.html) && !/\$203\b/.test(confHtml.html), 'confirmation HTML keeps $202.50', (confHtml.html.match(/\$20[23](?:\.\d+)?/g) || []));
+    const link = EM.paymentLinkText(centsOrder);
+    const linkHtml = EM.paymentLinkHtml(centsOrder);
+    ok(/\$202\.50/.test(link.body) && /Pay \$202\.50/.test(linkHtml.html) && !/\$203\b/.test(link.body + linkHtml.html), 'payment link keeps $202.50', { text: link.body.split('\n').filter((l) => /\$/.test(l)), htmlPay: (linkHtml.html.match(/Pay \$[^<]+/) || [])[0] });
+    const stripe = STRIPE_CO.sessionParams(centsOrder, { baseUrl: BASE, currency: 'usd', companyName: 'CAD', live: false });
+    ok(stripe.line_items[0].price_data.unit_amount === 20250, 'Stripe unit_amount is 20250 integer cents for $202.50', stripe.line_items[0].price_data.unit_amount);
+    const dueIdx = SCH.COLUMNS.indexOf('Amount Due');
+    const paidIdx = SCH.COLUMNS.indexOf('Amount Paid');
+    const paidRow = SCH.rowsForOrder(centsOrder).find((r) => r[paidIdx] !== '' && r[paidIdx] !== 'X');
+    ok(paidRow && Number(paidRow[dueIdx]) === 202.5 && Number(paidRow[paidIdx]) === 202.5, 'schedule Amount Due and Amount Paid keep 202.50', paidRow && { due: paidRow[dueIdx], paid: paidRow[paidIdx] });
   } catch (e) {
     ok(false, 'suite crashed: ' + e.message);
   } finally {
