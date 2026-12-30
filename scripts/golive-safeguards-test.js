@@ -107,16 +107,20 @@ ok(!G.liveTestCheckout({ ...realO, qa: true }, true) && !G.liveTestCheckout({ ..
   }
   const seed = JSON.parse(fs.readFileSync('/workspace/fixtures/schedule-2026.json', 'utf8'));
   const bridge = await startBridge({ seed });
+  const year2027 = require('./fixtures/schedule-2027-ext');
+  year2027.addScheduleYear(bridge, seed, { cycles: 10 });
   const liveBookObj = bridge.addBook('LIVE-SCHEDULE-MOCK', seed);
+  const live2027 = year2027.rows2027(seed, { cycles: 10 });
+  liveBookObj._mk('SCHEDULE 2027', live2027, live2027.length + 200, 36);
   bridge.props.LIVE_SPREADSHEET_ID = 'LIVE-SCHEDULE-MOCK';
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-golive-'));
   const daysFile = path.join(tmp, 'days.json');
   // Schedule calendar stand-in: the weekly route catalog as sheet data (every route day open), written to a file the test can edit
-  // the way Samantha edits the SCHEDULE (marking a day off after a customer picked it).
+  // the way Samantha edits the SCHEDULE (marking a day off after a customer picked it). Keep 2027 days: late December has no
+  // remaining 2026 route days after the holiday closure.
   process.env.SHEET_DAYS_FIXTURE = 'catalog'; process.env.NODE_ENV = 'test';
   const SDx = require('../lib/sheet-days'); SDx.loadFixture();
   const daysSrc = { days: JSON.parse(JSON.stringify(SDx.days())) };
-  for (const iso of Object.keys(daysSrc.days)) if (iso > '2026-12-31') delete daysSrc.days[iso]; // no 2027 tab yet: no 2027 days
   delete process.env.SHEET_DAYS_FIXTURE;
   const writeDays = (mut) => { const j = JSON.parse(JSON.stringify(daysSrc)); const d = j.days || j; if (mut) mut(d); fs.writeFileSync(daysFile, JSON.stringify(j)); };
   writeDays();

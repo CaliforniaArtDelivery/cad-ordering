@@ -64,8 +64,14 @@ const jan5Pu = F.sideHours(jan5.pickup, '2027-01-05');
 const jan5De = F.sideHours(jan5.dropoff, '2027-01-05');
 ok(jan5Fee.sides.every((s) => s.shared) && jan5Fee.hours < jan5Pu.hours + jan5De.hours, 'Jan 5 dedicated pickup+delivery is one loop, not two separate trips', { jan5Fee, jan5Pu, jan5De });
 ok(jan5Fee.hours === jan5Pu.hours, 'Jan 5 loop hours match one SF round trip from that day\'s anchor, not two', { loop: jan5Fee.hours, one: jan5Pu.hours });
-ok(jan5Fee.fee > 50 && !/san francisco|sf route/i.test(jan5Fee.sides[0].from), 'Jan 5 dedicated SF stops already on the sheet do not collapse the detour to the $50 minimum', jan5Fee);
+ok(jan5Fee.hours >= 12 && jan5Fee.hours <= 14, `Jan 5 Irvine–SF dedicated loop is about 12–14 h, not the old 22 h estimate (${jan5Fee.hours} h)`, jan5Fee);
+ok(jan5Fee.fee > 50 && jan5Fee.fee < 1350 && !/san francisco|sf route/i.test(jan5Fee.sides[0].from), 'Jan 5 dedicated SF stops already on the sheet do not collapse the detour to the $50 minimum, and the long-haul overcharge is gone', jan5Fee);
 ok(/Irvine|Coachella/i.test(jan5Fee.sides[0].from), 'Jan 5 SoCal week anchors the SF dedicated loop to Irvine or the Coachella route, not San Jose', jan5Fee.sides);
+const jan5Quote = quote(jan5);
+ok(jan5Quote.total < 1750 && jan5Quote.total === quote(dehoff({ schedule: jan5.schedule })).total + jan5Fee.fee, `Jan 5 dedicated total is on-route plus the corrected dedicated fee ($${jan5Quote.total})`, { total: jan5Quote.total, fee: jan5Fee.fee, lines: jan5Quote.lines });
+const rowsFor = (h) => Math.max(1, Math.ceil((h + require('../config').dedicatedTrip.onSiteHours) / require('../config').dedicatedTrip.hoursPerRow));
+ok(rowsFor(jan5Fee.hours) < rowsFor(22) && rowsFor(jan5Fee.hours) > rowsFor(homeFee.hours), `Jan 5 capacity still asks for more rows than a regional SF loop, and fewer than the old 22 h estimate (${rowsFor(jan5Fee.hours)} rows)`, { hours: jan5Fee.hours, rows: rowsFor(jan5Fee.hours) });
+ok(F.capacityProblem('2027-01-05', jan5Fee.hours) === 'full', 'Jan 5 stays full for this long dedicated loop while the Coachella day already has jobs', { left: SD.capacityLeft('2027-01-05'), hours: jan5Fee.hours });
 
 console.log('\n[near an already-scheduled Bay Area route day]');
 const routeBoth = dehoff({ dedicated: true, dedicatedPickup: true, dedicatedDelivery: true, schedule: { date: '2027-01-13', deliveryDate: '2027-01-13', deliveryLater: true, timePref: 'none', deliveryTimePref: 'none' } });
@@ -115,6 +121,43 @@ const sdLoop = F.fees({
 });
 ok(sdLoop.sides.every((s) => s.from === 'Irvine' && s.shared) && sdLoop.hours === offDay.hours, 'same-day San Diego dedicated pickup and delivery are one Irvine loop', sdLoop);
 ok(irvinePalm.from === 'Irvine' || irvinePalm.hours > 0, 'undated Palm Springs still prices from a hub', irvinePalm);
+
+console.log('\n[regional hours stay put; a longer dedicated trip never costs less]');
+ok(F.sideHours({ city: 'Carmel', state: 'CA' }, '').hours === 3, 'Carmel from San Jose stays about 3 h', F.sideHours({ city: 'Carmel' }, ''));
+ok(F.sideHours({ city: 'Sacramento', state: 'CA' }, '').hours === 5, 'Sacramento from San Jose stays about 5 h', F.sideHours({ city: 'Sacramento' }, ''));
+ok(homeFee.hours === 2.5 && homeFee.fee === 250, 'San Jose to SF stays a 2.5 h / $250 dedicated charge', homeFee);
+const fromIrvine = [
+  ['Los Angeles', '90012'],
+  ['San Diego', '92101'],
+  ['Santa Barbara', '93101'],
+  ['San Luis Obispo', '93401'],
+  ['San Francisco', '94108'],
+  ['Sacramento', '95814'],
+].map(([city, zip]) => {
+  const addr = site('100 Main St', city, zip);
+  const trip = F.sideHours(addr, '2027-01-08');
+  return { city, hours: trip.hours, fee: F.feeForHours(trip.hours), from: trip.from };
+});
+ok(fromIrvine.every((x, i) => i === 0 || (x.hours >= fromIrvine[i - 1].hours && x.fee >= fromIrvine[i - 1].fee)), 'a longer dedicated trip never costs less than a shorter one', fromIrvine);
+let prevBlend = 0, blendDip = null;
+for (let km = 0; km <= 800; km += 1) {
+  const h = F.blendHours(km);
+  if (h + 1e-9 < prevBlend) { blendDip = { km, h, prevBlend }; break; }
+  prevBlend = h;
+}
+ok(!blendDip, 'blended dedicated leg hours never fall as straight-line distance grows', blendDip);
+
+console.log('\n[cached road routing, when present, prices a long leg from road km]');
+const RR = require('../lib/road-route');
+const cfg = require('../config').dedicatedTrip;
+const irvine = cfg.hubs.find((h) => h.region === 'SoCal').ll;
+const sfLl = require('../lib/route-windows').placeAddress(jan5.pickup).ll;
+RR._setForTests(irvine, sfLl, { km: 679.2, durationH: 7.86 });
+RR._setForTests(sfLl, irvine, { km: 679.2, durationH: 7.86 });
+const routedLeg = F.legHours(irvine, sfLl);
+ok(Math.abs(routedLeg - 6.792) < 0.02, `a cached Irvine–SF road route prices that long leg from road km (${routedLeg.toFixed(2)} h)`, routedLeg);
+RR._resetForTests();
+ok(Math.abs(F.legHours(irvine, sfLl) - (require('../lib/route-windows').km(irvine, sfLl) * cfg.longRoadFactor) / cfg.longAvgKmh) < 0.02, 'with no cached route, the long-haul fallback is straight-line × 1.1 at 100 km/h', F.legHours(irvine, sfLl));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

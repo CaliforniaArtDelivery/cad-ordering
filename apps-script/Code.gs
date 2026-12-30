@@ -1114,9 +1114,11 @@ function rebaselineTestOrders(ids) {
     var st = getState_(id);
     if (!st) { out.push(id + ': no saved state'); return; }
     if (!st.t) { out.push(id + ': NOT a test order, skipped'); return; }
-    var rows = findOrderRows_(snap, id).filter(function (p) { return !p.pending; }).map(function (p) { return p.row; });
+    var tab = (st.tab && ss.getSheetByName(st.tab)) || sh;
+    var tabSnap = tab === sh ? snap : snapshot_(tab);
+    var rows = findOrderRows_(tabSnap, id).filter(function (p) { return !p.pending; }).map(function (p) { return p.row; });
     if (rows.length !== st.n) { out.push(id + ': has ' + rows.length + ' rows, expected ' + st.n + ', skipped'); return; }
-    st.s = rows.map(function (r) { return rowSig_(rowAt_(snap, r), tz, snap.year); }); st.rows = rows; st.rebaselinedAt = Date.now();
+    st.s = rows.map(function (r) { return rowSig_(rowAt_(tabSnap, r), tz, tabSnap.year); }); st.rows = rows; st.rebaselinedAt = Date.now();
     setState_(id, st); delete vstate[id];
     out.push(id + ': re-baselined rows ' + rows.join(', '));
   });

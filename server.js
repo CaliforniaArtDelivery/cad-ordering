@@ -252,7 +252,8 @@ app.get('/api/config', (_, res) => res.json({
   stripe: !!stripe, livemode: !!stripe && LIVE.on(), stripeTestMode: !!stripe && key.startsWith('sk_test_'), testMode: !stripe && TEST_MODE, notice: config.pricing.exampleRatesNotice,
 }));
 app.post('/api/upload', upload.array('photos', 10), (req, res) => res.json({ files: (req.files || []).map((f) => `/uploads/${f.filename}`) }));
-app.post('/api/quote', (req, res) => {
+app.post('/api/quote', async (req, res) => {
+  try { await require('./lib/dedicated-fee').prefetch(req.body); } catch (_) { /* dedicated fallback estimate */ }
   const q = quote(req.body);
   const u = installUpsell(req.body);
   if (u && u.show) q.installUpsell = { amount: u.amount, asLittle: !!u.asLittle };
@@ -281,7 +282,7 @@ app.post('/api/install-visit-fit', (req, res) => {
 // The public site has no member rate any more (Chad, Nov 19 2026), so there is no member-code endpoint, and any member flag or code
 // sent with an order is ignored by the pricing engine. Discount codes are checked here, on the server only.
 const discountTries = new Map(); // ip -> recent misses (guessing guard: 12 wrong codes per 10 minutes)
-app.post('/api/discount-code', (req, res) => {
+app.post('/api/discount-code', async (req, res) => {
   const b = req.body || {};
   const ip = req.ip || 'x', now = Date.now();
   const hits = (discountTries.get(ip) || []).filter((t) => now - t < 600000);
@@ -292,6 +293,7 @@ app.post('/api/discount-code', (req, res) => {
   if (!hit.ok) { hits.push(now); discountTries.set(ip, hits); return res.json({ valid: false, code, message: 'That code isn’t valid. Please check it and try again.' }); }
   // Price the order with the code, so the customer sees exactly what it does (the amount itself always comes from the server).
   const order = (b.order && typeof b.order === 'object') ? { ...b.order, discountCode: hit.code } : null;
+  if (order) { try { await require('./lib/dedicated-fee').prefetch(order); } catch (_) { /* dedicated fallback estimate */ } }
   const q = order ? quote(order) : null;
   const d = q && q.discount;
   res.json({
@@ -791,6 +793,7 @@ app.post('/api/orders', alertFlaggedOrders, async (req, res) => {
     let willCharge = false; try { willCharge = !(quote(b).paymentPlan === 'quote' || b.quoteOnly || b.customDate || b.unverifiedAddress || b.sizeCheckQuote); } catch (_) { willCharge = true; }
     if (!fresh.ok && willCharge) return res.status(503).json({ error: GUARDS.SCHEDULE_UNAVAILABLE_MSG, scheduleUnavailable: true });
   }
+  try { await DEDICATED.prefetch(b); } catch (_) { /* dedicated fallback estimate */ }
   const errs = validate(b);
   if (errs.some((e) => /^FULL:/.test(e))) return res.status(409).json({ error: 'That date just filled up. Please pick another date.', full: [String((b.schedule || {}).date || '')], timeConflict: true, pickAgain: true });
   { const t = errs.find((e) => /^TIME:/.test(e)); if (t) return res.status(409).json({ error: t.replace(/^TIME:\s*/, ''), timeConflict: true }); }
@@ -1370,7 +1373,7 @@ app.post('/api/palomas/unlock', (req, res) => {
   if (!ok) codeMiss(req);
   res.json({ ok });
 });
-app.post('/api/palomas/quote', (req, res) => {
+app.post('/api/palomas/quote', async (req, res) => {
   const b = req.body || {};
   if (b.courtesy) {
     if (codeBlocked(req)) b.courtesy = false;
@@ -1379,6 +1382,7 @@ app.post('/api/palomas/quote', (req, res) => {
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object').slice(0, 60);
   if (!b.items.length) return res.json({ empty: true });
   try {
+    try { await require('./lib/dedicated-fee').prefetch(PAL.engineOrder(b, { member: true })); } catch (_) { /* dedicated fallback estimate */ }
     const pq = palomasPublicQuote(PAL.partnerQuote(b));
     try { if (typeof b.captureId === 'string') DRAFTS.recordQuote(b.captureId, b, pq, 'palomas'); } catch (e) { console.error('drafts: quote capture failed', e.message); }
     res.json(pq);
@@ -1443,6 +1447,7 @@ app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
   }
   const errs = PAL.validate(b);
   const eo = PAL.engineOrder(b, { member: true });
+  try { await DEDICATED.prefetch(eo); } catch (_) { /* dedicated fallback estimate */ }
   const q = errs.length ? null : PAL.partnerQuote(b);
   const sc = b.schedule || {};
   const customDate = !!b.customDate;
