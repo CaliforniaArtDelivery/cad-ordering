@@ -29,7 +29,7 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   console.log('\n1. Price math (server engine)');
   // single lamp: well under $1,000
   let q = PAL.partnerQuote(base([it('Table Lamp', 'small', 995)]));
-  ok(!q.special && q.partner === 115 && q.standard === 150, `lamp: standard $150 → partner $115 (got ${q.standard} → ${q.partner})`);
+  ok(!q.special && q.partner === 115 && q.standard === 115, `lamp: public standard now matches the partnership rate $115 (got ${q.standard} → ${q.partner})`);
   ok(q.volumeOff === 0 && q.courtesyOff === 0, 'no 10% / 15% off on a small order');
   // Declared value protection is required on Paloma's like the general flow (Chad, Nov 23 / Nov 25 2026, ddc0b38; 1% as of Nov 30): 1% of $995 = $9.95 → $10 on the $5 step.
   ok(q.protectionAmount === 10 && q.protection && near(q.total, q.partner + 10), `declared value protection: 1% of the $995 declared value ($${q.protectionAmount}), added to the partner price (total $${q.total})`);
@@ -87,10 +87,10 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   {
     // the real thing through the engine: the basis is the partnership price, NOT the standard price
     const probe = PAL.partnerQuote(base([it('Dining Table', 'large', 6900, 2)]));
-    ok(probe.standard > probe.partner && probe.volumeEligible === (probe.partner >= 1000), `through the engine: standard $${probe.standard}, partnership $${probe.partner} → 10% ${probe.volumeEligible ? 'applies' : 'does not apply'} (basis is the partnership price)`);
-    const near1k = PAL.partnerQuote(base([it('Dining Table', 'large', 500, 3)])); // standard 1410, partner 1057.5
+    ok(probe.standard >= probe.partner && probe.volumeEligible === (probe.partner >= 1000), `through the engine: standard $${probe.standard}, partnership $${probe.partner} → 10% ${probe.volumeEligible ? 'applies' : 'does not apply'} (basis is the partnership price)`);
+    const near1k = PAL.partnerQuote(base([it('Dining Table', 'large', 500, 3)])); // furniture public standard now matches partnership
     ok(near1k.standard >= 1000 && near1k.partner >= 1000 ? near1k.volumeEligible : true, 'order over $1,000 after partnership pricing gets the 10%');
-    const justStd = PAL.partnerQuote(base([it('Dining Table', 'large', 500, 2), it('Table Lamp', 'small', 500, 1)])); // standard 1090, partner 817.5
+    const justStd = PAL.partnerQuote(base([it('Wall Decor', 'large', 500, 4)])); // Wall Decor keeps published standard $305; partnership $230
     ok(justStd.standard >= 1000 && justStd.partner < 1000 && !justStd.volumeEligible && justStd.volumeOff === 0, `standard $${justStd.standard} but partnership $${justStd.partner} is under $1,000 → no 10% (basis is after the 25%)`);
   }
 
@@ -115,7 +115,7 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   ok(canopies.length === 2 && new Set(canopies.map((c) => c.name)).size === 2 && tierOf('Canopy Ceiling Mount (single fixture)') === 'xs' && tierOf('Canopy Ceiling Mount (set of three)') === 'medium', 'the two canopies are different products (6.37" iron single vs 24" wood triple), named apart and tiered by size');
   const nsTiers = ['Hacienda Tooled Leather Nightstand (1-Drawer / 2-Door)', 'Hacienda Tooled Leather Nightstand (2-Drawer)'];
   const nsQ = nsTiers.map((n) => PAL.partnerQuote(base([{ name: n, kind: byName(n).kind, catalogId: String(byName(n).id || byName(n).name), qty: 1 }])));
-  ok(nsTiers.every((n) => byName(n).kind === 'Nightstand') && nsQ[0].standard === 235 && nsQ[1].standard === 205 && /^Nightstand: /.test(nsQ[0].lines[0].label) && PAL.catalog.filter((c) => /End Table/.test(c.name)).every((c) => c.kind === 'Side Table'), 'Hacienda nightstands use the price card Nightstand row (large $235, medium $205 standard); the Carmel end tables stay Side Table');
+  ok(nsTiers.every((n) => byName(n).kind === 'Nightstand') && nsQ[0].standard === R5(176.25) && nsQ[1].standard === R5(153.75) && /^Nightstand: /.test(nsQ[0].lines[0].label) && PAL.catalog.filter((c) => /End Table/.test(c.name)).every((c) => c.kind === 'Side Table'), 'Hacienda nightstands use the Nightstand row at the public standard (former member large $176.25, medium $153.75, shown on the $5 step); the Carmel end tables stay Side Table');
   ok(TJ.every((e) => typeof e.needsStaffVerification === 'boolean' && e.needsStaffVerification === (e.basis !== 'site dims')) && TJ.filter((e) => e.needsStaffVerification).length > 80, `pieces without published dimensions carry an internal needsStaffVerification flag (${TJ.filter((e) => e.needsStaffVerification).length} of ${TJ.length})`);
   const cfgTxt = (await get('/api/palomas/config')).t;
   ok(!/needsStaffVerification|Large \/ heavy|Medium \/ average|Small \/ light/.test(cfgTxt), 'the verification flag and tier names are not sent to the browser');
@@ -125,7 +125,7 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
   ok(PAL.engineItems([{ name: 'Custom sofa', kind: 'Sofa', qty: 1, custom: true }])[0].sizeClass === 'medium' && cT.size === 'large' && PAL.engineItems([{ name: 'Custom armoire', kind: 'Armoire', qty: 1, custom: true }])[0].sizeClass === 'large', 'custom items: a sofa defaults to medium; coffee tables (teak root with glass etc.) and armoires default to large');
   ok(PAL.engineItems([{ ...ci(sofa), size: 'large', oversized: true, value: 99999 }])[0].sizeClass === 'medium' && PAL.engineItems([{ ...ci(byName('Alma Copper Executive Desk')), size: 'small' }])[0].sizeClass === 'large', 'a client-sent size, oversized flag or value cannot change the tier decided for a catalog piece');
   const alma = PAL.partnerQuote(base([ci(byName('Alma Copper Executive Desk'))]));
-  ok(alma.standard === 430 && alma.partner === R5(322.5) && /\(large\)/.test(alma.lines[0].label), `Alma Copper Executive Desk is priced at the Desk large/heavy rate: $430 standard, $322.50 partnership shown as $${R5(322.5)} (medium would be $281.25), got $${alma.standard} / $${alma.partner}`);
+  ok(alma.standard === R5(322.5) && alma.partner === R5(322.5) && /\(large\)/.test(alma.lines[0].label), `Alma Copper Executive Desk is priced at the Desk large/heavy rate: public standard and partnership $322.50 shown as $${R5(322.5)} (medium would be $281.25), got $${alma.standard} / $${alma.partner}`);
   ok(PAL.engineItems([{ name: 'Wall mirror', kind: 'Mirror', qty: 1, custom: true }])[0].sizeClass === 'medium', 'other custom pieces default to medium');
   // Declared value is collected on Paloma's since Chad's Nov 23 / Nov 25 2026 rule (ddc0b38): it reaches the engine and is required.
   ok(PAL.engineItems([{ ...ci(lamp), value: 995 }])[0].value === 995, 'the declared value reaches the engine');

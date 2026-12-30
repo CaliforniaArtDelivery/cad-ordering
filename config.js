@@ -5,8 +5,9 @@
  * 1E4PDjudgBIXnuOtvHO-Ywc4Fp-Gxiy5qr6yGI_4fXhg, tab "Notes/Info"
  * (read-only, Nov 14, 2026). Official 2025 rate-card images are embedded
  * on that tab (painting/sculpture card and furniture/décor card), plus
- * Google-map route images with red arrows and day labels. Membership
- * is 25% off the published non-member tables ($200/month prepaid credit).
+ * Google-map route images with red arrows and day labels.
+ * Public pricing (Chad, Dec 29 2026): one standard price list. Furniture and
+ * décor use the former member rates, except Mirror, Wall Decor, and wall art.
  */
 module.exports = {
   company: {
@@ -28,11 +29,11 @@ module.exports = {
     currency: 'usd',
     source: 'CAD 2025 statewide pickup & delivery rate cards on Notes/Info',
     exampleRatesNotice: 'Prices are from CAD’s published rate card.',
-    // Painting delivery / install by piece count (non-member). After 7 pieces, +$50 delivery / +$50 install each.
-    // Member column is 25% off, rounded to the nearest $5 as printed on the card.
+    // Painting delivery / install by piece count (public standard). After 7 pieces, +$50 delivery / +$50 install each.
+    // Paloma's partnership column is 25% off, rounded to the nearest $5 as printed on the card.
     paintingDelivery: { nonMember: [200, 300, 375, 425, 475, 525, 575], member: [150, 225, 280, 320, 355, 395, 430], extra: 50 },
     paintingInstall:  { nonMember: [75, 150, 200, 250, 300, 350, 400],  member: [55, 110, 150, 190, 225, 260, 300],  extra: 50 },
-    // Sculpture delivery by piece weight (non-member / member). Over 700 lb is not on the card.
+    // Sculpture delivery by piece weight (public standard / Paloma's partnership). Over 700 lb is not on the card.
     sculptureByWeight: [
       { maxLbs: 49,  nonMember: 200,  member: 150 },
       { maxLbs: 99,  nonMember: 300,  member: 225 },
@@ -130,7 +131,8 @@ module.exports = {
       maxValue: 50000,
       overRate: 0.0075,
     },
-    // Member plan
+    // Former membership discount, still used to compute furniture/décor standard rates
+    // and Paloma's partnership prices (25% off the published card).
     membership: { monthly: 200, discount: 0.25, label: 'CAD membership (25% off)' },
     // Furniture card footnote only: furniture-only orders of $1,000 or more get an additional 10% off the total.
     // Paintings, sculpture, and mixed jobs never get this discount (paintings already get cheaper with quantity).
@@ -161,7 +163,9 @@ module.exports = {
     quoteMultiplierMin: 1.5,
     quoteMultiplierMax: 2.0,
     furniture: {
-      // [small/light, medium/average, large/heavy] non-member. Member = 25% off, as printed.
+      // [small/light, medium/average, large/heavy] published card rates.
+      // Public standard (Chad, Dec 29 2026): former member rates (printed itemMembers, else 25% off),
+      // except Mirror and Wall Decor, which keep these published card rates.
       items: {
         'Sofa': [400, 475, 550],
         'Loveseat': [340, 400, 460],
@@ -198,7 +202,8 @@ module.exports = {
         'Chandelier': [370, 455, 545],
         'Wall Decor': [190, 235, 305],
       },
-      // Printed member prices for Décor & Lighting rows (25% off, rounded to the nearest $5 as on the card).
+      // Printed former-member prices for Décor & Lighting rows (25% off, rounded to the nearest $5 as on the card).
+      // Public standard uses these for Table Lamp, Floor Lamp, and Chandelier. Mirror and Wall Decor keep the published card rates above.
       itemMembers: {
         'Mirror': [130, 175, 215],
         'Table Lamp': [115, 130, 150],
@@ -255,6 +260,7 @@ module.exports = {
           'Sculptural Décor', 'Statues & busts', 'Urns', 'Vases',
           'Accents', 'Other (describe)',
         ],
+        // Public standard uses the former member accent rates (Chad, Dec 29 2026).
         nonMember: [85, 140, 195, 250, 305],
         member: [65, 105, 145, 190, 230],
       },
