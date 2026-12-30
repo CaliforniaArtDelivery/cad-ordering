@@ -18,7 +18,7 @@ const ok = (c, m, extra) => { if (c) { pass++; console.log('  ok  :', m); } else
 // SCHEDULE 2027: week of Jan 4 is South; week of Jan 11 is North (Route Legend 2027).
 const DAYS = {
   '2027-01-04': { routes: ['Los Angeles'], jobRows: 6, off: false, offWhy: '', stops: [] },
-  '2027-01-05': { routes: ['Coachella Valley', 'Dedicated: San Francisco (Caldwell Snyder SF → Pacific Heights)'], jobRows: 4, off: false, offWhy: '', stops: [] },
+  '2027-01-05': { routes: ['Coachella Valley', 'Dedicated: San Francisco (Caldwell Snyder SF → Pacific Heights)'], jobRows: 4, off: false, offWhy: '', stops: [{ town: 'Palm Springs', type: 'PU', win: '', at: '' }, { town: 'San Francisco', type: 'PU', win: '', at: '' }, { town: 'San Francisco', type: 'DEL', win: '', at: '' }] },
   '2027-01-06': { routes: ['San Diego County'], jobRows: 5, off: false, offWhy: '', stops: [] },
   '2027-01-07': { routes: ['Orange County'], jobRows: 2, off: false, offWhy: '', stops: [] },
   '2027-01-08': { routes: ['Off day/OC overflow day if needed/farther out only if big job'], jobRows: 0, off: true, offWhy: 'Off day', stops: [] },
@@ -64,6 +64,8 @@ const jan5Pu = F.sideHours(jan5.pickup, '2027-01-05');
 const jan5De = F.sideHours(jan5.dropoff, '2027-01-05');
 ok(jan5Fee.sides.every((s) => s.shared) && jan5Fee.hours < jan5Pu.hours + jan5De.hours, 'Jan 5 dedicated pickup+delivery is one loop, not two separate trips', { jan5Fee, jan5Pu, jan5De });
 ok(jan5Fee.hours === jan5Pu.hours, 'Jan 5 loop hours match one SF round trip from that day\'s anchor, not two', { loop: jan5Fee.hours, one: jan5Pu.hours });
+ok(jan5Fee.fee > 50 && !/san francisco|sf route/i.test(jan5Fee.sides[0].from), 'Jan 5 dedicated SF stops already on the sheet do not collapse the detour to the $50 minimum', jan5Fee);
+ok(/Irvine|Coachella/i.test(jan5Fee.sides[0].from), 'Jan 5 SoCal week anchors the SF dedicated loop to Irvine or the Coachella route, not San Jose', jan5Fee.sides);
 
 console.log('\n[near an already-scheduled Bay Area route day]');
 const routeBoth = dehoff({ dedicated: true, dedicatedPickup: true, dedicatedDelivery: true, schedule: { date: '2027-01-13', deliveryDate: '2027-01-13', deliveryLater: true, timePref: 'none', deliveryTimePref: 'none' } });
