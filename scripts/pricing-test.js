@@ -404,6 +404,52 @@ check(!/What are we moving|Anything else to move/i.test(appJs), 'customer copy m
 for (const [k, h] of [['pickup_delivery', 'delivering'], ['delivery_install', 'delivering and installing'], ['install_only', 'installing'], ['crating_shipping', 'shipping']]) check(new RegExp(`${k}: '${h}'`).test(appJs), `items-step heading for ${k} is "What are we ${h}?"`);
 check(/Within California/.test(appJs) && /Domestic & International/.test(appJs) && /crating_shipping: 'Outside California, anywhere in the US or overseas\.'/.test(appJs), 'service cards carry the Within California / Domestic & International subtitles and the short Shipping description (fd0820e, shorter service copy)');
 
+// ---- Chad, Dec 29 2026: one public standard price list. Furniture/décor use former member rates; Mirror and Wall Decor keep published card rates. ----
+{
+  const Pal = require('../lib/palomas');
+  const furn = (kind, size) => q('pickup_delivery', [{ qty: 1, type: 'furniture', furnitureKind: kind, sizeClass: size, description: kind }]);
+  const decor = (kind, size) => q('pickup_delivery', [{ qty: 1, type: 'decor', furnitureKind: kind, sizeClass: size, description: kind }]);
+  const unit = (res, re) => { const l = line(res, re); return l ? l.amount : null; };
+  check(unit(furn('Sofa', 'small'), /Sofa/) === 300, 'public Sofa small is the former member rate $300', furn('Sofa', 'small').lines);
+  check(unit(furn('Sofa', 'medium'), /Sofa/) === 356.25, 'public Sofa medium is the former member rate $356.25', furn('Sofa', 'medium').lines);
+  check(unit(furn('Sofa', 'large'), /Sofa/) === 412.5, 'public Sofa large is the former member rate $412.50', furn('Sofa', 'large').lines);
+  check(unit(furn('Dining Table', 'small'), /Dining Table/) === 240, 'public Dining Table small is the former member rate $240');
+  check(unit(furn('Dining Table', 'medium'), /Dining Table/) === 281.25, 'public Dining Table medium is the former member rate $281.25');
+  check(unit(furn('Dining Table', 'large'), /Dining Table/) === 352.5, 'public Dining Table large is the former member rate $352.50');
+  check(unit(decor('Floor Lamp', 'small'), /Floor Lamp/) === 135, 'public Floor Lamp small uses the printed former member rate $135');
+  check(unit(decor('Floor Lamp', 'medium'), /Floor Lamp/) === 160, 'public Floor Lamp medium uses the printed former member rate $160');
+  check(unit(decor('Floor Lamp', 'large'), /Floor Lamp/) === 180, 'public Floor Lamp large uses the printed former member rate $180');
+  check(unit(decor('Chandelier', 'small'), /Chandelier/) === 280, 'public Chandelier small uses the printed former member rate $280');
+  check(unit(decor('Chandelier', 'medium'), /Chandelier/) === 340, 'public Chandelier medium uses the printed former member rate $340');
+  check(unit(decor('Chandelier', 'large'), /Chandelier/) === 410, 'public Chandelier large uses the printed former member rate $410');
+  check(unit(decor('Wall Decor', 'small'), /Wall Decor/) === 190, 'Wall Decor small keeps the published card rate $190');
+  check(unit(decor('Wall Decor', 'medium'), /Wall Decor/) === 235, 'Wall Decor medium keeps the published card rate $235');
+  check(unit(decor('Wall Decor', 'large'), /Wall Decor/) === 305, 'Wall Decor large keeps the published card rate $305');
+  check(unit(decor('Vases', 'medium'), /Vases/) === 145, 'public accent Vases medium uses the former member accent rate $145');
+  const mirrorPd = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 40, h: 40, description: 'm' }]);
+  const paintPd = q('pickup_delivery', [{ qty: 1, type: 'painting', framed: 'no', w: 40, h: 40, description: 'p' }]);
+  check(mirrorPd.total === 200 && paintPd.total === 200, '40×40 Mirror and painting pickup+delivery stay $200', { mirror: mirrorPd.total, paint: paintPd.total });
+  check(mirrorPd.total >= paintPd.total, 'a mirror never costs less than a painting of the same size');
+  const paintUnchanged = q('pickup_delivery', [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value: 12344, description: 'painting' }]);
+  check(near(paintUnchanged.total, 323.44) && near(paintUnchanged.protection.amount, 123.44), 'a painting order is unchanged: $200 + 1% of $12,344', paintUnchanged);
+  const sofaJt = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', value: 3000, description: 'Sofa' }], discountCode: 'JT' }, { skipCustomerRound: true });
+  check(sofaJt.discount && sofaJt.discount.applied && near(sofaJt.discount.amount, 356.25 * 0.25) && near(sofaJt.protection.amount, 30), 'JT still takes 25% of the furniture moving price; protection stays full', sofaJt);
+  const dvpSofa = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', value: 50000, description: 'Sofa' }] }, { skipCustomerRound: true });
+  check(dvpSofa.protection && dvpSofa.protection.amount === 500 && near(dvpSofa.total, 856.25), 'DVP is unchanged: 1% of $50,000 is $500 on a sofa', dvpSofa);
+  const palBody = (kind, size, value = 0) => ({
+    items: [{ name: kind, kind, size, qty: 1, value }],
+    pickupLocation: 'salinas', access: { mode: 'ground' },
+    delivery: { name: 'Test', phone: '8315550100', email: 'a@b.com', street: '1 Ocean', city: 'Carmel', state: 'CA', zip: '93921' },
+  });
+  const palSofa = Pal.partnerQuote(palBody('Sofa', 'medium'));
+  const palLamp = Pal.partnerQuote(palBody('Floor Lamp', 'medium'));
+  const palTable = Pal.partnerQuote(palBody('Dining Table', 'medium'));
+  const palChand = Pal.partnerQuote(palBody('Chandelier', 'medium'));
+  check(palSofa.partner === 355 && palLamp.partner === 160 && palTable.partner === 280 && palChand.partner === 340,
+    "Paloma's furniture and décor partnership prices are unchanged", { sofa: palSofa.partner, lamp: palLamp.partner, table: palTable.partner, chandelier: palChand.partner });
+  check(palSofa.partner === 355 && furn('Sofa', 'medium').total === 356.25, "public Sofa medium matches Paloma's former member engine rate before customer rounding");
+}
+
 console.log(JSON.stringify({ errors }, null, 2));
 if (errors.length) {
   console.error('\n' + errors.length + ' pricing test(s) failed.');

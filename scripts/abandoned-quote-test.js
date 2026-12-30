@@ -39,12 +39,12 @@ const RUN = Date.now().toString(36);
     const qb = { captureId: Q, service: 'pickup_delivery', items: [{ type: 'furniture', furnitureKind: 'Console Table', description: 'Travertine table console', w: 80, h: 30, d: 16, value: 5000 }],
       pickup: { street: '12 Hidden Street', city: 'Rohnert Park', zip: '94928', state: 'CA' }, dropoff: { street: '9 Secret Ave', city: 'Ross', zip: '94957', state: 'CA' } };
     let r = await post('/api/quote', qb);
-    ok(r.status === 200 && r.j.total === 400, 'quote returns $400 total');
+    ok(r.status === 200 && r.j.total === 315, 'quote returns $315 total');
     await post('/api/drafts', { id: Q, flow: 'cad', name: 'TEAM TEST Quote', phone: '(415) 555-0177', email: 'teamtest@example.com', city: 'Rohnert Park to Ross', step: 'When', rank: 200, pieces: '1 piece: Travertine table console 80×30×16' });
     const L = await get('/api/admin/abandoned?all=1', { 'x-admin-key': ADMIN });
     const d = (L.j.drafts || []).find((x) => x.id === Q);
-    ok(d && d.quote && d.quote.totalText === '$400', 'draft carries the quote computed before it existed: ' + (d && d.quote && d.quote.totalText));
-    ok(d && /Declared value protection \$50/.test(d.quote.breakdown) && /Due now \$400/.test(d.quote.breakdown), 'breakdown lists every line and due now');
+    ok(d && d.quote && d.quote.totalText === '$315', 'draft carries the quote computed before it existed: ' + (d && d.quote && d.quote.totalText));
+    ok(d && /Declared value protection \$50/.test(d.quote.breakdown) && /Due now \$315/.test(d.quote.breakdown), 'breakdown lists every line and due now');
     ok(d && /Pickup: Rohnert Park 94928/.test(d.quote.inputs) && /Delivery: Ross 94957/.test(d.quote.inputs) && /value \$5,000/.test(d.quote.inputs), 'inputs: cities + ZIPs + declared value');
     ok(d && !/Hidden Street|Secret Ave/.test(JSON.stringify(d.quote)), 'no street address stored in the quote');
 

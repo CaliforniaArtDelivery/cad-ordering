@@ -30,7 +30,7 @@ Item fields appear once a service is picked, and each item type shows only its r
 Each piece has Duplicate and Remove. Custom crating is a toggle (not for Install only). Choosing it turns the booking into a quote request.
 
 ### Pricing (from the Notes/Info rate-card images in notes-info-extract/)
-- **Sculpture is never hung or installed. One weight price covers pickup, delivery and placement** wherever the client wants it (residence, hotel, sculpture garden; a plain gallery/warehouse drop is the same price). The line reads "Sculpture: pickup, delivery & placement (X lb)" on both Pickup + Delivery and Pickup, Delivery + Install, with no separate placement line. It's priced only by weight from the "Sculpture Delivery Pricing" card. Non-member / member:
+- **Sculpture is never hung or installed. One weight price covers pickup, delivery and placement** wherever the client wants it (residence, hotel, sculpture garden; a plain gallery/warehouse drop is the same price). The line reads "Sculpture: pickup, delivery & placement (X lb)" on both Pickup + Delivery and Pickup, Delivery + Install, with no separate placement line. It's priced only by weight from the "Sculpture Delivery Pricing" card. Public standard / Paloma's partnership:
   - <50 lb: $200 / $150
   - 50–99 lb: $300 / $225
   - 100–149 lb: $400 / $300
