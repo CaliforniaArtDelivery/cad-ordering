@@ -361,7 +361,9 @@ module.exports = {
   //      (anchor → pickup → delivery → anchor). Different dedicated dates are separate detours. A single dedicated stop is
   //      anchor → stop → anchor. The anchor is that week's home base (San Jose / Gradell Place on NorCal weeks, Irvine Spectrum
   //      on SoCal weeks) or the nearest point on that day's scheduled route when the route is closer.
-  //      Drive time = straight-line km x roadFactor / avgKmh (~45 mph), applied once per driven leg, rounded to roundHoursTo.
+  //      Drive time on short and regional legs = straight-line km x roadFactor / avgKmh (~45 mph). Long highway legs use
+  //      cached road distance at longAvgKmh when the router answers, otherwise straight-line km x longRoadFactor / longAvgKmh.
+  //      The two estimates blend between regionalMaxKm and longMinKm so a longer trip never prices as fewer hours.
   //   2. Fee = ratePerHour for the first tierHours, then ratePerHourAfter for each hour beyond; at least minFee.
   //   3. + weekendFee once when any dedicated date is a Saturday or Sunday. Added on top of the normal price; total to nearest $5.
   //   Calibration: Carmel ~3 h = $300; Sacramento ~5 h = $500; a 7 h pool = 5x100 + 2x50 = $600.
@@ -374,6 +376,10 @@ module.exports = {
     useRouteDayStart: true,
     roadFactor: 1.3,
     avgKmh: 72.4,
+    longRoadFactor: 1.1,
+    longAvgKmh: 100,
+    regionalMaxKm: 160,
+    longMinKm: 450,
     roundTrip: true,
     roundHoursTo: 0.5,
     ratePerHour: 100,
@@ -388,7 +394,9 @@ module.exports = {
     allowSundays: true,
     // Added driving (Chad, Dec 30 2026): charge only the extra road time CAD would not otherwise drive. Same-day dedicated
     // pickup and delivery are one loop from the day's anchor (route region, or San Jose / Irvine when nothing closer is scheduled).
-    // Hours use straight-line km × roadFactor at avgKmh (~45 mph), applied once per driven leg. No live router is in the app.
+    // Short and regional hours stay on straight-line km × roadFactor at avgKmh (~45 mph). Long highway legs (Irvine ↔ San Francisco)
+    // use cached road routing when it answers, otherwise straight-line km × longRoadFactor at longAvgKmh (~62 mph). Blend between
+    // regionalMaxKm and longMinKm. Applied once per driven leg.
     // Week base (Chad, Dec 30 2026): NorCal weeks start from 3446 Gradell Place, San Jose; SoCal weeks from 6401 Oak Canyon, Irvine,
     // unless that day's scheduled route is closer. Route Legend 2027: weeks alternate; 2027 starts south the week of Jan 4.
     // Capacity (t2075u, approximation): a dedicated side needs ceil((round-trip hours + onSiteHours) / hoursPerRow) free job rows
