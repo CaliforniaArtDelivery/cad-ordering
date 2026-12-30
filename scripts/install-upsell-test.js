@@ -125,7 +125,7 @@ ok(hayA.includes('Drywall') && hayB.includes('Drywall'), 'sheet notes include wa
 
 hdr('protection label (customers see totals only)');
 const protLine = (quote(pdPaint).lines || []).find((l) => /protection/i.test(l.label));
-ok(protLine && protLine.label === 'Declared value protection', 'price block says Declared value protection, not 1.5% of $X', protLine);
+ok(protLine && protLine.label === 'Declared Value Protection', 'price block says Declared Value Protection, not 1.5% of $X', protLine);
 ok(protLine && protLine.amount === 80, 'protection amount is $80 on an $8,000 piece (1%)', protLine);
 
 hdr('hardware rate card and I’m-not-sure');

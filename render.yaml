@@ -26,5 +26,8 @@ services:
       # 24+ random characters, set only in the dashboard. Unset = no staff test link works (fails closed; every order is real).
       - key: STAFF_TEST_TOKEN
         sync: false
+      # Automated QA checkers (Dec 30 2026): server-side secret, 24+ characters, dashboard only. Unset = checker mode stays off.
+      - key: QA_CHECKER_TOKEN
+        sync: false
       - key: BASE_URL                  # used in payment links inside outbox emails; update if Render assigns another name
         value: https://cad-ordering-test.onrender.com

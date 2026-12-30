@@ -89,7 +89,7 @@ const rush = quote({
   pickup: carmelPu, dropoff: emery,
 });
 ok(rush.paymentPlan === 'quote' && !rush.quoteRange && rush.total === 300, '4: rush is a quote with one firm total', rush);
-const prot = (rush.lines || []).filter((l) => /Declared value protection/.test(l.label)).reduce((s, l) => s + l.amount, 0);
+const prot = (rush.lines || []).filter((l) => /Declared Value Protection/.test(l.label)).reduce((s, l) => s + l.amount, 0);
 ok(prot === 100, '4: protection on $10,000 is $100 (1%)', prot);
 ok(rush.total === 200 + prot, '4: firm rush total is moving price plus unmultiplied protection', { total: rush.total, prot });
 ok(!/final/i.test(rush.quoteNote || ''), '4: rush quoteNote never says final', rush.quoteNote);
@@ -169,7 +169,7 @@ const palBody = {
 };
 const pq = PAL.partnerQuote(palBody);
 ok(pq.protectionAmount > 0 && Math.abs(pq.protectionAmount - 40) < 0.02, '3: Paloma quote includes 1% DVP on $4,000 ($40)', pq.protectionAmount);
-ok(pq.lines.some((l) => /Declared value protection/.test(l.label)), '3: Paloma lines include a protection line', pq.lines.map((l) => l.label));
+ok(pq.lines.some((l) => /Declared Value Protection/.test(l.label)), '3: Paloma lines include a protection line', pq.lines.map((l) => l.label));
 ok(Math.abs(pq.total - (pq.delivery + pq.protectionAmount)) < 0.02, '3: Paloma total = discounted delivery + unmultiplied protection', pq);
 const palNoVal = PAL.validate({ ...palBody, items: [{ ...palItem, value: '' }] });
 ok(palNoVal.some((e) => /declared value/i.test(e)), '3: Paloma validate requires a declared value', palNoVal);

@@ -316,7 +316,7 @@ function addFromCatalog(key) {
   else S.items.push({ uid: uid++, name: c.name, kind: c.kind, qty: 1, catalogId: key, thumb: c.id || '', dims: c.dims, w: '', h: '' });
   itemsChanged(true);
 }
-const VALUE_PROTECTION_LINE = "Declared value protection: 1% of this piece's declared value";
+const VALUE_PROTECTION_LINE = "Declared Value Protection: 1% of this piece's declared value";
 // Panels that travel and hang separately are one artwork: the customer gives its value once and each panel carries an even share (never the whole value times the count).
 const panelTotal = (i) => !!(i && i.custom && i.multiCheck && i.multiCheck.kind === 'panels' && i.multiCheck.choice === 'split' && (i.qty || 1) > 1);
 const syncPanelValue = (i) => { if (!panelTotal(i)) return; const t = num(i.valueTotal); i.value = t > 0 ? String(Math.round((t / i.qty) * 100) / 100) : ''; };

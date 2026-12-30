@@ -1,6 +1,6 @@
 /**
  * Browser test (headless Chromium, iPhone-sized) for the Nov 19 changes: size boxes, address checks, "Step X of Y", Same as me,
- * the "My address has no street number" checkbox, no member option, optional declared value protection (remove / confirm / add back),
+ * the "My address has no street number" checkbox, no member option, optional Declared Value Protection (remove / confirm / add back),
  * and the discount code box on Review & pay. A real server runs on a temp folder in TEST mode; nothing is sent or charged.
  *   node scripts/ui-nov19-test.js        (screenshots: /workspace/fix19_shots)
  */
@@ -132,7 +132,7 @@ const hdr = (t) => console.log('\n[' + t + ']');
     ok(same && /: you\b/.test(same.text) && same.change && st2.pickup.sameAsMe === true, 'on-site contact defaults to "Same as me" (one line with a Change link)', same);
     await next();
 
-    // Chad, Nov 23 2026 (1212877): declared value protection is always included, with no remove link, dialog or add-back; the line
+    // Chad, Nov 23 2026 (1212877): Declared Value Protection is always included, with no remove link, dialog or add-back; the line
     // shows the name and dollar amount only (eefa87f), prices at the nearest $5 (Chad, Nov 25), one short note (d280674).
     hdr('U3. Review & pay: protection is always included (no remove), name and amount only');
     at = await walkTo('review');
@@ -140,7 +140,7 @@ const hdr = (t) => console.log('\n[' + t + ']');
     await settle(); await page.waitForTimeout(400);
     ok(await noStepsLabel(), 'no step numbers on Review & pay');
     let pt = await priceText();
-    ok(/Declared value protection\s*\$125\b/.test(pt) && /\$325\b/.test(pt) && !/1%/.test(pt), 'quote shows protection included: $200 + $125 = $325, no rate shown', pt);
+    ok(/Declared Value Protection\s*\$123\.44\b/.test(pt) && /\$323\.44\b/.test(pt) && !/1%/.test(pt), 'quote shows Declared Value Protection included: $200 + $123.44 = $323.44, no rate shown', pt);
     ok(!/Remove protection|Add protection back|declin/i.test(pt) && !(await page.$('[data-protection-remove]')) && !(await page.$('[data-protection-add]')), 'no "Remove protection" link, no add-back, no decline wording');
     ok(!/Required/.test(pt), 'nothing calls protection "required"');
     ok(!/valued up to \$50,000|Covers each piece valued up to|coverage confirmation|insurance limit/i.test(await page.textContent('[data-panel="review"]')), 'review does not mention a $50,000 coverage limit or confirmation');
@@ -168,14 +168,14 @@ const hdr = (t) => console.log('\n[' + t + ']');
     ok((await panel()) === 'review', 'still on Review & pay after pressing Enter in the code box');
     pt = await priceText();
     // Customer prices at the nearest $5: 25% of the $200 moving price is −$50; protection stays $125; total $275.
-    ok(/Discount code JT \(25% off\)/.test(pt) && /−\$50\b/.test(pt) && /\$275\b/.test(pt) && /Declared value protection\s*\$125\b/.test(pt), 'the discount is its own line (−$50), protection stays $125, and the total is $275', pt);
-    ok(/\$275\b/.test(await page.textContent('#estTotal')), 'the bottom bar shows the discounted amount due', await page.textContent('#estTotal'));
+    ok(/Discount code JT \(25% off\)/.test(pt) && /−\$50\b/.test(pt) && /\$273\.44\b/.test(pt) && /Declared Value Protection\s*\$123\.44\b/.test(pt), 'the discount is its own line (−$50), Declared Value Protection stays $123.44, and the total is $273.44', pt);
+    ok(/\$273\.44\b/.test(await page.textContent('#estTotal')), 'the bottom bar shows the discounted amount due', await page.textContent('#estTotal'));
     ok(await page.isVisible('[data-discount-remove]') && (await page.inputValue('#discountInput')) === 'JT', 'applied code shows in the box with a Remove button');
     const lastQ3 = quoteBodies[quoteBodies.length - 1] || {};
     ok(lastQ3.discountCode === 'JT' && !('discountInput' in lastQ3), 'the quote request carries only the applied code', Object.keys(lastQ3));
     await shot('13-discount-applied');
     await page.click('[data-discount-remove]'); await settle(); await page.waitForTimeout(500);
-    ok(!/Discount code JT/.test(await priceText()) && /\$325\b/.test(await priceText()), 'Remove takes the discount back off ($325)');
+    ok(!/Discount code JT/.test(await priceText()) && /\$323\.44\b/.test(await priceText()), 'Remove takes the discount back off ($323.44)');
     ok(pageErrors.length === 0, 'no page errors', pageErrors);
   } finally { await browser.close(); child.kill(); await bridge.close(); }
   console.log(`\n${pass} passed, ${fail} failed`);

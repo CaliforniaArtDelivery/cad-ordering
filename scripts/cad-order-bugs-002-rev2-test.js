@@ -68,10 +68,10 @@ ok(PS.unpaidBalance({ payment: { status: 'failed' }, quote: { dueNow: 1500, tota
 
 // ---------- 3. Paloma / mixed-cart protection at $50,000 and $50,000.01 ----------
 const q50 = quote(base({ items: [painting({ value: 50000, description: 'At cap' })] }));
-ok(q50.protection && q50.protection.amount === 500 && q50.lines.some((l) => /Declared value protection/.test(l.label) && l.amount === 500),
+ok(q50.protection && q50.protection.amount === 500 && q50.lines.some((l) => /Declared Value Protection/.test(l.label) && l.amount === 500),
   '3: exactly $50,000 is protected at 1% with a protection line', q50.protection);
 const q01 = quote(base({ items: [painting({ value: 50000.01, description: 'Over cap' })] }));
-ok(!q01.protection && !q01.lines.some((l) => /Declared value protection/.test(l.label)),
+ok(!q01.protection && !q01.lines.some((l) => /Declared Value Protection/.test(l.label)),
   '3: $50,000.01 is not shown as protected; over-limit rule folds the 1% high-value charge into the piece price', q01.lines);
 ok(q01.lines.some((l) => l.amount === 700), '3: over-limit piece price is transport + 1%', q01.lines);
 const mix = quote(base({ items: [painting({ value: 50000, description: 'Cap' }), painting({ value: 50000.01, description: 'Over' })] }));
@@ -86,7 +86,7 @@ try {
   const p01 = PAL.partnerQuote({ placedBy: { name: 'Arnie' }, pickupLocation: 'salinas', payer: 'client', items: palItems(50000.01), delivery: { name: 'A', street: emery.street, city: emery.city, state: 'CA', zip: emery.zip, phone: '4155550100', email: 'a@example.com' }, access: { mode: 'ground' } });
   ok(p50.protectionAmount === 500 || (p50.protection && p50.protection.amount === 500) || (p50.lines || []).some((l) => /protection/i.test(l.label) && l.amount === 500),
     "3: Paloma $50,000 includes 1% protection", p50.protectionAmount || p50.protection);
-  ok(!(p01.lines || []).some((l) => /Declared value protection/.test(l.label)) && !(p01.protectionAmount > 0 && p01.protection && p01.protection.pieces && p01.protection.pieces.some((x) => x.value > 50000)),
+  ok(!(p01.lines || []).some((l) => /Declared Value Protection/.test(l.label)) && !(p01.protectionAmount > 0 && p01.protection && p01.protection.pieces && p01.protection.pieces.some((x) => x.value > 50000)),
     "3: Paloma $50,000.01 is not shown as protected", { protectionAmount: p01.protectionAmount, lines: (p01.lines || []).map((l) => l.label) });
 } catch (e) {
   ok(false, '3: Paloma partnerQuote threw', e.message);

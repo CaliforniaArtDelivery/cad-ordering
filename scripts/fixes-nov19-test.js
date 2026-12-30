@@ -30,15 +30,15 @@ hdr('1. Rush: only the moving price is multiplied');
   const r = quote(order([art(12344)], { rush: true }));
   console.log(`  rush firm total now: $${r.total} (no 1.5×–2× range)`);
   ok(r.paymentPlan === 'quote' && !r.quoteRange && near(r.total, 323.44) && r.dueNow === 0, 'rush: one firm $323.44 total, nothing charged until authorized', { plan: r.paymentPlan, total: r.total, range: r.quoteRange });
-  ok(near(r.total, 323.44) && r.lines.some((l) => /protection/.test(l.label) && near(l.amount, 123.44)), 'the protection line is still exactly 1% of declared value, unmultiplied');
+  ok(near(r.total, 323.44) && r.lines.some((l) => /Declared Value Protection/.test(l.label) && near(l.amount, 123.44)), 'the Declared Value Protection line is still exactly 1% of declared value, unmultiplied');
   // Dedicated trips are priced and paid online since Chad's Nov 25 2026 rule (1a156ed, t2069u-t2075u): one exact price = the regular
   // moving price + the internal dedicated fee (lib/dedicated-fee). No 1.5x-2x range any more; protection still stays unmultiplied.
   const dOrder = order([art(12344)], { dedicated: true });
   const d = quote(dOrder);
   const dFee = require('../lib/dedicated-fee').fees(dOrder).fee;
-  ok(d.paymentPlan !== 'quote' && !d.quoteRange && dFee > 0 && near(d.total, 200 + dFee + 123.44) && d.lines.some((l) => /protection/.test(l.label) && near(l.amount, 123.44)), 'dedicated trip: one exact price ($200 + dedicated fee + $123.44 protection, unmultiplied), payable online', { plan: d.paymentPlan, total: d.total, fee: dFee });
+  ok(d.paymentPlan !== 'quote' && !d.quoteRange && dFee > 0 && near(d.total, 200 + dFee + 123.44) && d.lines.some((l) => /Declared Value Protection/.test(l.label) && near(l.amount, 123.44)), 'dedicated trip: one exact price ($200 + dedicated fee + $123.44 Declared Value Protection, unmultiplied), payable online', { plan: d.paymentPlan, total: d.total, fee: dFee });
   const two = quote(order([art(12344), art(5000)], { rush: true }));
-  const twoProt = two.lines.filter((l) => /protection/.test(l.label)).reduce((s, l) => s + l.amount, 0);
+  const twoProt = two.lines.filter((l) => /Declared Value Protection/.test(l.label)).reduce((s, l) => s + l.amount, 0);
   ok(!two.quoteRange && near(twoProt, 123.44 + 50) && near(two.total, quote(order([art(12344), art(5000)])).total), 'two pieces: both protection lines stay unmultiplied on the firm rush total', { total: two.total, prot: twoProt });
 
   // Over $50,000: high-value % of value is folded into the piece price; only the moving part is multiplied.
@@ -158,7 +158,7 @@ hdr('3d. I2: the high-value charge is never silently dropped; the rush base neve
 hdr('3v3. Atlas v3: the folded high-value charge only ever attaches to an eligible service line (allowlist)');
 {
   const { pickFoldTarget, isFoldEligible, FOLD_ELIGIBLE_KINDS } = require('../lib/pricing');
-  const prot = { label: 'Declared value protection', amount: 400, kind: 'protection' };
+  const prot = { label: 'Declared Value Protection', amount: 400, kind: 'protection' };
   const disc = { label: 'Discount code JT (25% off)', amount: -250, kind: 'discount' };
   const posDisc = { label: 'weird positive discount', amount: 50, kind: 'discount' };
   const vcOnly = { label: 'value charge only', amount: 450, valueCharge: 450, kind: 'service' };
@@ -193,7 +193,7 @@ hdr('3v3. Atlas v3: the folded high-value charge only ever attaches to an eligib
 
 // Superseded rule: protection was optional on Nov 19; since Chad's Nov 23 2026 booking rule (1212877) it is always included on
 // pieces up to $50,000, with no opt-out (not even an explicit protectionDeclined = true), and the line shows the name only (eefa87f).
-hdr('3e. Declared value protection: always included, no opt-out (Chad, Nov 23)');
+hdr('3e. Declared Value Protection: always included, no opt-out (Chad, Nov 23)');
 {
   const base = quote(order([art(12344)]));
   ok(base.protection && near(base.protection.amount, 123.44) && base.protectionOption.declined === false && !base.protectionDeclined, 'default: included');
@@ -203,14 +203,14 @@ hdr('3e. Declared value protection: always included, no opt-out (Chad, Nov 23)')
   const decRush = quote(order([art(12344)], { protectionDeclined: true, rush: true }));
   ok(!decRush.quoteRange && near(decRush.total, 323.44) && near(decRush.protection.amount, 123.44), 'rush with the flag: protection still added once on the firm $323.44 total', { total: decRush.total, prot: decRush.protection && decRush.protection.amount });
   const multi = quote(order([art(12344), art(5000)], { protectionDeclined: true }));
-  ok(multi.lines.filter((l) => /^Declared value protection — Piece [12] /.test(l.label)).length === 2, 'every piece up to $50,000 keeps its protection line');
+  ok(multi.lines.filter((l) => /^Declared Value Protection — Piece [12] /.test(l.label)).length === 2, 'every piece up to $50,000 keeps its protection line');
   const big = quote(order([art(60000)], { protectionDeclined: true }));
   const bigDef = quote(order([art(60000)]));
   ok(big.protectionOption === null && big.total === bigDef.total && !big.protectionDeclined && !big.lines.some((l) => /protection|0\.75|value/i.test(l.label)) && !JSON.stringify(big.notes).match(/0\.75|protection/i), 'over-$50k piece: unchanged by the flag, no protection line, no 0.75% wording anywhere');
   const mix = quote(order([art(12344), art(60000)], { protectionDeclined: true }));
   ok(near(mix.total, quote(order([art(12344), art(60000)])).total), 'mixed order: the flag changes nothing');
   ok(quote(order([art(12344)], { service: 'crating_shipping', protectionDeclined: true })).protectionOption == null, 'shipping quotes have no protection line');
-  ok(base.lines.find((l) => /protection/i.test(l.label)).label === 'Declared value protection', 'the line shows the name only: no "Required", no rate (eefa87f)', base.lines.map((l) => l.label));
+  ok(base.lines.find((l) => /protection/i.test(l.label)).label === 'Declared Value Protection', 'the line shows the name only: no "Required", no rate (eefa87f)', base.lines.map((l) => l.label));
 }
 
 hdr('3f. Member rate removed from the public site');

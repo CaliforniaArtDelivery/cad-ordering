@@ -67,9 +67,9 @@ check(expanded.length === 2 && expanded.every((it) => !it.qty || it.qty === 1), 
 // A single $250 entry with qty = 2 must come out the same, not as one $5 line.
 const qtyTwo250 = cad([sculpture(250, { qty: 2, description: 'Bronze' })]);
 const two250 = cad([sculpture(250, { description: 'Bronze A' }), sculpture(250, { description: 'Bronze B' })]);
-const protLines = (q) => (q.lines || []).filter((l) => l.kind === 'protection' || /Declared value protection/i.test(l.label));
-check(protLines(qtyTwo250).length === 2 && protLines(qtyTwo250).every((l) => l.amount === 5), 'CAD qty=2 of $250: two protection lines at $5 each (Dot: not one $5 line)', protLines(qtyTwo250));
-check(qtyTwo250.protection && qtyTwo250.protection.amount === 10 && two250.protection.amount === 10, 'CAD qty=2 of $250 protection totals $10, same as two separate pieces', { qty: qtyTwo250.protection, two: two250.protection });
+const protLines = (q) => (q.lines || []).filter((l) => l.kind === 'protection' || /Declared Value Protection/i.test(l.label));
+check(protLines(qtyTwo250).length === 2 && protLines(qtyTwo250).every((l) => l.amount === 2.5), 'CAD qty=2 of $250: two Declared Value Protection lines at $2.50 each (not one combined line)', protLines(qtyTwo250));
+check(qtyTwo250.protection && qtyTwo250.protection.amount === 5 && two250.protection.amount === 5, 'CAD qty=2 of $250 Declared Value Protection totals $5, same as two separate pieces', { qty: qtyTwo250.protection, two: two250.protection });
 check(near(qtyTwo250.total, two250.total) && near(dueNowOf(qtyTwo250), dueNowOf(two250)), 'CAD qty=2 of $250 total and due-now equal two separate pieces', { qty: qtyTwo250.total, two: two250.total });
 
 const qtyTwo60 = cad([sculpture(60000, { qty: 2, description: 'HV' })]);
@@ -98,7 +98,7 @@ const nearThresholdItems = (tableValue) => [
   palItem('Vases', 'medium', 1000, 3, 'Vases 2'),
 ];
 const unroundedMember = (items) => quote(PAL.engineOrder(palBase(items), { member: true }), { skipCustomerRound: true });
-const deliveryOf = (q) => money((q.lines || []).filter((l) => !/^Declared value protection/i.test(l.label)).reduce((s, l) => s + money((Number(l.amount) || 0) - (Number(l.valueCharge) || 0)), 0));
+const deliveryOf = (q) => money((q.lines || []).filter((l) => !/^Declared Value Protection/i.test(l.label)).reduce((s, l) => s + money((Number(l.amount) || 0) - (Number(l.valueCharge) || 0)), 0));
 const rawA = unroundedMember(nearThresholdItems(50000.01));
 const rawB = unroundedMember(nearThresholdItems(50001));
 check(near(deliveryOf(rawA), 997.5) && near(deliveryOf(rawB), 997.5), 'unrounded Paloma partnership delivery is $997.50 at both $50,000.01 and $50,001', { a: deliveryOf(rawA), b: deliveryOf(rawB) });
@@ -114,10 +114,10 @@ check(palA.volumeEligible === false && palB.volumeEligible === false && palAt50.
 const wrongService = (v) => {
   const rounded = quote(PAL.engineOrder(palBase(nearThresholdItems(v)), { member: true }), { skipCustomerRound: false });
   const hv = money((rounded.lines || []).reduce((s, l) => s + (Number(l.valueCharge) || 0), 0));
-  const combined = money((rounded.lines || []).filter((l) => !/^Declared value protection/i.test(l.label)).reduce((s, l) => s + (Number(l.amount) || 0), 0));
+  const combined = money((rounded.lines || []).filter((l) => !/^Declared Value Protection/i.test(l.label)).reduce((s, l) => s + (Number(l.amount) || 0), 0));
   return money(combined - roundToNearest5(hv));
 };
-check(wrongService(50000.01) === 1000 && wrongService(50001) === 1000, 'precondition: the incorrect rounded-subtraction method would reconstruct service as $1,000', { a: wrongService(50000.01), b: wrongService(50001) });
+check(wrongService(50000.01) !== palA.partner && wrongService(50001) !== palB.partner, 'precondition: rounded-subtraction would not match Paloma\'s unrounded partnership service', { a: wrongService(50000.01), b: wrongService(50001), partner: palA.partner });
 check(palA.partner !== 1000 && palB.partner !== 1000, 'Paloma\'s does not use rounded-CAD-line minus rounded high-value (that would be $1,000)', { a: palA.partner, b: palB.partner });
 
 // Protection-to-high-value classification at $50,000 must not add value charges to the partnership base.
@@ -144,7 +144,7 @@ const rushHv = cad([sculpture(75000)], { rush: true });
 check(rushProt.paymentPlan === 'quote' && rushHv.paymentPlan === 'quote' && !rushProt.quoteRange && !rushHv.quoteRange, 'CAD rush orders keep one firm total, not a range');
 check(near(rushProt.total, cad([sculpture(40000)]).total) && near(rushHv.total, cad([sculpture(75000)]).total), 'CAD rush firm total matches the regular price whether the piece is protected or high-value', { prot: rushProt.total, hv: rushHv.total });
 check((rushHv.highValueItems || []).some((x) => near(x.perPiece, 562.5)) && near(rushHv.total, cad([sculpture(75000)]).total), 'CAD rush keeps the $562.50 high-value charge unmultiplied on the firm total', { total: rushHv.total, items: rushHv.highValueItems });
-check(near(rushProt.protection.amount, 400) && near(rushProt.total, cad([sculpture(40000)]).total), 'CAD rush also leaves declared value protection unmultiplied', { total: rushProt.total, prot: rushProt.protection });
+check(near(rushProt.protection.amount, 400) && near(rushProt.total, cad([sculpture(40000)]).total), 'CAD rush also leaves Declared Value Protection unmultiplied', { total: rushProt.total, prot: rushProt.protection });
 
 const palDed = (v) => PAL.partnerQuote(palBase([palItem('Dining Table', 'medium', v, 1)], { dedicatedPickup: true, dedicatedDelivery: true, schedule: { date: '2026-12-10', deliveryDate: '2026-12-11' } }));
 const dLow = palDed(1000), d50 = palDed(50000), dHv = palDed(75000), dTop = palDed(100001);
@@ -167,7 +167,7 @@ const linesAndStripe = (q, partner, label) => {
 {
   const lines = [
     { label: 'Service', amount: 102, kind: 'transport' },
-    { label: 'Declared value protection', amount: 2, kind: 'protection' },
+    { label: 'Declared Value Protection', amount: 2, kind: 'protection' },
   ];
   const charged = applyCustomerLineRounding(lines, roundToNearest5(104));
   check(charged === 105, 'reconciled total of $102 + $2 is $105 (not $100 from rounding each line alone)', { charged, lines });

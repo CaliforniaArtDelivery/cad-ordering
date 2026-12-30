@@ -206,7 +206,7 @@ exports.uiTests = async (H) => {
     ok(!(await blocked()), 'all 30 complete: Next allowed');
     const q = await freshQuoteMatches('30 pieces');
     ok(q.total === 8325 && (await page.textContent('#estTotal')).trim() === '$8,325', '30 × 72×60 painting at $12,000 = $8,325 ($1,725 + $3,000 + $3,600)', q.total);
-    ok(q.lines.filter((l) => /^Declared value protection — Piece/.test(l.label)).length === 30, 'quote has 30 per-piece protection lines');
+    ok(q.lines.filter((l) => /^Declared Value Protection — Piece/.test(l.label)).length === 30, 'quote has 30 per-piece protection lines');
     ok((await overflow()) <= 0, 'list of 30 pieces has no sideways scroll at 390px', await overflow());
     await shot('07-thirty-pieces-list');
     // keep the pieces list light: the Quick edit block is collapsed by default
@@ -234,7 +234,7 @@ exports.uiTests = async (H) => {
     const q = await freshQuoteMatches('after editing Piece 7');
     // 1725 + 3000 + 0.75% of $60,000 built into Piece 7 ($450) + 29 × 120
     ok(near(q.total, 1725 + 3000 + 450 + 29 * 120) && near(q.total, 8655), 'total = $8,655 by hand: $1,725 + $3,000 + $450 built into Piece 7 (0.75% of $60,000) + 29 × $120', q.total);
-    ok(q.lines.filter((l) => /^Declared value protection/.test(l.label)).length === 29 && !q.lines.some((l) => /Piece 7 .*protection|protection.*Piece 7 /.test(l.label)), 'Piece 7 ($60,000) lost its protection line; 29 remain');
+    ok(q.lines.filter((l) => /^Declared Value Protection/.test(l.label)).length === 29 && !q.lines.some((l) => /Piece 7 .*protection|protection.*Piece 7 /.test(l.label)), 'Piece 7 ($60,000) lost its protection line; 29 remain');
     await page.waitForTimeout(150);
     const t7 = await page.textContent('[data-piece-row="6"] .pc-title');
     ok(t7 === 'Piece 7 — Large canvas', 'list title follows the edit (Piece 7 — Large canvas)', t7);
@@ -359,7 +359,7 @@ exports.uiTests = async (H) => {
   {
     const q = await freshQuoteMatches('three values');
     const p = (q.protection || {}).pieces || [];
-    ok(p.map((x) => x.piece).join() === '1,2' && p[0].amount === 500 && p[1].amount === 500, '$49,999 → $499.99 shown as $500 (nearest $5, Chad Nov 25) and $50,000 → $500 protection; $50,001 → none', p);
+    ok(p.map((x) => x.piece).join() === '1,2' && p[0].amount === 499.99 && p[1].amount === 500, '$49,999 → exact $499.99 and $50,000 → $500 Declared Value Protection; $50,001 → none', p);
     ok(q.highValueItems.length === 1 && q.highValueItems[0].index === 2, 'only Piece 3 ($50,001) is a high-value piece');
     ok(!q.notes.some((n) => /50,000/.test(n)) && !q.lines.some((l) => /Piece 3.*protection/i.test(l.label)), 'no over-$50,000 note and no protection line for Piece 3');
     ok(/Piece 1 — Under/.test(await page.textContent('[data-piece-row="0"]')) && !/Needs details/.test(await page.textContent('[data-panel="pieces-more"]')), 'list is complete: three pieces, none incomplete');
@@ -377,7 +377,7 @@ exports.uiTests = async (H) => {
     ok((await page.locator('[data-review-piece]').count()) === 3 && /Piece 1 — Under/.test(txt) && /Piece 2 — Exactly/.test(txt) && /Piece 3 — Over/.test(txt), 'review lists Piece 1 — Under, Piece 2 — Exactly, Piece 3 — Over on separate rows');
     ok((await page.locator('[data-review-piece] [data-goto]').count()) === 3, 'each piece row has an Edit link');
     // Protection is shown by name and dollar amount only, no rate (eefa87f), at the nearest $5 (Chad, Nov 25 2026).
-    ok(/Declared value protection — Piece 1 \(Under\)\s*\$500/.test(txt) && /Declared value protection — Piece 2 \(Exactly\)\s*\$500/.test(txt) && !/Piece 3 \(Over\)[^$]*protection|protection — Piece 3/i.test(txt) && !/1(?:\.5)?%/.test(txt), 'price lines: protection for Piece 1 and Piece 2, none for Piece 3');
+    ok(/Declared Value Protection — Piece 1 \(Under\)\s*\$499\.99/.test(txt) && /Declared Value Protection — Piece 2 \(Exactly\)\s*\$500/.test(txt) && !/Piece 3 \(Over\)[^$]*protection|protection — Piece 3/i.test(txt) && !/1(?:\.5)?%/.test(txt), 'price lines: Declared Value Protection for Piece 1 and Piece 2, none for Piece 3');
     // Chad, Nov 29 2026 (t2145u): a piece's declared value may still read $50,000; never name a coverage limit or confirmation.
     const txtNoValues = txt.replace(/ · \$50,000 · /g, ' · ');
     ok(!/valued up to \$50,000|Covers each piece valued up to|coverage confirmation|insurance limit/i.test(txt) && !/\$50,000/.test(txtNoValues), 'review does not mention a $50,000 coverage limit or confirmation', (txt.match(/[^.]{0,80}\$50,000[^.]{0,40}/g) || []));

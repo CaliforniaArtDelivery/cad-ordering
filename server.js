@@ -253,8 +253,11 @@ app.get('/api/config', (_, res) => res.json({
 }));
 app.post('/api/upload', upload.array('photos', 10), (req, res) => res.json({ files: (req.files || []).map((f) => `/uploads/${f.filename}`) }));
 app.post('/api/quote', async (req, res) => {
+  const problem = require('./lib/quote-validate').quoteRequestProblem(req.body);
+  if (problem) return res.status(400).json({ error: problem, validation: true });
   try { await require('./lib/dedicated-fee').prefetch(req.body); } catch (_) { /* dedicated fallback estimate */ }
   const q = quote(req.body);
+  require('./lib/quote-validate').applyRouteQuoteGate(req.body, q);
   const u = installUpsell(req.body);
   if (u && u.show) q.installUpsell = { amount: u.amount, asLittle: !!u.asLittle };
   // Chad t2486u: remember the latest price this draft was shown, for the ABANDONED CART tab.
@@ -397,6 +400,7 @@ app.post('/api/time-windows', (req, res) => {
 const teamFreeLive = (o) => !!(o && o.discountCode && DISCOUNTS.isTeamFreeLive(o.discountCode));
 function holdSlots(order, link) {
   if (teamFreeLive(order)) return { ok: true, teamFreeLive: true };
+  if (order && order.qaChecker === true) return { ok: true, qaChecker: true };
   const svc = SERVICES[order.service] || {};
   const need = {};
   const add = (iso) => { if (iso) need[iso] = (need[iso] || 0) + 1; };
@@ -417,6 +421,7 @@ const RULES = require('./lib/date-guard-rules');
 const DEDICATED = require('./lib/dedicated-fee');
 // Instant heads-up to the CAD inbox (through the schedule bridge). Never blocks or fails an order.
 const teamAlert = async (subject, body, o, opts = {}) => {
+  if (o && o.qaChecker === true) return { ok: true, skipped: 'qa-checker' };
   const testAlert = o ? require('./lib/schedule').isTestOrder(o) : TEST_MODE;
   const subj = (testAlert && !opts.noPrefix ? '[TEST SITE] ' : '') + subject; // opts.noPrefix: the subject must read exactly as written (POSSIBLE REAL CLIENT alerts)
   try {
@@ -776,6 +781,7 @@ const payerCopy = (o) => (!o.partnerOrder && o.payer === 'other' && o.payerOther
 app.post('/api/orders', alertFlaggedOrders, async (req, res) => {
   const b = req.body;
   if (staffTestFrom(req, b) === 'invalid') return refuseStaffInvalid(res);
+  if (QA_CHECKER.fromRequest(req, b) === 'invalid') return res.status(403).json({ error: QA_CHECKER.INVALID_MSG, qaCheckerInvalid: true });
   try { if (b && CADMulti.needsHold(multiChecksFrom(b, 'Piece'))) b.quoteOnly = true; } catch (_) { /* ignore */ } // never charged for an unconfirmed piece count
   try { if (b && TRAILER.orderNeedsCustomQuote(b)) b.quoteOnly = true; } catch (_) { /* ignore */ } // trailer clearance: custom quote, never instant checkout
   // Shipping is for destinations outside California (QA audit Nov 22): a CA-to-CA job booked as Shipping is refused with a clear way forward.
@@ -812,6 +818,7 @@ app.post('/api/orders', alertFlaggedOrders, async (req, res) => {
     fingerprint: fp,
     ...(GUARDS.isQa(b) ? { qa: true } : {}), // QA marker kept on the order: it can never be paid through a LIVE checkout
     ...(b.staffTest === true ? { staffTest: true } : {}), // server-verified staff test link only (staffTestFrom)
+    ...(b.qaChecker === true ? { qaChecker: true, test: true } : {}), // server-verified QA checker token only
     status: special ? 'pending_approval' : 'awaiting_payment',
     service: svcKey, serviceLabel: SERVICES[svcKey].label,
     ...(outOfState ? { requestedService: b.service, outOfState: true } : {}),
@@ -868,8 +875,8 @@ app.post('/api/orders', alertFlaggedOrders, async (req, res) => {
       update(order.id, (x) => { x.emailDelivery = [...(x.emailDelivery || []), { to, kind: 'request_received', ok: !!r.ok, error: r.ok ? undefined : r.error, at: new Date().toISOString() }]; });
       if (!r.ok && sheetSync.configured()) teamAlert(`REQUEST EMAIL FAILED for ${order.id}`, `The request-received email to ${to} did not send: ${r.error}. Please send it by hand.`);
     };
-    if (/\S+@\S+\.\S+/.test((order.contact && order.contact.email) || '') && !(order.partnerOrder && isPartnerAddress(order.contact.email))) deliverReq(String(order.contact.email).trim(), false).catch(() => {});
-    if (pc) deliverReq(pc.to, true).catch(() => {});
+    if (order.qaChecker !== true && /\S+@\S+\.\S+/.test((order.contact && order.contact.email) || '') && !(order.partnerOrder && isPartnerAddress(order.contact.email))) deliverReq(String(order.contact.email).trim(), false).catch(() => {});
+    if (order.qaChecker !== true && pc) deliverReq(pc.to, true).catch(() => {});
   } else {
     draftSubmitted(order, b);
   }
@@ -895,6 +902,7 @@ function palReceiptLines(q) {
 function sendConfirmationEmails(id) {
   const o = findOrder(id);
   if (!o || o.emails.find((e) => e.kind === 'confirmation')) return;
+  if (o.qaChecker === true) return;
   const sent = email.send('confirmation', o);
   update(id, (x) => x.emails.push(sent));
   const pc = payerCopy(o);
@@ -975,6 +983,7 @@ async function stripeCustomerFor(order, saveMethod) {
 
 app.post('/api/orders/:id/pay', async (req, res) => {
   if (carriesStaffToken(req, req.body) && !GUARDS.staffTokenOk(String((req.body || {}).staffTestToken != null ? req.body.staffTestToken : req.get('x-cad-staff-test') || ''))) return refuseStaffInvalid(res);
+  if (QA_CHECKER.carriesToken(req, req.body || {}) && !QA_CHECKER.tokenOk(String((req.body || {}).qaCheckerToken != null ? req.body.qaCheckerToken : req.get('x-cad-qa-checker') || ''))) return res.status(403).json({ error: QA_CHECKER.INVALID_MSG, qaCheckerInvalid: true });
   const o = findOrder(req.params.id);
   if (!o) return res.status(404).json({ error: 'not found' });
   if (o.status === 'pending_approval') return res.status(400).json({ error: 'This order is awaiting a CAD quote. Payment opens after approval.' });
@@ -1136,6 +1145,7 @@ app.post('/api/staff-test/check', (req, res) => {
 // Whatever the client sent as staffTest is overwritten; the token itself is never stored. Unset STAFF_TEST_TOKEN = no staff tests.
 // Dot's N10 review: a request that CARRIES a staff token (body staffTestToken, or header x-cad-staff-test) that fails the check is
 // refused (403, nothing created or charged); it is never quietly turned into a real order. No token at all = a normal real order.
+const QA_CHECKER = require('./lib/qa-checker');
 const STAFF_INVALID_MSG = 'Test link invalid or expired. No order was placed.';
 const carriesStaffToken = (req, b) => (b && typeof b === 'object' && Object.prototype.hasOwnProperty.call(b, 'staffTestToken')) || req.get('x-cad-staff-test') != null;
 function staffTestFrom(req, b) {
@@ -1160,6 +1170,7 @@ async function possibleRealClientAlert(ord, stage, attempt = 0) {
     if (!LIVE.on() || !ord || !ord.id) return;
     const cur = findOrder(ord.id);
     const kind = cur && TESTCAP.classify(cur);
+    if (cur && cur.qaChecker === true) return; // automated QA checker: no team alerts
     if (!kind) return; // nothing flagged, nothing suspicious
     if (attempt === 0 && cur.testCaptureAlert) return; // already sent, or already being retried: one alert per order
     const a = TESTCAP.buildAlert(cur, { stage, kind });
@@ -1428,6 +1439,7 @@ app.post('/api/palomas/availability', async (req, res) => {
 app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
   const b = req.body || {};
   if (staffTestFrom(req, b) === 'invalid') return refuseStaffInvalid(res);
+  if (QA_CHECKER.fromRequest(req, b) === 'invalid') return res.status(403).json({ error: QA_CHECKER.INVALID_MSG, qaCheckerInvalid: true });
   try { if (CADMulti.needsHold(multiChecksFrom(b, 'Item'))) b.quoteOnly = true; } catch (_) { /* ignore */ }
   if (!b.delivery || typeof b.delivery !== 'object') b.delivery = {};
   b.items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && typeof x === 'object');
@@ -1484,6 +1496,7 @@ app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
     id: newOrderId(load()), createdAt: new Date().toISOString(), fingerprint: fp,
     ...(GUARDS.isQa(b) ? { qa: true } : {}), // QA marker kept on the order: never paid through a LIVE checkout
     ...(b.staffTest === true ? { staffTest: true } : {}), // server-verified staff test link only (staffTestFrom)
+    ...(b.qaChecker === true ? { qaChecker: true, test: true } : {}),
     crating: false, rush: false,
     dedicated: !customDate && !!(b.dedicatedPickup || b.dedicatedDelivery),
     dedicatedPickup: !customDate && !!b.dedicatedPickup,
@@ -1608,7 +1621,8 @@ app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
     update(order.id, (x) => x.emails.push(sent));
     // Really send it (Chad t2257u), to the client only, through the CAD Google account. The staff screen says "emailed" only on success.
     const to = String((order.contact && order.contact.email) || '').trim();
-    if (!/\S+@\S+\.\S+/.test(to) || isPartnerAddress(to)) linkEmail = { ok: false, error: 'no client email' };
+    if (order.qaChecker === true) linkEmail = { ok: true, skipped: 'qa-checker' };
+    else if (!/\S+@\S+\.\S+/.test(to) || isPartnerAddress(to)) linkEmail = { ok: false, error: 'no client email' };
     else {
       const cur = findOrder(order.id);
       const { subject, body } = email.paymentLinkText(cur);

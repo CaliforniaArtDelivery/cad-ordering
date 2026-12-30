@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+/**
+ * Dec 30, 2026 QA checker fixes: exact Declared Value Protection, wording, custom-quote UI,
+ * /api/quote validation, Eureka / SoCal-week routing, and the secret QA checker path.
+ *   node scripts/qa-dec30-fixes-test.js
+ */
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { quote } = require('../lib/pricing');
+const sched = require('../lib/scheduling');
+const zones = require('../public/zones');
+
+let pass = 0, fail = 0;
+const ok = (c, m, extra) => { if (c) { pass++; console.log('  ok  :', m); } else { fail++; console.log('  FAIL:', m, extra !== undefined ? JSON.stringify(extra).slice(0, 500) : ''); } };
+const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.006;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const paint = (value, extra = {}) => ({ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value, description: 'Canvas', ...extra });
+const stop = (city, zip, street = '1 Main St') => ({ street, city, state: 'CA', zip, contactName: 'Pat', contactPhone: '415-555-0100', contactRole: 'Homeowner', accessMode: 'ground', fits: 'yes' });
+
+console.log('\n[1] Declared Value Protection is exact 1% of each piece');
+{
+  const a = quote({ service: 'pickup_delivery', items: [paint(250)] });
+  ok(a.protection && a.protection.amount === 2.5 && a.lines.some((l) => l.kind === 'protection' && l.amount === 2.5) && a.total === 202.5, '$250 → $2.50 Declared Value Protection, total $202.50', { prot: a.protection, total: a.total });
+  const b = quote({ service: 'pickup_delivery', items: [paint(749)] });
+  ok(b.protection && b.protection.amount === 7.49 && b.total === 207.49, '$749 → $7.49 Declared Value Protection, total $207.49', { prot: b.protection, total: b.total });
+  const ten = quote({ service: 'pickup_delivery', items: Array.from({ length: 10 }, (_, i) => paint(40000, { description: 'P' + (i + 1) })) });
+  ok(ten.protection && ten.protection.amount === 4000 && ten.protection.pieces.length === 10 && ten.protection.pieces.every((p) => p.amount === 400), 'ten $40,000 pieces: 1% on each, not 1% of the $400,000 order total', ten.protection);
+  const at = quote({ service: 'pickup_delivery', items: [paint(50000)] });
+  ok(at.protection && at.protection.amount === 500 && at.total === 700, '$50,000 stays on the 1% Declared Value Protection line', { total: at.total, prot: at.protection && at.protection.amount });
+  const over = quote({ service: 'pickup_delivery', items: [paint(50001)] });
+  ok(!over.protection && over.highValueItems && over.highValueItems[0].perPiece === 375.01 && over.total === 575.01, '$50,001 keeps the unlabeled 0.75% high-value charge per piece', { total: over.total, hv: over.highValueItems });
+}
+
+console.log('\n[2] User-facing wording');
+{
+  const app = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
+  const email = fs.readFileSync(path.join(__dirname, '../lib/email.js'), 'utf8');
+  const pricing = fs.readFileSync(path.join(__dirname, '../lib/pricing.js'), 'utf8');
+  ok(/Declared Value Protection: 1% of this piece's declared value/.test(app), 'value step uses Declared Value Protection in full');
+  ok(/Includes Declared Value Protection/.test(app), 'total bar uses Declared Value Protection in full');
+  ok(/Required Declared Value Protection is 1% of each piece valued at \$50,000 or less/.test(app) && /0\.75% high-value charge/.test(app), 'landing copy matches the per-piece 1% / over-$50,000 0.75% rule');
+  ok(!/declined at your request/.test(email), 'emails no longer say Declined at your request');
+  ok(/Declared Value Protection/.test(email) && /const protectionLabel = \(eligible, piece\) => `Declared Value Protection/.test(pricing), 'price lines and emails use Declared Value Protection');
+  ok(!/Includes declared value protection/.test(app) && !/Includes protection/.test(app), 'total bar never says protection alone');
+}
+
+console.log('\n[3] Custom-quote warning stays visible');
+{
+  const app = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
+  ok(/data-trailerfit-banner/.test(app) && /trailerNoteHtml\(item\)/.test(app), 'Value and care and later steps keep the custom-quote warning');
+  ok(/Custom quote/.test(app) && /trailerMissOrder\(\)/.test(app), 'oversized pieces do not show a payable subtotal in the dock');
+}
+
+console.log('\n[4] Eureka is not a Bay Area route stop');
+{
+  const eureka = stop('Eureka', '95501', '531 2nd St');
+  const redding = stop('Redding', '96001', '777 Cypress Ave');
+  const sf = stop('San Francisco', '94105', '1 Market St');
+  ok(sched.zoneFor(eureka) == null && zones.zipZone(eureka) == null, 'Eureka 95501 is not mapped to the SF Bay Area', { z: sched.zoneFor(eureka) });
+  ok(sched.zoneFor(redding) == null, 'Redding 96001 is not mapped to the SF Bay Area');
+  ok(sched.zoneFor(sf) === 'BayWest', 'San Francisco stays on the Bay Area route');
+}
+
+const PORT = 5100 + Math.floor(Math.random() * 80);
+const BASE = `http://127.0.0.1:${PORT}`;
+const STORAGE = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-qa30-'));
+const TOKEN = 'qa-checker-token-0123456789abcdef';
+const STAFF = 'staff-test-token-0123456789abcdef';
+
+(async () => {
+  const env = {
+    ...process.env, PORT: String(PORT), STORAGE_DIR: STORAGE, TEST_MODE: '1', NODE_ENV: 'test',
+    BASE_URL: BASE, SKIP_GEOCODE: '1', QA_CHECKER_TOKEN: TOKEN, STAFF_TEST_TOKEN: STAFF,
+    SHEET_DAYS_FIXTURE: 'catalog', DAILY_JOB_CAP: '500',
+  };
+  delete env.STRIPE_SECRET_KEY; delete env.LIVE_PAYMENTS; delete env.ADMIN_KEY;
+  const child = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stdout.on('data', () => {}); child.stderr.on('data', () => {});
+  const post = async (p, b, h = {}) => {
+    const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...h }, body: JSON.stringify(b || {}) });
+    let j = null; try { j = await r.json(); } catch {}
+    return { status: r.status, j };
+  };
+  try {
+    for (let i = 0; i < 80; i++) { try { await fetch(BASE + '/api/config'); break; } catch { await sleep(250); } }
+
+    console.log('\n[5] POST /api/quote validation');
+    const good = {
+      service: 'pickup_delivery',
+      items: [paint(1000)],
+      pickup: stop('San Francisco', '94105', '1 Market St'),
+      dropoff: stop('San Francisco', '94105', '2 Market St'),
+    };
+    const empty = await post('/api/quote', {});
+    ok(empty.status === 400 && empty.j && empty.j.validation, 'empty body is 400', empty);
+    const noItems = await post('/api/quote', { service: 'pickup_delivery', pickup: good.pickup, dropoff: good.dropoff });
+    ok(noItems.status === 400, 'no items is 400', noItems);
+    const noDims = await post('/api/quote', { ...good, items: [{ type: 'painting', framed: 'no', value: 1000 }] });
+    ok(noDims.status === 400, 'no dimensions is 400', noDims);
+    const neg = await post('/api/quote', { ...good, items: [paint(1000, { w: -30 })] });
+    ok(neg.status === 400, 'negative dimensions are 400', neg);
+    const noDrop = await post('/api/quote', { service: 'pickup_delivery', items: [paint(1000)], pickup: good.pickup });
+    ok(noDrop.status === 400, 'pickup without dropoff is 400', noDrop);
+    const valid = await post('/api/quote', good);
+    ok(valid.status === 200 && valid.j && valid.j.total === 210, 'a valid website quote still returns 200', valid.j && valid.j.total);
+    const progressive = await post('/api/quote', { service: 'pickup_delivery', items: [paint(1000)], pickup: {}, dropoff: {} });
+    ok(progressive.status === 200 && progressive.j && progressive.j.total === 210, 'website What-step quote with empty addresses still works', progressive.j && progressive.j.total);
+
+    console.log('\n[6] Eureka and NorCal on a SoCal week');
+    const eurekaQ = await post('/api/quote', { ...good, dropoff: stop('Eureka', '95501', '531 2nd St') });
+    ok(eurekaQ.status === 200 && eurekaQ.j.paymentPlan === 'quote' && eurekaQ.j.offRoute, 'Eureka delivery is a custom / dedicated quote, not a local $200 route price', eurekaQ.j && { plan: eurekaQ.j.paymentPlan, off: eurekaQ.j.offRoute, total: eurekaQ.j.total });
+    const eurekaAv = await post('/api/availability', { ...good, dropoff: stop('Eureka', '95501', '531 2nd St') });
+    const eurekaDays = ((eurekaAv.j && eurekaAv.j.days) || []).map((d) => d.routeLabel || d.date);
+    ok(eurekaAv.status === 200 && !eurekaDays.some((x) => /SF Bay Area|Silicon Valley, SF/.test(String(x))), 'Eureka is not offered SF Bay Area route days', eurekaDays.slice(0, 6));
+
+    console.log('\n[7] QA checker secret path');
+    const orderBody = {
+      ...good,
+      contact: { name: 'QA Checker', email: 'qa-checker@example.com', phone: '415-555-0100', clientType: 'Collector' },
+      payer: 'me',
+      schedule: { date: '', deliveryDate: '', timePref: 'none', deliveryTimePref: 'none' },
+      quoteOnly: true,
+    };
+    const pub = await post('/api/orders', { ...orderBody, contact: { ...orderBody.contact, name: 'TEST Public' } });
+    ok(pub.status === 200 && pub.j.order && !pub.j.order.qaChecker, 'TEST in the name alone is still a normal order path (not checker mode)', pub.j && pub.j.order && { qa: pub.j.order.qaChecker, test: pub.j.order.test });
+    const badTok = await post('/api/orders', { ...orderBody, qaCheckerToken: 'wrong-token-value-xxxxxxxxxxxx' });
+    ok(badTok.status === 403 && badTok.j && badTok.j.qaCheckerInvalid, 'a wrong checker token is refused', badTok);
+    const goodTok = await post('/api/orders', { ...orderBody, qaCheckerToken: TOKEN, notes: 'qa checker ' + Date.now() });
+    ok(goodTok.status === 200 && goodTok.j.order && goodTok.j.order.qaChecker === true && goodTok.j.order.test === true && !JSON.stringify(goodTok.j).includes(TOKEN), 'valid checker token marks a test order and never echoes the secret', goodTok.j && goodTok.j.order && { qa: goodTok.j.order.qaChecker, test: goodTok.j.order.test });
+    const staff = await post('/api/orders', { ...orderBody, staffTestToken: STAFF, notes: 'staff still works ' + Date.now(), contact: { ...orderBody.contact, email: 'staff.checker@example.com' } });
+    ok(staff.status === 200 && staff.j.order && staff.j.order.staffTest === true, 'existing staff token path still works', staff.j && staff.j.order && staff.j.order.staffTest);
+  } catch (e) {
+    ok(false, 'suite crashed: ' + e.message);
+  } finally {
+    child.kill();
+  }
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();

@@ -13,6 +13,14 @@
 
 Steps: push this folder to a GitHub repo → Render → New → Blueprint → pick the repo → Apply.
 
+## Automated QA checker mode (Dec 30, 2026)
+- Set **`QA_CHECKER_TOKEN`** in the Render dashboard only (24+ random characters). Never commit the value. Unset = every checker request is refused (fail closed).
+- Checkers send the token as header `x-cad-qa-checker` or body field `qaCheckerToken` on `POST /api/orders` (and Paloma's). The server stores only `qaChecker: true`; the token is stripped and never written.
+- A valid token: no route-slot hold, no charge (no-charge test checkout), no team alerts, no customer email send, rows only on the TEST copy of the schedule.
+- A request that carries a wrong or empty checker token is **403** and creates nothing. A public visitor cannot enable this with "TEST" in a name, a note, or a client flag.
+- The existing staff test link (`STAFF_TEST_TOKEN`, `#staffTest=`) is unchanged and still works on its own.
+- Rotate by changing `QA_CHECKER_TOKEN`. Make a token with `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`.
+
 ## Test capture (Dec 10, 2026; CAD-HEIGZL; Dot's reviews #1 and #2)
 - **Only the staff test link switches an order into test mode** (no-charge checkout, TEST copy). Staff open
   `https://<site>/#staffTest=<STAFF_TEST_TOKEN>` (main site) or `https://<site>/palomas#staffTest=<STAFF_TEST_TOKEN>` (Paloma's).

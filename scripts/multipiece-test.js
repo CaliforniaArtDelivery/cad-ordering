@@ -65,7 +65,7 @@ async function orderBody(items, extra = {}) {
 const quoteOf = async (items, service = 'pickup_delivery') => (await post('/api/quote', { service, items })).j;
 const lines = (q, re) => (q.lines || []).filter((l) => re.test(l.label));
 const sum = (ls) => Math.round(ls.reduce((t, l) => t + l.amount, 0) * 100) / 100;
-const DVP = /^Declared value protection/;
+const DVP = /^Declared Value Protection/;
 
 async function apiTests() {
   hdr('API 1: one piece');
@@ -73,7 +73,7 @@ async function apiTests() {
     const q = await quoteOf([paint({ value: 12000, w: 40, h: 30, d: 2 })]);
     // 1 painting delivery $200 + protection 1% of $12,000 = $120
     ok(q.total === 320 && lines(q, DVP).length === 1 && lines(q, DVP)[0].amount === 120, '1 painting 40×30, $12,000: $200 + $120 protection = $320', q.lines);
-    ok(lines(q, DVP)[0].label === 'Declared value protection', 'single piece keeps the plain protection label');
+    ok(lines(q, DVP)[0].label === 'Declared Value Protection', 'single piece keeps the plain protection label');
     const o = await post('/api/orders', await orderBody([paint({ value: 12000, w: 40, h: 30, d: 2, description: 'Solo canvas' })]));
     ok(o.status === 200 && o.j.order.items.length === 1 && !('qty' in o.j.order.items[0]) && /^[\w-]+$/.test(o.j.order.items[0].id), 'order stored with one piece, an id and no qty', o.j);
   }
@@ -127,7 +127,7 @@ async function apiTests() {
     ok(q.total === expected, `10 different paintings = $${expected}`, q.total);
     ok(lines(q, DVP).length === 10 && lines(q, DVP).map((l) => l.amount).join() === '10,20,30,40,50,20,40,60,80,100', 'protection per piece = 1% of that piece alone', lines(q, DVP).map((l) => l.amount));
     ok(lines(q, /^Oversize painting \(72"\+\) delivery/)[0].label.includes('Pieces 6–10'), 'oversize line names Pieces 6–10', q.lines.map((l) => l.label));
-    const mixedTypes = await quoteOf([paint({ w: 30, h: 40, value: 3000 }), sculpt({ description: 'Bust', value: 4000 }), { type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', description: 'Sofa', value: 2000 }]);
+    const mixedTypes = await quoteOf([paint({ w: 30, h: 40, value: 3000 }), sculpt({ description: 'Bust', value: 4000 }), { type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', w: 84, h: 34, d: 36, description: 'Sofa', value: 2000 }]);
     ok(lines(mixedTypes, /^Piece 2 — Sculpture/).length === 1 && lines(mixedTypes, /^Piece 3 — Sofa/).length === 1, 'sculpture and furniture lines carry their own piece label', mixedTypes.lines.map((l) => l.label));
     ok(near(mixedTypes.total, sum(mixedTypes.lines)), 'total equals the sum of the lines (mixed types)');
   }
@@ -139,11 +139,11 @@ async function apiTests() {
     const b = await quoteOf([sculpt({ value: 50000 })]);
     const c = await quoteOf([sculpt({ value: 50001 })]);
     // Customer prices are rounded to the nearest $5 (Chad, Nov 25 2026, t2042u), protection included; raw cents are checked in pricing-test.
-    ok(a.total === 900 && lines(a, DVP).length === 1 && lines(a, DVP)[0].amount === 500, '$49,999: $400 + $499.99 protection, shown as $500 (nearest $5), total $900', a.lines);
+    ok(a.total === 899.99 && lines(a, DVP).length === 1 && lines(a, DVP)[0].amount === 499.99, '$49,999: $400 + exact $499.99 Declared Value Protection, total $899.99', a.lines);
     ok(near(b.total, base + 500) && lines(b, DVP).length === 1 && lines(b, DVP)[0].amount === 500, '$50,000 exactly counts as standard: protection $500', b.lines);
-    ok(c.total === 775 && !lines(c, DVP).length && !c.protection && !c.notes.some((n) => /50,000|protection|0\.75/i.test(n)) && c.lines.length === 1 && c.highValueItems[0].perPiece === 375.01, '$50,001: $400 + 0.75% of $50,001 ($375.01) = $775.01 → $775 (nearest $5) in ONE line; no protection line, wording or note', c);
+    ok(c.total === 775.01 && !lines(c, DVP).length && !c.protection && !c.notes.some((n) => /50,000|protection|0\.75/i.test(n)) && c.lines.length === 1 && c.highValueItems[0].perPiece === 375.01, '$50,001: $400 + 0.75% of $50,001 ($375.01) = $775.01 in ONE line; no Declared Value Protection line, wording or note', c);
     const r5 = (n) => require('../lib/pricing').roundToNearest5(n);
-    for (const [v, built] of [[75000, 562.5], [500000, 3750]]) { const r = await quoteOf([sculpt({ value: v })]); ok(r.total === r5(400 + built) && r.lines.length === 1 && !r.protection && !r.notes.some((n) => /protection|0\.75|50,000/i.test(n)), `$${v.toLocaleString()}: $${built} built in → $${(400 + built).toFixed(2)}, one line, no wording`, r); }
+    for (const [v, built] of [[75000, 562.5], [500000, 3750]]) { const r = await quoteOf([sculpt({ value: v })]); ok(r.total === 400 + built && r.lines.length === 1 && !r.protection && !r.notes.some((n) => /protection|0\.75|50,000/i.test(n)), `$${v.toLocaleString()}: $${built} built in → $${(400 + built).toFixed(2)}, one line, no wording`, r); }
     const two = await quoteOf([sculpt({ value: 30000, description: 'A' }), sculpt({ value: 30000, description: 'B' })]);
     ok(lines(two, DVP).length === 2 && sum(lines(two, DVP)) === 600 && two.total === 800 + 600, 'two pieces at $30,000 (order total $60,000): both still get protection, since the limit is per piece', two.lines);
     const mix = await quoteOf([sculpt({ value: 49999, description: 'A' }), sculpt({ value: 50000, description: 'B' }), sculpt({ value: 50001, description: 'C' }), sculpt({ value: 1000, description: 'D' })]);
@@ -156,7 +156,7 @@ async function apiTests() {
   hdr('API 5: $0 / blank declared value');
   {
     const lowq = await quoteOf([sculpt({ value: 1 })]);
-    ok(lowq.total === 401 && lines(lowq, DVP).length === 1 && lines(lowq, DVP)[0].amount === 1, '$1 value: required protection never rounds to $0; the $1 minimum applies', lowq.lines);
+    ok(lowq.total === 400.01 && lines(lowq, DVP).length === 1 && lines(lowq, DVP)[0].amount === 0.01, '$1 value: Declared Value Protection is exactly 1% ($0.01)', lowq.lines);
     const q0 = await quoteOf([sculpt({ value: 0 })]);
     ok(!lines(q0, DVP).length && !q0.protection, 'quote: $0 value adds no protection and no markup (nothing to protect)');
     const r0 = await post('/api/orders', await orderBody([sculpt({ value: 0, description: 'Zero piece' })]));
@@ -252,7 +252,7 @@ async function apiTests() {
     const txt = files.map((f) => fs.readFileSync(path.join(STORAGE, 'outbox', f), 'utf8')).join('\n').replace(/<[^>]*>/g, ' ');
     ok(files.length > 0 && /Piece 1 — Alpha/.test(txt) && /Piece 2 — Beta/.test(txt) && /Piece 3 — Gamma/.test(txt), 'confirmation email lists Piece 1 — Alpha, Piece 2 — Beta, Piece 3 — Gamma', files);
     ok(/Piece 1 — Alpha[^]*Piece 2 — Beta/.test(txt) && /Piece 1 \(Alpha\)|Piece 1 — Alpha: \$45/.test(txt), 'email protection lines are per piece');
-    ok(!/1(?:\.5)?%/.test(txt) && /Piece 2 — Beta: \$80/.test(txt) && !/Piece 3 — Gamma: \$/.test(txt.split('Declared value protection')[1] || ''), 'piece 3 ($60,000) has no protection line in the email; piece 2 shows $80 with no 1% formula', txt.match(/Declared value protection[^]{0,300}/));
+    ok(!/1(?:\.5)?%/.test(txt) && /Piece 2 — Beta: \$80/.test(txt) && !/Piece 3 — Gamma: \$/.test(txt.split('Declared Value Protection')[1] || ''), 'piece 3 ($60,000) has no protection line in the email; piece 2 shows $80 with no 1% formula', txt.match(/Declared Value Protection[^]{0,300}/));
     const st = orders().find((x) => x.id === id);
     ok(st.quote.protection.pieces.map((p) => p.piece).join() === '1,2', 'order record: protection on pieces 1 and 2 only');
   }

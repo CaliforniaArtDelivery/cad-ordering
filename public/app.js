@@ -1135,14 +1135,16 @@ const weightTbc = (items = S.items) => !!(CADAccess.weightUnconfirmed && CADAcce
 const weightNoteHtml = () => (weightTbc() ? `<p class="mini access-tbc" data-weight-tbc><b>${esc(CADAccess.WEIGHT_NOTE)}</b></p>` : '');
 // Money in a price row: a discount shows as a minus amount ("−$96.29"), never "$-96.29".
 const fmtRow = (n) => (Number(n) < 0 ? '−' + fmt(-Number(n)) : fmt(n));
-const isProtLine = (l) => /^Declared value protection/.test(l.label);
-// Declared value protection controls (Chad, Nov 19 2026): small, visible text links, never a big toggle and never hidden.
+const isProtLine = (l) => /^Declared Value Protection/.test(l.label);
+// Declared Value Protection controls (Chad, Nov 19 2026): small, visible text links, never a big toggle and never hidden.
 const priceCard = (q, withProtection) => {
+  const custom = !!(q && (q.trailerClearance || trailerMissOrder()));
   return `<div class="card price-card">
-  ${q ? q.lines.map((l, i) => `<div class="sum-row"><span>${esc(l.label)}</span><span class="amt">${fmtRow(l.amount)}</span></div>`).join('') : '<div class="sum-row"><span>Calculating…</span><span class="amt"></span></div>'}
+  ${custom ? `<div class="trailer-block" role="alert" data-trailerfit-flow><b>This piece needs a custom quote.</b><span>${esc(TRAILER_NOTE())}</span></div>` : ''}
+  ${q && !custom ? q.lines.map((l, i) => `<div class="sum-row"><span>${esc(l.label)}</span><span class="amt">${fmtRow(l.amount)}</span></div>`).join('') : (!q ? '<div class="sum-row"><span>Calculating…</span><span class="amt"></span></div>' : '')}
   ${withProtection && protectionNote(q) ? `<p class="mini" style="margin:6px 0 0" data-protection-note>${protectionNote(q)}</p>` : ''}
   ${q && q.discount && q.discount.applied && q.discount.note && q.discount.note !== 'invalid' ? `<p class="mini" style="margin:6px 0 0" data-discount-note>${esc(q.discount.note)}</p>` : ''}
-  ${q ? `${accessTbc(q) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${(q.total || q.regularTotal) > 0 ? `<div class="total"><span>${accessTbc(q) ? CADAccess.TBC_TOTAL : 'Total'}</span><span class="amt">${fmt(q.total || q.regularTotal)}</span></div>` : ''}${payPlan(q)}` : ''}
+  ${q ? `${accessTbc(q) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${custom ? '<div class="total"><span>Price</span><span class="amt">Custom quote</span></div>' : ((q.total || q.regularTotal) > 0 ? `<div class="total"><span>${accessTbc(q) ? CADAccess.TBC_TOTAL : 'Total'}</span><span class="amt">${fmt(q.total || q.regularTotal)}</span></div>` : '')}${payPlan(q)}` : ''}
 </div>`;
 };
 
@@ -1550,15 +1552,15 @@ const itemPhotoReason = (it) => (it.fragile ? 'Photo required for special handli
 const photosOk = (it) => !itemPhotoReason(it) || (it.photos || []).length > 0;
 const sitePhotosOk = () => true;
 const hangPhotosOk = (it) => it.hangHeight !== 'higher' || it.hangWhere !== 'stairwell' || (it.hangPhotos || []).length > 0;
-const VALUE_PROTECTION_LINE = "Declared value protection: 1% of this piece's declared value";
+const VALUE_PROTECTION_LINE = "Declared Value Protection: 1% of this piece's declared value";
 const valueHint = (it) => (shipService() ? 'The value of this one piece. Our shipping partner uses it for coverage.'
   : num(it.value) > 50000 ? 'The value of this one piece.'
   : VALUE_PROTECTION_LINE);
-// Declared value protection is always included when it applies, no opt-out (Chad, Nov 23 2026).
+// Declared Value Protection is always included when it applies, no opt-out (Chad, Nov 23 2026).
 // Never called insurance or full coverage, and never mention a coverage limit or confirmation (Chad, Nov 29 2026, t2145u).
 // Over the high-value threshold: no protection line, no note, no special hint. The high-value charge stays in the price.
 const protectionNote = (q) => '';
-const PROTECTION_DOCK = 'Includes declared value protection';
+const PROTECTION_DOCK = 'Includes Declared Value Protection';
 const weightRequired = (it) => shipService() || it.type === 'sculpture' || it.type === 'other';
 // Weight (Chad, Nov 25–26 2026): for paintings, photographs and other wall art, only ask when the largest side is over 72 in,
 // or the piece is framed and the largest side is over 60 in. A 48×60 unframed painting with no glass is not asked.
@@ -1723,7 +1725,8 @@ const pieceCare = (item, i, ship) => {
         ${!needsWeight && askWeight(item) ? weightField(item, i, { approx: true }) : ''}
         ${handlingBlock(item, i)}`;
   }
-  return `${h}
+  return `${trailerNoteHtml(item)}
+        ${h}
         ${input(`${p}.materialNotes`, 'Material or notes (optional)', { ph: 'e.g. ceramic vase, glass top' })}
         <p class="mini req-line" data-photoreq="${i}" ${itemPhotoReason(item) ? '' : 'hidden'}>${esc(itemPhotoReason(item))}</p>
         <div class="photos">${(item.photos || []).map((ph2) => `<img src="${esc(ph2)}" alt="">`).join('')}
@@ -1953,7 +1956,7 @@ const views = {
     panels.push(panel('service', `<h1>${S.service === 'install_only' ? 'What are we installing?' : 'How can we help?'}</h1><p class="sub">Art, furniture, decor, and antiques are our specialty, plus other fragile or valuable pieces.</p>
       <div class="choices">${Object.entries(CFG.services).map(([k, v]) => `<button type="button" class="choice ${S.service === k ? 'on' : ''}" data-service="${k}" aria-pressed="${S.service === k ? 'true' : 'false'}">
         <span class="ico">${ICONS[k]}</span><span class="txt"><b>${v.label}</b>${SUBTITLE[k] ? `<span class="svc-sub">${esc(SUBTITLE[k])}</span>` : ''}<span class="d">${DESC[k]}</span></span><span class="from">${base[k] == null ? 'Custom quote' : 'from ' + fmt(base[k])}</span></button>`).join('')}</div>
-      <p class="mini" data-from-note>Required Declared Value Protection (1% of declared value) is added to your quote.</p>`));
+      <p class="mini" data-from-note>Required Declared Value Protection is 1% of each piece valued at $50,000 or less. Pieces over $50,000 include a 0.75% high-value charge in the price.</p>`));
     if (S.service) {
       S.items.forEach((item, i) => {
         panels.push(panel(`p${i}a`, `<h1>${pieceTitle(i)}</h1>${itemA(item, i)}`));
@@ -2622,13 +2625,13 @@ function paintEstimate() {
   if (!S.service && !existing) { el.textContent = '—'; lbl.textContent = 'Total'; return; }
   if ((!existing && isShip()) || (q && q.shipping && !q.approvedPrice)) { el.textContent = 'Quote'; lbl.textContent = 'Shipping'; paintButton(); return; }
   if (!q) return;
-  if (isQuote(q) && !((q.total || q.regularTotal) > 0)) { el.textContent = 'Quote'; lbl.textContent = 'Priced by CAD'; }
+  if (trailerMissOrder() || (isQuote(q) && (q.trailerClearance || !((q.total || q.regularTotal) > 0)))) { el.textContent = 'Quote'; lbl.textContent = 'Custom quote'; quoteBar = true; }
   else if (name === 'Pay' && isQuoteRequest()) { el.textContent = fmt(q.total || q.regularTotal); lbl.textContent = 'Quoted total'; quoteBar = true; } // firm system price; nothing is charged until the client authorizes payment
   else if (name === 'Pay') { el.textContent = fmt(q.dueNow); lbl.textContent = accessTbc(q) ? 'Due today (base)' : q.paymentPlan === 'deposit' ? 'Due today (50%)' : 'Total due'; }
   else { el.textContent = fmt(q.total); lbl.textContent = name === 'What' ? 'Total so far' : accessTbc(q) ? 'Total (base)' : 'Total'; }
   el.classList.toggle('long', el.textContent.length > 9 && el.textContent.length <= 13); el.classList.toggle('xlong', el.textContent.length > 13);
-  // The bar's price includes the protection charge (unless declined): say so under it.
-  const pn = $('#estNote'); if (pn) { const on = !!(q.protection && q.protection.amount > 0) || quoteBar; pn.hidden = !on; pn.textContent = quoteBar ? `Quote request: nothing is charged until approved. Estimate ${fmt(q.total || q.regularTotal)}.` : on ? PROTECTION_DOCK : ''; }
+  // The bar's price includes Declared Value Protection: say so under it.
+  const pn = $('#estNote'); if (pn) { const on = !!(q.protection && q.protection.amount > 0) || quoteBar; pn.hidden = !on; pn.textContent = trailerMissOrder() || (q && q.trailerClearance) ? 'This piece needs a custom quote. Nothing is charged until you authorize payment.' : quoteBar ? `Quote request: nothing is charged until approved. Estimate ${fmt(q.total || q.regularTotal)}.` : on ? PROTECTION_DOCK : ''; }
   // Refresh the value hints on the pieces step once the live quote is in.
   if (name === 'What') S.items.forEach((_, i) => updateItemHints(i));
   paintButton();
@@ -2639,6 +2642,8 @@ function refreshQuote() {
   if (S.service) { quotePending = true; const lb = $('#estLabel'); if (lb && STEPS[step] !== 'Done') lb.textContent = 'Updating…'; updateNext(); }
   qTimer = setTimeout(async () => {
     if (!S.service) { quotePending = false; paintEstimate(); return; }
+    const dimsReady = (S.items || []).every((it) => !needsDims(it) || (Number(it.w) > 0 && Number(it.h) > 0 && Number(it.d) > 0));
+    if (!dimsReady) { quotePending = false; const el = $('#estTotal'), lbl = $('#estLabel'); if (el) el.textContent = '—'; if (lbl) lbl.textContent = 'Total so far'; updateNext(); return; }
     const seq = ++qSeq;
     const { ok, j } = await api('/api/quote', payload());
     if (seq !== qSeq) return;
@@ -2776,7 +2781,7 @@ function render() {
   lastShipKey = shipKey(); lastPhotoKey = itemKey();
   // Y position and focus belong to the screen being left, so read them before the view is rebuilt.
   const y = window.scrollY;
-  const html = views[name]();
+  const html = (trailerMissOrder() && name !== 'Done' ? `<div class="trailer-block" role="alert" data-trailerfit-banner><b>This piece needs a custom quote.</b><span>${esc(TRAILER_NOTE())}</span></div>` : '') + views[name]();
   // Which screen (panel) of this step is showing: '' = first, '__last' = last, '__missing' = the first with a gap.
   const ids = [...html.matchAll(/data-panel="([^"]+)"/g)].map((m) => m[1]);
   const wantMissing = sub === '__missing';
