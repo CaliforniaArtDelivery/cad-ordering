@@ -14,7 +14,7 @@ Env vars: `PORT`, `BASE_URL`, `ADMIN_KEY` (required for admin: a long random val
 
 ## Pricing
 - Official 2025 published rate cards (paintings by quantity, sculpture by weight, furniture/décor by type and size).
-- One public standard price list (Chad, Dec 29 2026). Furniture and décor use the former member rates, except Mirror, Wall Decor, and wall art, which keep the published card rates. The public site does not show membership pricing.
+- One public standard price list (Chad, Dec 29 2026). Furniture and décor use the former member rates, except Mirror, Wall Decor, and wall art, which keep the published card rates. Small Wall Decor is $200 so it is never cheaper than a painting (Chad, Dec 30 2026). The public site does not show membership pricing.
 - Paloma's partnership pricing still uses the former member rates. Furniture and décor therefore match the public standard; paintings and the Mirror / Wall Decor exceptions stay 25% off the public standard.
 - An additional 10% off for orders of $1,000 or more applies only to jobs that are all furniture and/or décor (the footnote is on the Furniture & Décor card).
 - Declared value is required per piece (in-CA jobs). Pieces up to $50,000: mandatory declared value protection at 1%. Over $50,000: the piece's normal price + a high-value charge of 0.75% of its full declared value, built into one price (no separate line or note; Paloma's shows the high-value charge as its own line). A $51,000 piece can cost less than a $50,000 piece; Chad accepts that (t2314u). Every entry is one piece; there is no quantity (use Duplicate).
