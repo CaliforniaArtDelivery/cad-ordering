@@ -128,7 +128,9 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   ok(orderRows(bridge, o1.id).length === 2, 'second pay call for the same order writes nothing new');
   // A re-post of the same confirmed event (well-formed rows, as the site sends them) is answered as a duplicate.
   const COLS = require('../lib/schedule').COLUMNS, blankRow = () => COLS.map(() => '');
-  const dup = await call({ action: 'order', orderId: o1.id, event: 'confirmed', columns: COLS, rows: [blankRow(), blankRow()], raw: '{}' });
+  // Well-formed retries carry the pickup date, so a January 2027 booking is looked up on SCHEDULE 2027 rather than the 2026 tab.
+  const datedDupRow = () => { const r = blankRow(); r[1] = require('../lib/schedule').teamDate(D1); return r; };
+  const dup = await call({ action: 'order', orderId: o1.id, event: 'confirmed', columns: COLS, rows: [datedDupRow(), datedDupRow()], raw: '{}' });
   ok(dup.ok && dup.duplicate === true, 'same confirmed event re-posted directly: answered as duplicate, nothing written' + (dup.duplicate ? '' : ' ' + JSON.stringify(dup).slice(0, 300)));
   // Intended (Chad, Nov 28 2026): a malformed re-post is rejected, not silently treated as a duplicate. Code.gs validates
   // column count and "confirmed must have rows" before the duplicate short-circuit, so a bad retry cannot hide a real problem.
@@ -297,7 +299,8 @@ const snapshotMain = (bridge) => JSON.stringify(bridge.sheet('SCHEDULE 2026').ce
   const isOnline = (r) => /ONLINE ORDER /.test(String((r || [])[9] || ''));
   const teamBefore = mainB.filter((r) => !isSlot(r)).map((r) => JSON.stringify(r));
   const teamAfter = mainBeforeEdits.filter((r) => !isSlot(r) && !isOnline(r)).map((r) => JSON.stringify(r));
-  const filled = mainBeforeEdits.filter(isOnline).length;
+  const year2027 = bridge.sheet('SCHEDULE 2027');
+  const filled = mainBeforeEdits.filter(isOnline).length + ((year2027 && year2027.cells) || []).filter(isOnline).length;
   let firstDiff = -1; for (let i = 0; i < Math.max(teamBefore.length, teamAfter.length); i++) if (teamBefore[i] !== teamAfter[i]) { firstDiff = i; break; }
   ok(firstDiff === -1 && filled > 0, `all ${teamBefore.length} team rows on SCHEDULE 2026 unchanged and in order; ${filled} rows hold online orders` + (firstDiff === -1 ? '' : ` (first difference: ${String(teamBefore[firstDiff]).slice(0, 120)} vs ${String(teamAfter[firstDiff]).slice(0, 120)})`));
 
