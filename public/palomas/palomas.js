@@ -475,7 +475,7 @@ const isHeavyReview = () => !!(S.quote && S.quote.special && S.quote.review === 
 const isQuoteRequest = () => !!(multiHold() || isHeavyReview() || outOfState() || (S.quote && S.quote.special) || S.customDate || S.quoteOnly || (S.avail && (S.avail.requestQuote || S.avail.unverified || S.avail.calendarUnavailable || S.avail.quote)));
 function shippingButton() {
   const custom = !!S.customDate;
-  const label = S.submitting ? 'Sending…' : isHeavyReview() ? 'Send for team review' : custom ? 'Send date request' : (outOfState() || (S.quote && S.quote.special)) ? 'Request shipping quote' : 'Send quote request';
+  const label = S.submitting ? 'Sending…' : isHeavyReview() ? 'Send for team review' : custom ? 'Send date request' : (outOfState() || (S.quote && S.quote.shipping)) ? 'Request shipping quote' : 'Send quote request';
   const bill = custom ? 'We’ll confirm the date with you before anything is charged.' : 'Nothing is charged until approved.';
   return `<button type="button" class="btn primary wide" id="place" ${S.submitting ? 'disabled' : ''}>${label}</button><p class="billing">${bill}</p>`;
 }
@@ -538,7 +538,9 @@ function renderSummary() {
   if (q.special) {
     html = isHeavyReview()
       ? `<div class="special"><b>A piece over 500 lb needs a quick team review.</b><br>${esc(q.quoteNote || 'Our team will email your quote. Nothing is charged until you authorize payment.')}</div>`
-      : `<div class="special"><b>${esc((window.CADCopy && window.CADCopy.OUT_OF_STATE_NOTE) || 'Pickups and deliveries outside California are custom quoted as Shipping. Within California we always provide white glove delivery. Our shipping team prices your job and emails you a quote; nothing is charged until you authorize payment.')}</b></div>`;
+      : (outOfState() || q.shipping)
+        ? `<div class="special"><b>${esc((window.CADCopy && window.CADCopy.OUT_OF_STATE_NOTE) || 'Pickups and deliveries outside California are custom quoted as Shipping. Within California we always provide white glove delivery. Our shipping team prices your job and emails you a quote; nothing is charged until you authorize payment.')}</b></div>`
+        : `<div class="special"><b>${esc(q.quoteNote || ((window.CADCopy && window.CADCopy.UNKNOWN_KIND_NOTE) || 'We don’t have a set price for this item type yet, so it needs a custom quote. Nothing is charged until you authorize payment.'))}</b></div>`;
     barTotal.textContent = 'Quote';
   } else {
     const extras = q.volumeOff > 0 || q.courtesyOff > 0;
@@ -695,7 +697,7 @@ function dedBox(side) {
 function renderDatesVisibility() {
   const d = delivery();
   const el = $('#datesSub'); if (!el) return;
-  el.textContent = isHeavyReview() ? 'This order goes to our team for review first, so no days are needed yet. We will email the quote.' : outOfState() || (S.quote && S.quote.special)
+  el.textContent = isHeavyReview() ? 'This order goes to our team for review first, so no days are needed yet. We will email the quote.' : outOfState() || (S.quote && S.quote.shipping)
     ? ((window.CADCopy && window.CADCopy.OUT_OF_STATE_NOTE) || 'Pickups and deliveries outside California are custom quoted as Shipping. Within California we always provide white glove delivery. Our shipping team prices your job and emails you a quote; nothing is charged until you authorize payment.')
     : (S.avail && (S.avail.unverified || S.avail.requestQuote))
     ? (S.avail.error || 'We couldn’t fully verify this address. Pick preferred route days and send a quote request — nothing is charged until approved.')
@@ -1303,7 +1305,7 @@ function renderReview() {
     row('Address', `${esc(d.street)}${d.unit ? ', ' + esc(d.unit) : ''}<br>${esc(d.city)}, ${esc(d.state)} ${esc(d.zip)}`, 'address'),
     needsDeliveryAccess() ? row('Access', esc(accessSummary()) + (((S.quote && S.quote.accessReview) || (a => a.mode === 'not_sure' || (a.mode === 'elevator' && (a.elevatorType === 'not_sure' || a.elevSteps === 'not_sure')))(access())) ? '<br><span class="muted">Access still needs confirmation by our team. We’ll get your approval before charging any extra fee.</span>' : ''), 'access') : '',
     row('Notes', d.notes || a.hours ? `${a.hours ? 'Access hours: ' + esc(a.hours) + (d.notes ? '<br>' : '') : ''}${esc(d.notes)}` : '<span class="muted">None</span>', 'address'),
-    row('Days', noDates ? `<span class="muted">${isHeavyReview() ? 'Team review first, no days to pick yet' : 'Quoted as shipping, no days to pick'}</span>`
+    row('Days', noDates ? `<span class="muted">${isHeavyReview() ? 'Team review first, no days to pick yet' : (outOfState() || (S.quote && S.quote.shipping)) ? 'Quoted as shipping, no days to pick' : 'Custom quote, no days to pick yet'}</span>`
       : S.customDate ? `Custom date request${S.customDateNote ? ': ' + esc(S.customDateNote) : ''}`
       : `Pickup ${esc(day(S.puDays, S.pickupDate) || shortDate(S.pickupDate) || '—')}${S.dedicatedPickup ? ' · dedicated trip' : ''}<br>Delivery ${esc(day(S.deDays, S.deliveryDate) || shortDate(S.deliveryDate) || '—')}${S.dedicatedDelivery ? ' · dedicated trip' : ''}`, 'dates'),
   ].filter(Boolean).join('');

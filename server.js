@@ -1371,7 +1371,7 @@ app.get('/api/palomas/config', (_, res) => res.json({
   hangHardware: (config.pricing && config.pricing.hangHardware) || {},
 }));
 function palomasPublicQuote(q) {
-  if (q.special) return { special: true, shipping: q.shipping, review: q.review || '', quoteNote: q.quoteNote, notes: q.notes };
+  if (q.special) return { special: true, shipping: q.shipping, review: q.review || '', quoteNote: q.quoteNote, notes: q.notes, unknownFurnitureKind: !!q.unknownFurnitureKind, customQuote: !!q.customQuote };
   const { engine, ...rest } = q;
   return rest;
 }
@@ -1522,7 +1522,7 @@ app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
     notes: [`Partner order placed by ${placedName} (${PAL.PARTNER_NAME}); pickup: ${partnerInfo.pickupLocation}.`, (dropoff.accessMode === 'not_sure' || PAL.accessUnsure(b.access)) ? 'TEAM REVIEW: access is NOT CONFIRMED (customer was not sure). Confirm access with the client before the job; any extra fee needs their approval first.' : '', String(b.delivery.notes || '').trim()].filter(Boolean).join(' '),
     emails: [],
   };
-  if (q.special || outOfState) {
+  if (q.review === 'heavy' || outOfState || q.shipping) {
     const order = {
       ...base, status: 'pending_approval', service: 'crating_shipping', serviceLabel: q.review === 'heavy' ? 'Heavy-item review (pickup + delivery)' : SERVICES.crating_shipping.label, requestedService: 'pickup_delivery', outOfState: q.review !== 'heavy',
       ...(q.review === 'heavy' ? { reviewReason: 'heavy', notes: `TEAM REVIEW: a piece over ${PAL.HEAVY_REVIEW_LB} lb (weight given or stated in the item name). Confirm weight, dimensions, crew and price before quoting. ` + base.notes } : {}),
@@ -1583,6 +1583,19 @@ app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
     const sentQ = email.send('quote_received', order);
     update(order.id, (x) => x.emails.push(sentQ));
     return res.json({ id: order.id, status: order.status, quote: { total: q.total, dueNow: 0, review: true, quoteRequest: true }, order: findOrder(order.id) });
+  }
+  if (q.special && q.unknownFurnitureKind) {
+    const palSvcU = (b.service === 'delivery_install') ? 'delivery_install' : 'pickup_delivery';
+    const order = {
+      ...base, status: 'pending_approval', service: palSvcU, serviceLabel: SERVICES[palSvcU].label, quoteOnly: true,
+      schedule: { date: sc.date || '', deliveryDate: sc.deliveryDate || '', deliveryLater: !!(sc.deliveryDate && sc.date && sc.deliveryDate > sc.date), region: sc.date ? (sched.regionForDate(new Date(sc.date + 'T12:00:00Z')) || '') : '', timePref: 'none', timeNote: '', deliveryTimePref: 'none', deliveryTimeNote: '' },
+    };
+    order.quote = { paymentPlan: 'quote', payable: false, dueNow: null, total: null, customQuote: true, unknownFurnitureKind: true, quoteNote: q.quoteNote, lines: [], member: true, memberCompany: PAL.PARTNER_NAME };
+    const allU = load(); allU.unshift(order); save(allU);
+    await acceptQuoteRequest(order, b);
+    const sentU = email.send('quote_received', order);
+    update(order.id, (x) => x.emails.push(sentU));
+    return res.json({ id: order.id, status: order.status, quote: { total: null, dueNow: null, review: true, quoteRequest: true, customQuote: true }, order: findOrder(order.id) });
   }
   const palSvc = (b.service === 'delivery_install') ? 'delivery_install' : 'pickup_delivery';
   const order = {

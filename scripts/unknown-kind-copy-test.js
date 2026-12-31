@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { quote } = require('../lib/pricing');
 const { applyCustomerQuoteGates } = require('../lib/quote-validate');
+const Pal = require('../lib/palomas');
 const COPY = require('../public/copy');
 
 let fail = 0;
@@ -24,7 +25,8 @@ ok(!/Delivery outside California is quoted as Shipping/.test(pal), 'Paloma summa
 const sf = { street: '341 Sutter St', city: 'San Francisco', state: 'CA', zip: '94108' };
 const chair = { qty: 1, type: 'furniture', furnitureKind: 'Unknown Chair', sizeClass: 'medium', w: 30, h: 34, d: 30, value: 2000, description: 'Chair' };
 const gated = (order) => applyCustomerQuoteGates(order, quote(order));
-const noPrice = (q) => q && q.customQuote && q.paymentPlan === 'quote' && q.payable === false && !(Number(q.total) > 0) && !(Number(q.regularTotal) > 0) && !(Number(q.dueNow) > 0) && q.priceLabel === 'Custom quote' && (q.lines || []).every((l) => !(Number(l.amount) > 0));
+const noNumeric = (v) => v == null;
+const noPrice = (q) => q && q.customQuote && q.paymentPlan === 'quote' && q.payable === false && noNumeric(q.total) && noNumeric(q.regularTotal) && noNumeric(q.dueNow) && noNumeric(q.balanceDue) && q.protectionOption == null && q.priceLabel === 'Custom quote' && (q.lines || []).every((l) => l.amount == null) && (!q.protection || q.protection.amount == null);
 
 const alone = gated({ service: 'pickup_delivery', items: [chair], pickup: sf, dropoff: sf, schedule: { date: '2027-01-13', deliveryDate: '2027-01-13' } });
 ok(noPrice(alone) && alone.quoteNote === COPY.UNKNOWN_KIND_NOTE && alone.unknownFurnitureKind, 'unknown type alone is a custom quote with the item-type reason and no price', { total: alone.total, note: alone.quoteNote });
@@ -48,6 +50,32 @@ const size = gated({
   pickup: sf, dropoff: sf, schedule: { date: '2027-01-13', deliveryDate: '2027-01-13' },
 });
 ok(size.trailerClearance && /Due to its size, this piece requires a custom quote/.test(size.quoteNote || ''), 'oversize piece still uses the size custom-quote reason', size.quoteNote);
+ok(noPrice(size) && size.protectionOption == null, 'oversize custom quote exposes no numeric price fields', { total: size.total, opt: size.protectionOption, lines: size.lines });
+
+const withPaint = gated({
+  service: 'pickup_delivery',
+  items: [chair, { qty: 1, type: 'painting', framed: 'yes', w: 24, h: 36, d: 2, value: 800, description: 'Canvas' }],
+  pickup: sf, dropoff: sf, schedule: { date: '2027-01-13', deliveryDate: '2027-01-13' },
+});
+ok(noPrice(withPaint), 'unknown item with a painting exposes no protection amount', { total: withPaint.total, opt: withPaint.protectionOption, lines: withPaint.lines });
+
+const palBody = {
+  items: [{ name: 'Unknown Chair', kind: 'Unknown Chair', size: 'medium', qty: 1, value: 2000 }],
+  pickup: { street: '341 Sutter St', city: 'San Francisco', state: 'CA', zip: '94108', stairKind: 'none' },
+  delivery: { street: '2324 Vallejo St', city: 'San Francisco', state: 'CA', zip: '94123', stairKind: 'none' },
+  schedule: { date: '2027-01-13', deliveryDate: '2027-01-13' },
+  service: 'pickup_delivery',
+};
+const palUnknown = Pal.partnerQuote(palBody);
+ok(palUnknown.special && !palUnknown.shipping && palUnknown.quoteNote === COPY.UNKNOWN_KIND_NOTE && !/Shipping|outside California/i.test(palUnknown.quoteNote || ''), 'Paloma unknown chair in California uses the item-type reason, not shipping', palUnknown);
+ok(/q\.shipping/.test(pal) && /UNKNOWN_KIND_NOTE/.test(pal) && !/S\.quote\.special\)\) \? 'Request shipping quote'/.test(pal), 'Paloma UI asks for a shipping quote only when the trip is shipping');
+
+const palOut = Pal.partnerQuote({
+  ...palBody,
+  items: [{ name: 'Sofa', kind: 'Sofa', size: 'medium', qty: 1, value: 2000 }],
+  delivery: { street: '1 Main St', city: 'Reno', state: 'NV', zip: '89501', stairKind: 'none' },
+});
+ok(palOut.special && palOut.shipping, 'Paloma out-of-state delivery stays a shipping quote', palOut);
 
 if (fail) { console.error(fail + ' failed'); process.exit(1); }
 console.log('all unknown-kind copy checks passed');

@@ -103,7 +103,7 @@ console.log('\n[5] Off-week dedicated trips keep the dedicated price and stay qu
     { service: 'pickup_delivery', items: [paint(43, 55, { value: '' })], pickup: sf, dropoff: sf2, schedule: { date: '2027-01-05', deliveryDate: '2027-01-05' } },
     quote({ service: 'pickup_delivery', items: [paint(43, 55, { value: '' })], pickup: sf, dropoff: sf2, schedule: { date: '2027-01-05', deliveryDate: '2027-01-05' } }),
   );
-  ok(routeOff.offRoute && routeOff.total === 0 && routeOff.routePriceSuppressed && routeOff.customQuote, 'non-dedicated SF on Jan 5 still hides the regular-route price', { total: routeOff.total, suppressed: routeOff.routePriceSuppressed });
+  ok(routeOff.offRoute && routeOff.total == null && routeOff.routePriceSuppressed && routeOff.customQuote, 'non-dedicated SF on Jan 5 still hides the regular-route price', { total: routeOff.total, suppressed: routeOff.routePriceSuppressed });
 
   const onWeek = applyCustomerQuoteGates(
     ded({ items: [paint(43, 55, { value: '' })], pickup: sf, dropoff: sf2, schedule: { date: '2027-01-12', deliveryDate: '2027-01-12' } }),
@@ -157,7 +157,7 @@ const STORAGE = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-kind-ded-'));
       items: [{ type: 'painting', w: 43, h: 55, d: 2, value: '', qty: 1, framed: 'yes' }],
       pickup: sf, dropoff: sf2, schedule: { date: '2027-01-05', deliveryDate: '2027-01-05' },
     });
-    ok(routeJan5.status === 200 && routeJan5.j.total === 0 && routeJan5.j.routePriceSuppressed, 'API non-dedicated SF Jan 5 still suppresses the route price', routeJan5.j && { total: routeJan5.j.total, suppressed: routeJan5.j.routePriceSuppressed });
+    ok(routeJan5.status === 200 && routeJan5.j.total == null && routeJan5.j.routePriceSuppressed, 'API non-dedicated SF Jan 5 still suppresses the route price', routeJan5.j && { total: routeJan5.j.total, suppressed: routeJan5.j.routePriceSuppressed });
 
     console.log('\n[7] Order creation cannot check out a Declared Value Protection-only total');
     const orderBody = (kind) => ({
