@@ -131,6 +131,18 @@ module.exports = {
       stairwell: 150,
       other: 0,
     },
+    // Install height surcharge (Chad, Dec 31 2026). Installation only, when hangHeight is higher.
+    // top_ft = hangBottomFt + piece height h / 12. Boundaries take the higher tier. 18 ft and up is a custom quote.
+    // The charge is the greater of this tier and the location charge, never both.
+    hangHeightTiers: {
+      customAtFt: 18,
+      tiers: [
+        { fromFt: 10, toFt: 12, fee: 200 },
+        { fromFt: 12, toFt: 14, fee: 350 },
+        { fromFt: 14, toFt: 16, fee: 500 },
+        { fromFt: 16, toFt: 18, fee: 650 },
+      ],
+    },
     // Declared value protection (Chad, Nov 16 2026; rate 1% as of Nov 30 2026, t2311u): REQUIRED on every
     // in-California piece valued $50,000 or less, 1% of the declared value. Not optional.
     // Pieces over $50,000 get a high-value charge instead (not called protection): a flat 0.75% of the

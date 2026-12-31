@@ -250,7 +250,7 @@ app.get('/api/config', (_, res) => res.json({
     wallDecorKinds: config.pricing.furniture.wallDecorKinds,
     sizeLabels: config.pricing.furniture.sizeLabels,
     valuationRate: config.pricing.valuation.rate,
-    wallArtWeight: config.pricing.wallArtWeight, hangHardware: config.pricing.hangHardware, hangInstall: config.pricing.hangInstall,
+    wallArtWeight: config.pricing.wallArtWeight, hangHardware: config.pricing.hangHardware, hangInstall: config.pricing.hangInstall, hangHeightTiers: config.pricing.hangHeightTiers,
     trailer: config.trailer,
   },
   stripe: !!stripe, livemode: !!stripe && LIVE.on(), stripeTestMode: !!stripe && key.startsWith('sk_test_'), testMode: !stripe && TEST_MODE, notice: config.pricing.exampleRatesNotice,
@@ -615,6 +615,7 @@ function validate(o) {
   forPieces('Framed? (and Glass? / Frame type when they apply)', (it) => framingErrors([it]));
   // Wall pieces over 400 lb (Chad, Nov 21 2026) can't be booked online: the form sends the customer to Request a custom quote.
   if (o.service !== 'crating_shipping') forPieces('a custom quote: wall pieces of 400 lb and up can’t be booked online. Please request a custom quote at contact@californiaartdelivery.com', (it) => require('./lib/pricing').wallArtTooHeavy(it));
+  if (o.service !== 'crating_shipping') forPieces('a custom quote: a hanging top of 18 ft or higher can’t be booked online. Please request a custom quote at contact@californiaartdelivery.com', (it) => require('./lib/pricing').hangTooHigh(it, o.service));
   const siteContact = (a) => a && String(a.contactName || '').trim() && String(a.contactPhone || '').trim();
   // Address checks (Samantha, Nov 19): street (with a number), a plausible city and a 5-digit ZIP (or ZIP+4) at every stop.
   if (SERVICES[o.service]?.needsPickup) {
