@@ -43,7 +43,7 @@ const frameLine = (w, frameType) => gated({ service: 'install_only', items: [pai
 const bigLarge = frameLine(80, 'large');
 ok((bigLarge.lines || []).some((l) => l.label === 'Framed installation surcharge (added): +$175 — Piece 1 (large/heavy)' && l.amount === 175), '80 in large-frame install adds +$175', bigLarge.lines);
 const midLarge = frameLine(60, 'large');
-ok((midLarge.lines || []).some((l) => /Framed installation surcharge \(added\): \+\$100/.test(l.label) && l.amount === 100), '60 in large-frame install still adds +$100', midLarge.lines);
+ok((midLarge.lines || []).some((l) => /Framed installation surcharge \(added\): \+\$125/.test(l.label) && l.amount === 125), '60 in large-frame install adds +$125', midLarge.lines);
 const bigMedium = frameLine(80, 'medium');
 ok((bigMedium.lines || []).some((l) => /Framed installation surcharge \(added\): \+\$125/.test(l.label) && l.amount === 125), '80 in medium-frame install still adds +$125', bigMedium.lines);
 const bigSmall = frameLine(80, 'small');

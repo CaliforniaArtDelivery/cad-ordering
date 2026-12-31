@@ -82,7 +82,8 @@ module.exports = {
       install: {
         // Smoothed (Chad, Nov 21 2026): even $50 steps small -> medium -> large, counting the +$25 large-frame pickup & delivery fee,
         // so large stays where it was. Was upTo72 25/50/100 and over72 75/100/150 (steps of $25 then $75 incl. the delivery fee).
-        upTo72: { small: 25, medium: 75, large: 100 },
+        // Chad, Dec 31 2026: 48 to 72 in large-frame installation is +$125. Small and medium stay +$25 and +$75.
+        upTo72: { small: 25, medium: 75, large: 125 },
         // Chad, Dec 31 2026: 72"+ large-frame installation is +$175. Small and medium stay +$75 and +$125.
         over72: { small: 75, medium: 125, large: 175 },
       },
@@ -126,8 +127,9 @@ module.exports = {
     // Height/location install surcharge (install jobs only), from the Hanging height question.
     hangInstall: {
       standard: 0,
-      mantel: { upTo72: 50, over72: 75 },
-      high: 125,
+      // Chad, Dec 31 2026: mantel and high wall are $100 per piece, any size. Stairwell stays $150.
+      mantel: 100,
+      high: 100,
       stairwell: 150,
       other: 0,
     },

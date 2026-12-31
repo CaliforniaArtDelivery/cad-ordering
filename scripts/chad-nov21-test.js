@@ -25,10 +25,10 @@ hdr('1. Frame type: even steps');
 for (const [w, label] of [[60, 'over 48"'], [80, 'over 72"']]) {
   const cost = (ft) => { const q = quote(order('delivery_install', [art({ framed: 'yes', frameType: ft, w, h: 40 })])); return lineSum(q, /Framed installation surcharge|Large\/ornate frame/); };
   const [s, m, l] = ['small', 'medium', 'large'].map(cost);
-  if (w < 72) ok(m - s === l - m && m - s === 50, `${label}: small ${s}, medium ${m}, large ${l} (even $50 steps)`, { s, m, l });
+  if (w < 72) ok(s === 25 && m === 75 && l === 150, `${label}: small ${s}, medium ${m}, large ${l} (install $25/$75/$125 plus the $25 large-frame delivery fee)`, { s, m, l });
   else ok(s === 75 && m === 125 && l === 200, `${label}: small ${s}, medium ${m}, large ${l} (install $175 plus the $25 delivery fee)`, { s, m, l });
 }
-ok(lineSum(quote(order('delivery_install', [art({ framed: 'yes', frameType: 'large', w: 60, h: 40 })])), /frame/i) === 125, 'large frame over 48" still $125 total (install $100 + pickup & delivery $25)');
+ok(lineSum(quote(order('delivery_install', [art({ framed: 'yes', frameType: 'large', w: 60, h: 40 })])), /frame/i) === 150, 'large frame over 48" is $150 total (install $125 + pickup & delivery $25)');
 
 hdr('2. Heavy wall pieces');
 const tiers = [[49, 0], [50, 50], [99, 50], [100, 100], [149, 100], [150, 150], [199, 150], [200, 200], [249, 200], [250, 250], [299, 250], [300, 300], [349, 300], [350, 400], [399, 400]];

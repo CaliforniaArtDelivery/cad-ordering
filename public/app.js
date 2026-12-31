@@ -882,9 +882,7 @@ const hardwareText = (v) => ((hwCfg()[v] || {}).label || v);
 const feeTag = (fee) => (fee > 0 ? ` <span class="fee">+${fmt(fee)}</span>` : '');
 const hangFeeFor = (it, v) => {
   const hi = (CFG && CFG.pricing && CFG.pricing.hangInstall) || {};
-  const location = v === 'mantel'
-    ? (Math.max(num(it.w), num(it.h), num(it.d)) > 72 ? ((hi.mantel || {}).over72 || 0) : ((hi.mantel || {}).upTo72 || 0))
-    : (typeof hi[v] === 'number' ? hi[v] : 0);
+  const location = typeof hi[v] === 'number' ? hi[v] : 0;
   const raw = String(it.hangBottomFt == null ? '' : it.hangBottomFt).trim();
   const match = raw.match(/^-?(?:\d+\.?\d*|\.\d+)/);
   const bottom = match ? Number(match[0]) : NaN;
