@@ -1964,7 +1964,7 @@ const views = {
     panels.push(panel('service', `<h1>${S.service === 'install_only' ? 'What are we installing?' : 'How can we help?'}</h1><p class="sub">Art, furniture, decor, and antiques are our specialty, plus other fragile or valuable pieces.</p>
       <div class="choices">${Object.entries(CFG.services).map(([k, v]) => `<button type="button" class="choice ${S.service === k ? 'on' : ''}" data-service="${k}" aria-pressed="${S.service === k ? 'true' : 'false'}">
         <span class="ico">${ICONS[k]}</span><span class="txt"><b>${v.label}</b>${SUBTITLE[k] ? `<span class="svc-sub">${esc(SUBTITLE[k])}</span>` : ''}<span class="d">${DESC[k]}</span></span><span class="from">${base[k] == null ? 'Custom quote' : 'from ' + fmt(base[k])}</span></button>`).join('')}</div>
-      <p class="mini" data-from-note>Required Declared Value Protection is 1% of each piece valued at $50,000 or less. Pieces over $50,000 include a 0.75% high-value charge in the price.</p>`));
+      <p class="mini" data-from-note>Required Declared Value Protection is 1% of each piece valued at $50,000 or less.</p>`));
     if (S.service) {
       S.items.forEach((item, i) => {
         panels.push(panel(`p${i}a`, `<h1>${pieceTitle(i)}</h1>${itemA(item, i)}`));
