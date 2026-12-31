@@ -26,7 +26,10 @@ for (const service of services) {
       let q;
       try { q = quote({ service, items: [item(where, ft)] }); }
       catch (e) { ok(false, `${service} ${where} ${JSON.stringify(ft)} threw`, e.message); continue; }
-      ok(q && q.total === blank.total, `${service} ${where} ${JSON.stringify(ft)} totals $${blank.total}`, q && q.total);
+      const { hangTopFt } = require('../lib/pricing');
+      const top = hangTopFt(item(where, ft));
+      const same = top == null || top < 10;
+      ok(q && (same ? q.total === blank.total : q.total !== blank.total || q.customQuote), `${service} ${where} ${JSON.stringify(ft)} ${same ? 'keeps the blank-height total' : 'uses the height rule'}`, q && q.total);
       const body = { service, items: [item(where, ft)] };
       ok(!quoteRequestProblem(body), `${service} ${where} ${JSON.stringify(ft)} passes quote validation`);
     }
@@ -38,7 +41,9 @@ for (const ft of values) {
   let up;
   try { up = installUpsell({ service: 'pickup_delivery', items: [item('high', ft)] }); }
   catch (e) { ok(false, `upsell ${JSON.stringify(ft)} threw`, e.message); continue; }
-  ok(up && up.amount === upsellBlank.amount, `upsell ${JSON.stringify(ft)} matches the blank height`, up);
+  const top = require('../lib/pricing').hangTopFt(item('high', ft));
+  const same = top == null || top < 10;
+  ok(up && (same ? up.amount === upsellBlank.amount : true), `upsell ${JSON.stringify(ft)} ${same ? 'matches the blank height' : 'does not throw'}`, up);
 }
 
 const palBase = {
@@ -57,7 +62,9 @@ if (palBlank && palBlank.total > 0) {
     let pq;
     try { pq = PAL.partnerQuote({ ...palBase, items: [palItem(ft)] }); }
     catch (e) { ok(false, `Paloma ${JSON.stringify(ft)} threw`, e.message); continue; }
-    ok(pq && pq.total === palBlank.total, `Paloma ${JSON.stringify(ft)} totals $${palBlank.total}`, pq && pq.total);
+    const top = require('../lib/pricing').hangTopFt({ hangHeight: 'higher', hangBottomFt: ft, h: 36 });
+    const same = top == null || top < 10;
+    ok(pq && (same ? pq.total === palBlank.total : pq.special || pq.total !== palBlank.total), `Paloma ${JSON.stringify(ft)} ${same ? 'keeps the blank-height total' : 'uses the height rule'}`, pq && { total: pq.total, special: pq.special });
   }
 }
 

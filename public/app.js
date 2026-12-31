@@ -874,8 +874,19 @@ const hardwareText = (v) => ((hwCfg()[v] || {}).label || v);
 const feeTag = (fee) => (fee > 0 ? ` <span class="fee">+${fmt(fee)}</span>` : '');
 const hangFeeFor = (it, v) => {
   const hi = (CFG && CFG.pricing && CFG.pricing.hangInstall) || {};
-  if (v === 'mantel') return Math.max(num(it.w), num(it.h), num(it.d)) > 72 ? ((hi.mantel || {}).over72 || 0) : ((hi.mantel || {}).upTo72 || 0);
-  return typeof hi[v] === 'number' ? hi[v] : 0;
+  const location = v === 'mantel'
+    ? (Math.max(num(it.w), num(it.h), num(it.d)) > 72 ? ((hi.mantel || {}).over72 || 0) : ((hi.mantel || {}).upTo72 || 0))
+    : (typeof hi[v] === 'number' ? hi[v] : 0);
+  const raw = String(it.hangBottomFt == null ? '' : it.hangBottomFt).trim();
+  const match = raw.match(/^-?(?:\d+\.?\d*|\.\d+)/);
+  const bottom = match ? Number(match[0]) : NaN;
+  const h = num(it.h);
+  if (!Number.isFinite(bottom) || bottom < 0 || !(h > 0)) return location;
+  const top = bottom + h / 12;
+  const tiers = (CFG && CFG.pricing && CFG.pricing.hangHeightTiers) || {};
+  if (top + 1e-9 >= (tiers.customAtFt || 18)) return location;
+  const hit = (tiers.tiers || []).find((row) => top + 1e-9 >= row.fromFt && top < row.toFt - 1e-9);
+  return hit && hit.fee > location ? hit.fee : location;
 };
 const hardwareField = (it, i) => `<div class="field" data-hardware="${i}" style="margin-top:12px"><label class="f">Is hanging hardware already on the back of the piece? — ${esc(pieceTitle0(it, i))}${req}</label>
   ${seg(`items.${i}.hardware`, HARDWARE_OPTS.filter((v) => hwCfg()[v]).map((v) => [v, esc(hwCfg()[v].label) + (v === 'not_sure' ? ' <span class="fee">we’ll confirm on the visit; this may add to the total</span>' : feeTag(hwCfg()[v].fee))]), 'stack')}</div>`;
