@@ -1371,7 +1371,7 @@ app.get('/api/palomas/config', (_, res) => res.json({
   hangHardware: (config.pricing && config.pricing.hangHardware) || {},
 }));
 function palomasPublicQuote(q) {
-  if (q.special) return { special: true, shipping: q.shipping, review: q.review || '', quoteNote: q.quoteNote, notes: q.notes, unknownFurnitureKind: !!q.unknownFurnitureKind, customQuote: !!q.customQuote };
+  if (q.special) return { special: true, shipping: q.shipping, review: q.review || '', quoteNote: q.quoteNote, notes: q.notes, unknownFurnitureKind: !!q.unknownFurnitureKind, wallArtTooHeavy: !!q.wallArtTooHeavy, customQuote: !!q.customQuote };
   const { engine, ...rest } = q;
   return rest;
 }

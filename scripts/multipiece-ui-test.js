@@ -380,8 +380,8 @@ exports.uiTests = async (H) => {
     ok(/Declared Value Protection — Piece 1 \(Under\)\s*\$499\.99/.test(txt) && /Declared Value Protection — Piece 2 \(Exactly\)\s*\$500/.test(txt) && !/Piece 3 \(Over\)[^$]*protection|protection — Piece 3/i.test(txt) && !/1(?:\.5)?%/.test(txt), 'price lines: Declared Value Protection for Piece 1 and Piece 2, none for Piece 3');
     // Chad, Nov 29 2026 (t2145u): a piece's declared value may still read $50,000; never name a coverage limit or confirmation.
     const txtNoValues = txt.replace(/ · \$50,000 · /g, ' · ');
-    ok(!/valued up to \$50,000|Covers each piece valued up to|coverage confirmation|insurance limit/i.test(txt) && !/\$50,000/.test(txtNoValues), 'review does not mention a $50,000 coverage limit or confirmation', (txt.match(/[^.]{0,80}\$50,000[^.]{0,40}/g) || []));
-    ok(!/over \$50,000|high-value|no protection|not protected|call us/i.test(txt), 'no over-$50,000 note, no "no protection" wording, no "call us"');
+    ok(!/valued up to \$50,000|Covers each piece valued up to|coverage confirmation|insurance limit/i.test(txt), 'review does not mention a coverage limit or confirmation');
+    ok(/High-value item charge \(0\.75% of declared value\)/.test(txt) && /Pieces valued over \$50,000 do not receive Declared Value Protection/.test(txt) && !/call us/i.test(txt), 'review shows the high-value line and the sheet wording');
     await shot('11-review-top');
     await shot('12-review-full', true);
     ok((await overflow()) <= 0, 'review has no sideways scroll at 390px', await overflow());

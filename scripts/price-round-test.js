@@ -28,8 +28,8 @@ ok(paint.total === 323.44 && paint.dueNow === 323.44 && paint.protection && pain
 ok(sumLines(paint) === 323.44, 'painting lines sum to $323.44');
 
 const cadChair = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: 'Armchair / Accent Chair', sizeClass: 'medium', w: 32, h: 36, d: 32, value: 2500, description: 'armchair' }] });
-ok(cadChair.total === 260 && cadChair.dueNow === 260, 'CAD medium armchair + $2,500 DV totals $260 (former member $236.25 → $235 + $25 protection)', cadChair.total);
-ok(sumLines(cadChair) === 260, 'CAD chair lines sum to the rounded total');
+ok(cadChair.total === 275 && cadChair.dueNow === 275, 'CAD medium armchair + $2,500 DV totals $275 ($250 + $25 protection)', cadChair.total);
+ok(sumLines(cadChair) === 275, 'CAD chair lines sum to the rounded total');
 
 const rawMember = quote(Pal.engineOrder({
   items: [{ name: 'Armchair', kind: 'Armchair / Accent Chair', qty: 1, value: 2500 }],

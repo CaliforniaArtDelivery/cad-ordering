@@ -133,9 +133,9 @@ for (const q of [palA, palB, PAL.partnerQuote(palBase([palItem('Dining Table', '
 }
 
 const cadHv = cad([sculpture(75000)]);
-check(!(cadHv.lines || []).some((l) => l.highValue || /High-value charge/i.test(l.label)), 'CAD has no separate high-value line (the charge is folded once)', cadHv.lines);
-const cadFolded = money((cadHv.lines || []).reduce((s, l) => s + (Number(l.valueCharge) || 0), 0));
-check(near(cadFolded, 562.5) && (cadHv.highValueItems || []).length === 1, 'CAD records the $562.50 high-value amount (0.75% of $75,000) once on the folded service line', { folded: cadFolded, items: cadHv.highValueItems });
+check((cadHv.lines || []).some((l) => l.kind === 'highvalue' && /High-value item charge/.test(l.label) && near(l.amount, 562.5)), 'CAD shows the $562.50 high-value charge as its own line', cadHv.lines);
+const cadFolded = money((cadHv.lines || []).filter((l) => l.kind === 'highvalue').reduce((s, l) => s + (Number(l.amount) || 0), 0));
+check(near(cadFolded, 562.5) && (cadHv.highValueItems || []).length === 1, 'CAD records the $562.50 high-value amount (0.75% of $75,000) once on its own line', { folded: cadFolded, items: cadHv.highValueItems });
 check(near(cadHv.total, lineSum(cadHv)), 'CAD total equals the sum of displayed lines (HV not added again)', { total: cadHv.total, lines: lineSum(cadHv) });
 
 // Rush / dedicated adjustments exclude the value charge.

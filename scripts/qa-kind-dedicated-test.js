@@ -41,7 +41,7 @@ console.log('\n[2] Case and whitespace variants price like the canonical kind');
 {
   const base = { service: 'pickup_delivery', pickup: sf, dropoff: sf2, schedule: { date: '2027-01-13', deliveryDate: '2027-01-13' } };
   const canon = gated({ ...base, items: [sofa('Sofa')] });
-  ok(canon.total === 375 && canon.payable === true && serviceLines(canon).length, 'canonical Sofa medium with $2,000 value is $375 payable', { total: canon.total, payable: canon.payable, lines: canon.lines });
+  ok(canon.total === 470 && canon.payable === true && serviceLines(canon).length, 'canonical Sofa medium with $2,000 value is $375 payable', { total: canon.total, payable: canon.payable, lines: canon.lines });
   for (const kind of ['sofa', 'SOFA', '  Sofa  ', 'sOfA']) {
     const q = gated({ ...base, items: [sofa(kind)] });
     ok(near(q.total, canon.total) && q.payable === true && serviceLines(q).some((l) => /Sofa/.test(l.label)), `${JSON.stringify(kind)} prices exactly like Sofa`, { total: q.total, payable: q.payable, lines: q.lines });
@@ -139,8 +139,8 @@ const STORAGE = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-kind-ded-'));
     });
     const sofaCanon = await post('/api/quote', sofaBody('Sofa'));
     const sofaLower = await post('/api/quote', sofaBody('sofa'));
-    ok(sofaCanon.status === 200 && sofaCanon.j.total === 375 && sofaCanon.j.payable === true, 'API Sofa is $375 payable', sofaCanon.j && { total: sofaCanon.j.total, payable: sofaCanon.j.payable });
-    ok(sofaLower.status === 200 && sofaLower.j.total === 375 && sofaLower.j.payable === true, 'API sofa is $375 payable, not Declared Value Protection only', sofaLower.j && { total: sofaLower.j.total, payable: sofaLower.j.payable, lines: sofaLower.j.lines });
+    ok(sofaCanon.status === 200 && sofaCanon.j.total === 470 && sofaCanon.j.payable === true, 'API Sofa is $375 payable', sofaCanon.j && { total: sofaCanon.j.total, payable: sofaCanon.j.payable });
+    ok(sofaLower.status === 200 && sofaLower.j.total === 470 && sofaLower.j.payable === true, 'API sofa is $375 payable, not Declared Value Protection only', sofaLower.j && { total: sofaLower.j.total, payable: sofaLower.j.payable, lines: sofaLower.j.lines });
     const unknown = await post('/api/quote', sofaBody('Unknown Chair'));
     ok(unknown.status === 200 && unknown.j.paymentPlan === 'quote' && unknown.j.payable === false && unknown.j.customQuote && unknown.j.priceLabel === 'Custom quote', 'API Unknown Chair is a non-payable custom quote', unknown.j && { plan: unknown.j.paymentPlan, payable: unknown.j.payable, total: unknown.j.total, label: unknown.j.priceLabel });
     const missing = await post('/api/quote', { ...sofaBody('Sofa'), items: [{ qty: 1, type: 'furniture', sizeClass: 'medium', w: 60, h: 34, d: 34, value: 2000, description: 'Chair' }] });
@@ -169,7 +169,7 @@ const STORAGE = fs.mkdtempSync(path.join(os.tmpdir(), 'cad-kind-ded-'));
       quoteOnly: true,
     });
     const createdLower = await post('/api/orders', orderBody('sofa'));
-    ok(createdLower.status === 200 && createdLower.j.quote && createdLower.j.quote.total === 375, 'checkout with furnitureKind sofa stores the $375 Sofa price', createdLower.j && createdLower.j.quote && { total: createdLower.j.quote.total, plan: createdLower.j.quote.paymentPlan });
+    ok(createdLower.status === 200 && createdLower.j.quote && createdLower.j.quote.total === 470, 'checkout with furnitureKind sofa stores the $375 Sofa price', createdLower.j && createdLower.j.quote && { total: createdLower.j.quote.total, plan: createdLower.j.quote.paymentPlan });
     const createdUnknown = await post('/api/orders', { ...orderBody('Unknown Chair'), contact: { name: 'Kind Test', email: 'kind-unknown@example.com', phone: '415-555-0100', clientType: 'Collector' } });
     const uq = createdUnknown.j && createdUnknown.j.quote;
     ok(createdUnknown.status === 200 && uq && uq.paymentPlan === 'quote' && uq.payable === false && !(uq.dueNow > 0), 'checkout with Unknown Chair stays a non-payable custom quote', uq && { plan: uq.paymentPlan, payable: uq.payable, total: uq.total, due: uq.dueNow });

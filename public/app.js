@@ -1151,6 +1151,7 @@ const priceCard = (q, withProtection) => {
   ${custom ? `<div class="trailer-block" role="alert" data-trailerfit-flow><b>This trip needs a custom quote.</b><span>${esc(q && q.unknownFurnitureKind ? ((window.CADCopy && window.CADCopy.UNKNOWN_KIND_NOTE) || 'We don’t have a set price for this item type yet, so it needs a custom quote. Nothing is charged until you authorize payment.') : q && q.offRoute ? (/off-route date/.test(q.quoteKind || '') ? 'That date is not a regular route day for this address. Northern California stops on a Southern California week need a dedicated trip or are blocked. Nothing is charged until you authorize payment.' : 'This address is outside CAD’s regular route area, so it needs a dedicated trip or a custom quote. Nothing is charged until you authorize payment.') : TRAILER_NOTE())}</span></div>` : ''}
   ${q && !custom ? (q.lines || []).map((l, i) => `<div class="sum-row"><span>${esc(l.label)}</span><span class="amt">${fmtRow(l.amount)}</span></div>`).join('') : (!q ? '<div class="sum-row"><span>Calculating…</span><span class="amt"></span></div>' : '')}
   ${withProtection && !custom && protectionNote(q) ? `<p class="mini" style="margin:6px 0 0" data-protection-note>${protectionNote(q)}</p>` : ''}
+  ${q && !custom && (q.lines || []).some((l) => /High-value item charge/.test(l.label)) ? `<p class="mini" style="margin:6px 0 0" data-highvalue-note>Pieces valued over $50,000 do not receive Declared Value Protection; instead a required high-value item charge of 0.75% of the declared value applies.</p>` : ''}
   ${q && q.discount && q.discount.applied && q.discount.note && q.discount.note !== 'invalid' ? `<p class="mini" style="margin:6px 0 0" data-discount-note>${esc(q.discount.note)}</p>` : ''}
   ${q ? `${accessTbc(q) ? `<p class="mini access-tbc" data-access-tbc><b>${esc(CADAccess.PRICE_NOTE)}</b></p>` : ''}${custom ? '<div class="total"><span>Total</span><span class="amt">Custom quote</span></div>' : ((q.total || q.regularTotal) > 0 ? `<div class="total"><span>${accessTbc(q) ? CADAccess.TBC_TOTAL : 'Total'}</span><span class="amt">${fmt(q.total || q.regularTotal)}</span></div>` : '')}${payPlan(q)}` : ''}
 </div>`;
@@ -1952,6 +1953,7 @@ const views = {
         ${type === 'photograph' ? `<p class="mini" style="margin:-4px 0 10px">Prints and photographs${hasInstall() ? '. Hung on a wall, so we can install it.' : ', framed or unframed.'}</p>` : ''}
         ${type === 'wallart' ? `<p class="mini" style="margin:-4px 0 10px">Mixed media, wall sculpture, etc.${hasInstall() ? ' Hung on a wall, so we can install it.' : ''}</p>` : ''}
         ${kindRow}
+        ${type === 'furniture' && /Dining Chair/i.test(item.furnitureKind || '') ? `<p class="mini" style="margin:-4px 0 10px">Dining chairs are priced per chair. A set is the number of chairs times the per-chair price.</p>` : ''}
         ${input(`${p}.description`, type === 'custom' ? 'Your request' : 'Description of this piece', { ph, req: true })}
         ${type === 'custom' ? '<p class="mini" style="margin:0 0 6px">Tell us what you need in the description. CAD reviews it and sends a custom quote; nothing is charged until you authorize payment.</p>'
           : `<p class="mini desc-hint" data-deschint style="margin:-4px 0 10px">${descHint(type)}</p>`}
@@ -1964,7 +1966,7 @@ const views = {
     panels.push(panel('service', `<h1>${S.service === 'install_only' ? 'What are we installing?' : 'How can we help?'}</h1><p class="sub">Art, furniture, decor, and antiques are our specialty, plus other fragile or valuable pieces.</p>
       <div class="choices">${Object.entries(CFG.services).map(([k, v]) => `<button type="button" class="choice ${S.service === k ? 'on' : ''}" data-service="${k}" aria-pressed="${S.service === k ? 'true' : 'false'}">
         <span class="ico">${ICONS[k]}</span><span class="txt"><b>${v.label}</b>${SUBTITLE[k] ? `<span class="svc-sub">${esc(SUBTITLE[k])}</span>` : ''}<span class="d">${DESC[k]}</span></span><span class="from">${base[k] == null ? 'Custom quote' : 'from ' + fmt(base[k])}</span></button>`).join('')}</div>
-      <p class="mini" data-from-note>Required Declared Value Protection is 1% of each piece valued at $50,000 or less.</p>`));
+      <p class="mini" data-from-note>Required Declared Value Protection is 1% of each piece valued at $50,000 or less. Pieces valued over $50,000 do not receive Declared Value Protection; instead a required high-value item charge of 0.75% of the declared value applies.</p>`));
     if (S.service) {
       S.items.forEach((item, i) => {
         panels.push(panel(`p${i}a`, `<h1>${pieceTitle(i)}</h1>${itemA(item, i)}`));

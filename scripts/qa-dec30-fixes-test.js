@@ -42,7 +42,7 @@ console.log('\n[2] User-facing wording');
   const pricing = fs.readFileSync(path.join(__dirname, '../lib/pricing.js'), 'utf8');
   ok(/Declared Value Protection: 1% of this piece's declared value/.test(app), 'value step uses Declared Value Protection in full');
   ok(/Includes Declared Value Protection/.test(app), 'total bar uses Declared Value Protection in full');
-  ok(/Required Declared Value Protection is 1% of each piece valued at \$50,000 or less/.test(app) && !/0\.75%/.test(app), 'landing copy states per-piece 1% Declared Value Protection and does not print 0.75%');
+  ok(/Required Declared Value Protection is 1% of each piece valued at \$50,000 or less/.test(app) && /high-value item charge of 0\.75% of the declared value applies/.test(app), 'landing copy states per-piece 1% Declared Value Protection and the 0.75% high-value charge');
   ok(!/declined at your request/.test(email), 'emails no longer say Declined at your request');
   ok(/Declared Value Protection/.test(email) && /const protectionLabel = \(eligible, piece\) => `Declared Value Protection/.test(pricing), 'price lines and emails use Declared Value Protection');
   ok(!/Includes declared value protection/.test(app) && !/Includes protection/.test(app), 'total bar never says protection alone');

@@ -141,9 +141,9 @@ async function apiTests() {
     // Customer prices are rounded to the nearest $5 (Chad, Nov 25 2026, t2042u), protection included; raw cents are checked in pricing-test.
     ok(a.total === 899.99 && lines(a, DVP).length === 1 && lines(a, DVP)[0].amount === 499.99, '$49,999: $400 + exact $499.99 Declared Value Protection, total $899.99', a.lines);
     ok(near(b.total, base + 500) && lines(b, DVP).length === 1 && lines(b, DVP)[0].amount === 500, '$50,000 exactly counts as standard: protection $500', b.lines);
-    ok(c.total === 775.01 && !lines(c, DVP).length && !c.protection && !c.notes.some((n) => /50,000|protection|0\.75/i.test(n)) && c.lines.length === 1 && c.highValueItems[0].perPiece === 375.01, '$50,001: $400 + 0.75% of $50,001 ($375.01) = $775.01 in ONE line; no Declared Value Protection line, wording or note', c);
+    ok(c.total === 775.01 && !lines(c, DVP).length && !c.protection && lines(c, /High-value item charge/).length === 1 && c.highValueItems[0].perPiece === 375.01, '$50,001: $400 + $375.01 high-value line = $775.01; no Declared Value Protection line', c);
     const r5 = (n) => require('../lib/pricing').roundToNearest5(n);
-    for (const [v, built] of [[75000, 562.5], [500000, 3750]]) { const r = await quoteOf([sculpt({ value: v })]); ok(r.total === 400 + built && r.lines.length === 1 && !r.protection && !r.notes.some((n) => /protection|0\.75|50,000/i.test(n)), `$${v.toLocaleString()}: $${built} built in → $${(400 + built).toFixed(2)}, one line, no wording`, r); }
+    for (const [v, built] of [[75000, 562.5], [500000, 3750]]) { const r = await quoteOf([sculpt({ value: v })]); ok(r.total === 400 + built && lines(r, /High-value item charge/).length === 1 && !r.protection, `$${v.toLocaleString()}: $${built} high-value line → $${(400 + built).toFixed(2)}`, r); }
     const two = await quoteOf([sculpt({ value: 30000, description: 'A' }), sculpt({ value: 30000, description: 'B' })]);
     ok(lines(two, DVP).length === 2 && sum(lines(two, DVP)) === 600 && two.total === 800 + 600, 'two pieces at $30,000 (order total $60,000): both still get protection, since the limit is per piece', two.lines);
     const mix = await quoteOf([sculpt({ value: 49999, description: 'A' }), sculpt({ value: 50000, description: 'B' }), sculpt({ value: 50001, description: 'C' }), sculpt({ value: 1000, description: 'D' })]);
