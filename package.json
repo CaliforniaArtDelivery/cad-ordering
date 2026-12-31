@@ -43,7 +43,7 @@
     "test:trailer": "node scripts/trailer-fit-test.js",
     "test:cart-price": "node scripts/cart-price-controls-test.js",
     "test:cart-iso": "node scripts/cart-isolation-test.js",
-    "test:qa30": "node scripts/qa-dec30-fixes-test.js && node scripts/price-round-test.js && node scripts/protection-copy-nov28-test.js"
+    "test:qa30": "node scripts/qa-dec30-fixes-test.js && node scripts/price-round-test.js && node scripts/protection-copy-nov28-test.js && node scripts/qa-kind-dedicated-test.js"
   },
   "keywords": [],
   "author": "",
