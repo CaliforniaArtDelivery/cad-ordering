@@ -184,6 +184,7 @@ module.exports = {
         'Buffet / Hutch': [400, 500, 650],
         'Credenza / Sideboard': [300, 450, 600],
         'Recliner / Lounge Chair': [300, 400, 550],
+        'Chandelier': [300, 450, 600],
       },
       chairSets: {
         'Dining Chair (Set of 4)': 4,

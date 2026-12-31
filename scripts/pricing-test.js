@@ -414,9 +414,9 @@ check(!/protection[^\n]{0,40}optional|optional[^\n]{0,40}protection/i.test(appJs
   check(unit(decor('Floor Lamp', 'small'), /Floor Lamp/) === 135, 'public Floor Lamp small uses the printed former member rate $135');
   check(unit(decor('Floor Lamp', 'medium'), /Floor Lamp/) === 160, 'public Floor Lamp medium uses the printed former member rate $160');
   check(unit(decor('Floor Lamp', 'large'), /Floor Lamp/) === 180, 'public Floor Lamp large uses the printed former member rate $180');
-  check(unit(decor('Chandelier', 'small'), /Chandelier/) === 280, 'public Chandelier small uses the printed former member rate $280');
-  check(unit(decor('Chandelier', 'medium'), /Chandelier/) === 340, 'public Chandelier medium uses the printed former member rate $340');
-  check(unit(decor('Chandelier', 'large'), /Chandelier/) === 410, 'public Chandelier large uses the printed former member rate $410');
+  check(unit(decor('Chandelier', 'small'), /Chandelier/) === 300, 'public Chandelier small is the customer delivery price $300');
+  check(unit(decor('Chandelier', 'medium'), /Chandelier/) === 450, 'public Chandelier medium is the customer delivery price $450');
+  check(unit(decor('Chandelier', 'large'), /Chandelier/) === 600, 'public Chandelier large is the customer delivery price $600');
   check(decor('Wall Decor', 'medium').total === 200, 'Wall Decor medium uses the painting wall-art rate $200');
   check(decor('Tapestries & textiles', 'small').total === 200, 'small tapestries use the painting wall-art rate $200');
   check(decor('Wall sculptures', 'small').total === 200, 'small wall sculptures use the painting wall-art rate $200');
