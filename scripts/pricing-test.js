@@ -28,19 +28,19 @@ check(roundToNearest5(236.25) === 235, '236.25 rounds to the nearest $5 → $235
 check(roundToNearest5(272.50) === 275, '272.50 half-up midpoint rounds to $275');
 check(roundToNearest5(275) === 275, 'an exact $5 multiple stays');
 
-const inst = (w, h) => mirrorInstallTier({ w, h }).multiplier;
-const trn = (w, h) => mirrorTransportTier({ w, h }).multiplier;
-check(inst(40, 40) === 1 && trn(40, 40) === 1, '40×40 should be 1× install and 1× transport');
-check(inst(48, 48) === 1 && trn(48, 48) === 1, '48×48 should be 1× install and 1× transport');
-check(inst(48, 49) === 1.5 && trn(48, 49) === 1, '48×49 should be 1.5× install and 1× transport');
-check(inst(59, 40) === 1.5 && trn(59, 40) === 1, '59×40 should be 1.5× install and 1× transport (under 60")');
-check(inst(60, 40) === 1.5 && trn(60, 40) === 1.5, '60×40 should be 1.5× install and 1.5× transport (60" inclusive for transport)');
-check(inst(60, 60) === 1.5 && trn(60, 60) === 1.5, '60×60 should be 1.5× / 1.5×');
-check(inst(61, 40) === 2.5 && trn(61, 40) === 1.5, '61×40 should be 2.5× install and 1.5× transport');
-check(inst(70, 40) === 2.5 && trn(70, 40) === 1.5, '70×40 should be 2.5× install and 1.5× transport (70 is not over 70)');
-check(inst(71, 40) === 3 && trn(71, 40) === 2, '71×40 should be 3× install and 2× transport');
-check(mirrorInstallTier({ w: 40, h: 40, d: 80 }).multiplier === 1, 'depth alone must not raise the install tier');
-check(mirrorTransportTier({ w: 40, h: 40, d: 80 }).multiplier === 1, 'depth alone must not raise the transport tier');
+const inst = (w, h) => mirrorInstallTier({ w, h }).price;
+const trn = (w, h) => mirrorTransportTier({ w, h }).price;
+check(inst(40, 40) === 75 && trn(40, 40) === 200, '40×40 should be $75 install and $200 delivery');
+check(inst(48, 48) === 75 && trn(48, 48) === 200, '48×48 should be $75 install and $200 delivery');
+check(inst(48, 49) === 150 && trn(48, 49) === 200, '48×49 should be $150 install and $200 delivery');
+check(inst(59, 40) === 275 && trn(59, 40) === 275, '59×40 should be $275 install and $275 delivery');
+check(inst(60, 40) === 275 && trn(60, 40) === 350, '60×40 should be $275 install and $350 delivery');
+check(inst(60, 60) === 275 && trn(60, 60) === 350, '60×60 should be $275 / $350');
+check(inst(61, 40) === 425 && trn(61, 40) === 350, '61×40 should be $425 install and $350 delivery');
+check(inst(70, 40) === 600 && trn(70, 40) === 600, '70×40 should be $600 install and $600 delivery');
+check(inst(71, 40) === 600 && trn(71, 40) === 600, '71×40 should be $600 install and $600 delivery');
+check(mirrorInstallTier({ w: 40, h: 40, d: 80 }).price === 75, 'depth alone must not raise the install tier');
+check(mirrorTransportTier({ w: 40, h: 40, d: 80 }).price === 200, 'depth alone must not raise the transport tier');
 
 // 40×40: both 1×. Install equals a painting. Transport stays $200.
 const small = q('install_only', [{ qty: 1, type: 'mirror', w: 40, h: 40, description: 'm' }]);
@@ -57,9 +57,9 @@ check(diSmall.total === 275, '40×40 delivery+install should stay $275', diSmall
 const inst59 = q('install_only', [{ qty: 1, type: 'mirror', w: 59, h: 40, description: 'm' }]);
 const pd59 = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 59, h: 40, description: 'm' }]);
 const di59 = q('delivery_install', [{ qty: 1, type: 'mirror', w: 59, h: 40, description: 'm' }]);
-check(inst59.total === 115, '59×40 install-only should be $115', inst59);
-check(pd59.total === 200, '59×40 pickup+delivery should stay $200 (under 60")', pd59);
-check(di59.total === 315, '59×40 delivery+install should be $315 ($200 + $115)', di59);
+check(inst59.total === 275, '59×40 install-only should be $275', inst59);
+check(pd59.total === 275, '59×40 pickup+delivery should be $275', pd59);
+check(di59.total === 550, '59×40 delivery+install should be $550 ($275 + $275)', di59);
 check(!line(pd59, /Large mirror pickup/) && !line(di59, /Large mirror pickup/),
   '59×40 must not get a transport multiplier', pd59.lines);
 
@@ -67,49 +67,37 @@ check(!line(pd59, /Large mirror pickup/) && !line(di59, /Large mirror pickup/),
 const inst60 = q('install_only', [{ qty: 1, type: 'mirror', w: 60, h: 40, description: 'm' }]);
 const pd60 = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 60, h: 40, description: 'm' }]);
 const di60 = q('delivery_install', [{ qty: 1, type: 'mirror', w: 60, h: 40, description: 'm' }]);
-check(inst60.total === 115, '60×40 install-only should be $115', inst60);
-check(line(inst60, /Large mirror install \(over 48"\) × 1/) && line(inst60, /Large mirror install \(over 48"\)/).amount === 40,
-  '60×40 install should add a $40 over-48" line', inst60.lines);
-check(pd60.total === 300, '60×40 pickup+delivery should be $300 (1.5× $200)', pd60);
-check(line(pd60, /Large mirror pickup & delivery \(60"\+\) × 1/) && line(pd60, /Large mirror pickup & delivery \(60"\+\)/).amount === 100,
-  '60×40 should add a $100 transport line at 60"+', pd60.lines);
-check(di60.total === 415, '60×40 delivery+install should be $415 ($300 + $115)', di60);
+check(inst60.total === 275, '60×40 install-only should be $275', inst60);
+check(pd60.total === 350, '60×40 pickup+delivery should be $350', pd60);
+check(di60.total === 625, '60×40 delivery+install should be $625 ($350 + $275)', di60);
 
 const at48 = q('install_only', [{ qty: 1, type: 'mirror', w: 48, h: 48, description: 'm' }]);
 const over48 = q('install_only', [{ qty: 1, type: 'mirror', w: 48, h: 49, description: 'm' }]);
 check(at48.total === 75, '48×48 install should equal the painting rate $75', at48);
-check(over48.total === 115, '48×49 install should be $115', over48);
+check(over48.total === 150, '48×49 install should be $150', over48);
 
 // 61×40 / 70×40: install 2.5× $75 = $187.50 → $190; transport 1.5× $200 → $300.
 const inst61 = q('install_only', [{ qty: 1, type: 'mirror', w: 61, h: 40, description: 'm' }]);
 const pd61 = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 61, h: 40, description: 'm' }]);
 const di61 = q('delivery_install', [{ qty: 1, type: 'mirror', w: 61, h: 40, description: 'm' }]);
-check(inst61.total === 190, '61×40 install-only should be $190 (2.5× $75, rounded up)', inst61);
-check(line(inst61, /Large mirror install \(over 60"\) × 1/) && line(inst61, /Large mirror install \(over 60"\)/).amount === 115,
-  '61×40 should add a $115 over-60" install line', inst61.lines);
-check(!line(inst61, /over 48"/) && !line(inst61, /over 50"/), '61×40 must not use a 48" or 50" install line', inst61.lines);
-check(pd61.total === 300, '61×40 pickup+delivery should be $300', pd61);
-check(di61.total === 490, '61×40 delivery+install should be $490 ($300 + $190)', di61);
+check(inst61.total === 425, '61×40 install-only should be $425', inst61);
+check(pd61.total === 350, '61×40 pickup+delivery should be $350', pd61);
+check(di61.total === 775, '61×40 delivery+install should be $775 ($350 + $425)', di61);
 
 const inst70 = q('install_only', [{ qty: 1, type: 'mirror', w: 70, h: 40, description: 'm' }]);
 const pd70 = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 70, h: 40, description: 'm' }]);
 const di70 = q('delivery_install', [{ qty: 1, type: 'mirror', w: 70, h: 40, description: 'm' }]);
-check(inst70.total === 190, '70×40 should stay in the 2.5× install tier ($190)', inst70);
-check(pd70.total === 300, '70×40 pickup+delivery should stay in the 1.5× transport tier ($300)', pd70);
-check(di70.total === 490, '70×40 delivery+install should be $490', di70);
-check(line(pd70, /60"\+/) && !line(pd70, /over 70"/), '70×40 transport should use the 60"+ line, not over 70"', pd70.lines);
+check(inst70.total === 600, '70×40 install-only should be $600', inst70);
+check(pd70.total === 600, '70×40 pickup+delivery should be $600', pd70);
+check(di70.total === 1200, '70×40 delivery+install should be $1,200', di70);
 
 // 71×40: install 3× $75 = $225; transport 2× $200 = $400.
 const inst71 = q('install_only', [{ qty: 1, type: 'mirror', w: 71, h: 40, description: 'm' }]);
 const pd71 = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 71, h: 40, description: 'm' }]);
 const di71 = q('delivery_install', [{ qty: 1, type: 'mirror', w: 71, h: 40, description: 'm' }]);
-check(inst71.total === 225, '71×40 install-only should be $225 (3× $75)', inst71);
-check(line(inst71, /Large mirror install \(over 70"\) × 1/) && line(inst71, /Large mirror install \(over 70"\)/).amount === 150,
-  '71×40 should add a $150 over-70" install line', inst71.lines);
-check(pd71.total === 400, '71×40 pickup+delivery should be $400 (2× $200)', pd71);
-check(line(pd71, /Large mirror pickup & delivery \(over 70"\) × 1/) && line(pd71, /Large mirror pickup & delivery \(over 70"\)/).amount === 200,
-  '71×40 should add a $200 over-70" transport line', pd71.lines);
-check(di71.total === 625, '71×40 delivery+install should be $625 ($400 + $225)', di71);
+check(inst71.total === 600, '71×40 install-only should be $600', inst71);
+check(pd71.total === 600, '71×40 pickup+delivery should be $600', pd71);
+check(di71.total === 1200, '71×40 delivery+install should be $1,200', di71);
 
 // Depth does not raise a mirror multiplier (it can still trigger the existing 72"+ oversize fee, same as a painting).
 const deep = q('install_only', [{ qty: 1, type: 'mirror', w: 40, h: 40, d: 80, description: 'm' }]);
@@ -118,10 +106,10 @@ const noDim = q('install_only', [{ qty: 1, type: 'mirror', description: 'm' }]);
 const pdDeep = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 40, h: 40, d: 80, description: 'm' }]);
 const pdDeepPaint = q('pickup_delivery', [{ qty: 1, type: 'painting', framed: 'no', w: 40, h: 40, d: 80, description: 'p' }]);
 check(!line(deep, /Large mirror install/), '40×40×80 depth must not add a large-mirror install multiplier', deep.lines);
-check(deep.total === deepPaint.total, '40×40×80 mirror install should match a painting of the same size', { deep: deep.total, deepPaint: deepPaint.total });
+check(deep.total === 75, '40×40×80 mirror install stays $75 because depth is ignored', { deep: deep.total, deepPaint: deepPaint.total });
 check(noDim.total === 75, 'mirror with no dimensions should use the painting install rate', noDim);
 check(!line(pdDeep, /Large mirror pickup/), '40×40×80 depth must not add a transport multiplier', pdDeep.lines);
-check(pdDeep.total === pdDeepPaint.total, '40×40×80 mirror pickup+delivery should match a painting of the same size', { pdDeep: pdDeep.total, pdDeepPaint: pdDeepPaint.total });
+check(pdDeep.total === 200, '40×40×80 mirror pickup+delivery stays $200 because depth is ignored', { pdDeep: pdDeep.total, pdDeepPaint: pdDeepPaint.total });
 
 const pdPaint = q('pickup_delivery', [{ qty: 1, type: 'painting', framed: 'no', w: 60, h: 40, description: 'p' }]);
 check(pdPaint.total === 200, '60×40 painting pickup+delivery should stay $200 (multipliers are mirrors only)', pdPaint);
@@ -132,31 +120,26 @@ const diHuge = q('delivery_install', [{ qty: 1, type: 'mirror', w: 80, h: 40, de
 const pdHuge = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 80, h: 40, description: 'm' }]);
 const paintHuge = q('delivery_install', [{ qty: 1, type: 'painting', framed: 'no', w: 80, h: 40, description: 'p' }]);
 check(paintHuge.total === 575, '80×40 painting delivery+install should stay $575', paintHuge);
-check(pdHuge.total === 600, '80×40 pickup+delivery should be $600 (2× $300)', pdHuge);
-check(diHuge.total === 1425, '80×40 delivery+install should be $1,425', diHuge);
-check(line(diHuge, /Oversize painting \(72"\+\) delivery/) && line(diHuge, /Oversize painting \(72"\+\) delivery/).amount === 100,
-  '72"+ mirror delivery surcharge line should still be the $100 base', diHuge.lines);
-check(line(diHuge, /Large mirror pickup & delivery \(over 70"\)/) && line(diHuge, /Large mirror pickup & delivery \(over 70"\)/).amount === 300,
-  '80×40 transport extra should be $300 (2× $300 − $300)', diHuge.lines);
-check(line(diHuge, /Large mirror install \(over 70"\)/) && line(diHuge, /Large mirror install \(over 70"\)/).amount === 550,
-  '80×40 install extra should be $550 (3× $275 − $275)', diHuge.lines);
+check(pdHuge.total === 600, '80×40 pickup+delivery should be $600', pdHuge);
+check(diHuge.total === 1425, '80×40 delivery+install should be $1,425 ($600 + $825)', diHuge);
+check(!line(diHuge, /Oversize painting/) && !line(diHuge, /Large mirror/), '80×40 mirror total already includes size, with no separate oversize add-on', diHuge.lines);
 
 // Member rate card: since Nov 19 2026 only the partner showroom flow (Paloma's, skipVolumeDiscount) can price from it; the public site ignores any member code (tested below).
 // Member install amounts are unchanged; member transport is 1.5× / 2× the member painting delivery rate.
 const memInst60 = q('install_only', [{ qty: 1, type: 'mirror', w: 60, h: 40, description: 'm' }], { memberCode: 'jones-terwilliger', skipVolumeDiscount: true });
-check(memInst60.member && memInst60.total === 85, 'member 60×40 install-only should be $85 (1.5 × $55, rounded up)', memInst60);
+check(memInst60.member && memInst60.total === 275, 'member 60×40 install-only uses the 2027 mirror rate $275', memInst60);
 const memSmall = q('install_only', [{ qty: 1, type: 'mirror', w: 40, h: 40, description: 'm' }], { memberCode: 'jones-terwilliger', skipVolumeDiscount: true });
-check(memSmall.member && memSmall.total === 55, 'member 40×40 install-only should stay $55', memSmall);
+check(memSmall.member && memSmall.total === 75, 'member 40×40 install-only uses the 2027 mirror rate $75', memSmall);
 const mem61 = q('install_only', [{ qty: 1, type: 'mirror', w: 61, h: 40, description: 'm' }], { memberCode: 'jones-terwilliger', skipVolumeDiscount: true });
-check(mem61.member && mem61.total === 140, 'member 61×40 install-only should be $140 (2.5 × $55, rounded up)', mem61);
+check(mem61.member && mem61.total === 425, 'member 61×40 install-only uses the 2027 mirror rate $425', mem61);
 const mem71 = q('install_only', [{ qty: 1, type: 'mirror', w: 71, h: 40, description: 'm' }], { memberCode: 'jones-terwilliger', skipVolumeDiscount: true });
-check(mem71.member && mem71.total === 165, 'member 71×40 install-only should be $165 (3 × $55)', mem71);
+check(mem71.member && mem71.total === 600, 'member 71×40 install-only uses the 2027 mirror rate $600', mem71);
 const memPd60 = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 60, h: 40, description: 'm' }], { memberCode: 'jones-terwilliger', skipVolumeDiscount: true });
-check(memPd60.member && memPd60.total === 225, 'member 60×40 pickup+delivery should be $225 (1.5 × $150)', memPd60);
+check(memPd60.member && memPd60.total === 350, 'member 60×40 pickup+delivery uses the 2027 mirror rate $350', memPd60);
 const memPd71 = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 71, h: 40, description: 'm' }], { memberCode: 'jones-terwilliger', skipVolumeDiscount: true });
-check(memPd71.member && memPd71.total === 300, 'member 71×40 pickup+delivery should be $300 (2 × $150)', memPd71);
+check(memPd71.member && memPd71.total === 600, 'member 71×40 pickup+delivery uses the 2027 mirror rate $600', memPd71);
 const memDi60 = q('delivery_install', [{ qty: 1, type: 'mirror', w: 60, h: 40, description: 'm' }], { memberCode: 'jones-terwilliger', skipVolumeDiscount: true });
-check(memDi60.member && memDi60.total === 310, 'member 60×40 delivery+install should be $310 ($225 + $85)', memDi60);
+check(memDi60.member && memDi60.total === 625, 'member 60×40 delivery+install uses the 2027 mirror rates $625', memDi60);
 
 // Décor → Mirror uses the same path.
 const decorSmall = q('install_only', [{ qty: 1, type: 'decor', furnitureKind: 'Mirror', sizeClass: 'medium', w: 40, h: 40, description: 'm' }]);
@@ -165,40 +148,36 @@ const decorPD = q('pickup_delivery', [{ qty: 1, type: 'decor', furnitureKind: 'M
 const decorOver60 = q('install_only', [{ qty: 1, type: 'decor', furnitureKind: 'Mirror', w: 61, h: 40, description: 'm' }]);
 const decorPd60 = q('pickup_delivery', [{ qty: 1, type: 'decor', furnitureKind: 'Mirror', w: 60, h: 40, description: 'm' }]);
 check(decorSmall.total === 75, 'Décor Mirror 40×40 install should be $75', decorSmall);
-check(decor60di.total === 415, 'Décor Mirror 60×40 delivery+install should be $415', decor60di);
+check(decor60di.total === 625, 'Décor Mirror 60×40 delivery+install should be $625', decor60di);
 check(decorPD.total === 200, 'Décor Mirror with no size should use 1× painting delivery $200', decorPD);
-check(decorOver60.total === 190, 'Décor Mirror 61×40 install should be $190', decorOver60);
-check(decorPd60.total === 300, 'Décor Mirror 60×40 pickup+delivery should be $300', decorPd60);
+check(decorOver60.total === 425, 'Décor Mirror 61×40 install should be $425', decorOver60);
+check(decorPd60.total === 350, 'Décor Mirror 60×40 pickup+delivery should be $350', decorPd60);
 
 // Mixed cart: quantity tables still shared; only the mirror's shares are multiplied.
 const mixed = q('delivery_install', [
   { qty: 1, type: 'painting', framed: 'no', w: 40, h: 40, description: 'p' },
   { qty: 1, type: 'mirror', w: 60, h: 40, description: 'm' },
 ]);
-check(line(mixed, /Wall art delivery .* × 2/) && line(mixed, /Wall art delivery/).amount === 300, 'mixed delivery ×2 should stay $300', mixed.lines);
-check(line(mixed, /Hanging .* × 2/) && line(mixed, /Hanging/).amount === 150, 'mixed hanging ×2 should stay $150', mixed.lines);
-check(line(mixed, /Large mirror pickup & delivery \(60"\+\) × 1/) && line(mixed, /Large mirror pickup & delivery \(60"\+\)/).amount === 75,
-  'mixed 60×40 transport extra should be $75 (1.5 × $150 − $150)', mixed.lines);
-check(line(mixed, /Large mirror install \(over 48"\) × 1/) && line(mixed, /Large mirror install \(over 48"\)/).amount === 40, 'mixed large-mirror install extra should be $40', mixed.lines);
-check(mixed.total === 565, 'mixed painting + 60×40 mirror delivery+install should be $565', mixed);
+check(line(mixed, /Painting delivery/) && line(mixed, /Painting delivery/).amount === 200, 'mixed painting delivery stays $200', mixed.lines);
+check(line(mixed, /Mirror delivery/) && line(mixed, /Mirror delivery/).amount === 350, 'mixed 60×40 mirror delivery is $350', mixed.lines);
+check(line(mixed, /Mirror installation/) && line(mixed, /Mirror installation/).amount === 275, 'mixed 60×40 mirror install is $275', mixed.lines);
+check(mixed.total === 900, 'mixed painting + 60×40 mirror delivery+install should be $900', mixed);
 
 const two = q('install_only', [{ qty: 2, type: 'mirror', w: 60, h: 40, description: 'm' }]);
-check(two.total === 230, 'two 60×40 mirrors install-only should stay $230 ($150 + $40 × 2)', two);
+check(two.total === 550, 'two 60×40 mirrors install-only should be $550', two);
 
 const split = q('install_only', [
   { qty: 1, type: 'mirror', w: 60, h: 40, description: 'a' },
   { qty: 1, type: 'mirror', w: 61, h: 40, description: 'b' },
 ]);
-check(line(split, /over 48"/) && line(split, /over 48"/).amount === 40, 'split job should keep the over-48" install line at $40', split.lines);
-check(line(split, /over 60"/) && line(split, /over 60"/).amount === 115, 'split job should have the over-60" install line at $115', split.lines);
-check(split.total === 305, '60×40 + 61×40 install-only should stay $305', split);
+check(split.total === 700, '60×40 + 61×40 install-only should be $700 ($275 + $425)', split);
 
 // High-value handling is a % of the piece's declared value (no protection line), folded into the normal line.
 const hv = q('install_only', [{ qty: 1, type: 'mirror', w: 60, h: 40, value: 100001, description: 'm' }]);
-check(!line(hv, /High-value/) && !hv.protection && near(hv.total, 865.01), 'over-$100,000 60×40 install-only: $115 + 0.75% of $100,001 ($750.01) = $865.01 in one price, no labeled line', hv.lines);
+check(!line(hv, /High-value/) && !hv.protection && near(hv.total, 1025.01), 'over-$100,000 60×40 install-only: $275 + 0.75% of $100,001 ($750.01) = $1,025.01 in one price, no labeled line', hv.lines);
 check(hv.highValueItems && hv.highValueItems[0].perPiece === 750.01 && hv.highValueItems[0].pct === 0.75, 'admin records the built-in 0.75% = $750.01', hv.highValueItems);
 const hvPd = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 60, h: 40, value: 100001, description: 'm' }]);
-check(!line(hvPd, /High-value/) && near(hvPd.total, 1050.01), 'over-$100,000 60×40 pickup+delivery: $300 + $750.01 = $1,050.01 in one price', hvPd.lines);
+check(!line(hvPd, /High-value/) && near(hvPd.total, 1100.01), 'over-$100,000 60×40 pickup+delivery: $350 + $750.01 = $1,100.01 in one price', hvPd.lines);
 check(hvPd.highValueItems && hvPd.highValueItems[0].perPiece === 750.01, 'admin records $750.01 for the pickup+delivery piece', hvPd.highValueItems);
 
 const paint60 = q('install_only', [{ qty: 1, type: 'painting', framed: 'no', w: 60, h: 40, description: 'p' }]);
