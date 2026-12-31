@@ -36,6 +36,51 @@ ok(!line(standardLow, /Install height/) && standardLow.total === 95, 'standard w
 const standard = quote({ service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: '' })] });
 ok(!line(standard, /Install height/) && standard.total === 95, 'standard with no height stays $95', standard.lines);
 
+// Standard location + entered height: greater of height tier and the $0 location charge.
+// 40×30 piece, $1,000 declared value, $85 install + $10 protection. Top = hangBottomFt + 30/12.
+const standardTops = [
+  [9.9, 95, null],
+  [10, 295, 200],
+  [11, 295, 200],
+  [12, 445, 350],
+  [14, 595, 500],
+  [16, 745, 650],
+  [18, null, 'custom'],
+];
+const deliveryBase = 200; // first painting delivery
+for (const service of ['install_only', 'delivery_install']) {
+  for (const [top, installTotal, fee] of standardTops) {
+    const items = [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: bottomFor(top) })];
+    const order = { service, items };
+    const raw = quote(order);
+    const res = applyCustomerQuoteGates(order, quote(order));
+    const height = line(raw, /Install height/);
+    if (fee === 'custom') {
+      ok(res.hangTooHigh && res.customQuote && res.total == null && res.payable === false, `${service} standard top ${top} ft is a custom quote`, { total: res.total, payable: res.payable, lines: res.lines });
+    } else if (fee == null) {
+      ok(!height && raw.total === installTotal + (service === 'delivery_install' ? deliveryBase : 0), `${service} standard top ${top} ft stays the location-only total`, raw.lines);
+    } else {
+      const expect = installTotal + (service === 'delivery_install' ? deliveryBase : 0);
+      ok(height && height.amount === fee && raw.total === expect && res.payable !== false, `${service} standard top ${top} ft charges $${fee}`, { total: raw.total, lines: raw.lines, payable: res.payable });
+    }
+  }
+  const multiOrder = {
+    service,
+    items: [
+      paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: bottomFor(14), description: 'Canvas 1' }),
+      paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: '', description: 'Canvas 2' }),
+    ],
+  };
+  const multi = quote(multiOrder);
+  const multiHeight = (multi.lines || []).find((l) => /Install height 14 to 16 ft/.test(l.label));
+  const multiExpect = (service === 'delivery_install' ? 300 + 160 : 160) + 500 + 20;
+  ok(multiHeight && multiHeight.amount === 500 && multi.total === multiExpect, `${service} multi-item standard 14 ft charges the height line on piece 1`, { total: multi.total, lines: multi.lines });
+}
+
+const noPieceH = { service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: 11.5, h: '' })] };
+const blocked = applyCustomerQuoteGates(noPieceH, quote(noPieceH));
+ok(blocked.hangHeightMissing && blocked.customQuote && blocked.total == null && blocked.payable === false, 'standard height with no piece height is a custom review, not $95', { total: blocked.total, payable: blocked.payable, missing: blocked.hangHeightMissing });
+
 const missingWhere = (where) => {
   const order = { service: 'install_only', items: [paint({ hangWhere: where, hangBottomFt: '' })] };
   return applyCustomerQuoteGates(order, quote(order));
@@ -73,6 +118,20 @@ const pal = PAL.partnerQuote({
   items: [{ name: 'Wall piece', kind: 'Wall Decor', custom: true, qty: 1, w: 40, h: 30, d: 2, value: 1000, hardware: 'wire', hangHeight: 'higher', hangWhere: 'high', hangBottomFt: 11 - 2.5 }],
 });
 ok(pal && !pal.special && (pal.lines || []).some((l) => /Install height 10 to 12 ft/.test(l.label) && l.amount === 200) && !(pal.lines || []).some((l) => /High-wall install/.test(l.label)), 'Paloma high wall at an 11 ft top uses the $200 height line', pal && pal.lines);
+const palStandard = PAL.partnerQuote({
+  service: 'delivery_install', pickup: 'carmel',
+  delivery: { name: 'TEST-height-paloma', phone: '3105550199', email: 'test-hang@example.com', street: '1 Main St', city: 'Carmel', state: 'CA', zip: '93921', wallType: 'drywall' },
+  schedule: { date: '2027-01-07', deliveryDate: '2027-01-07' },
+  items: [{ name: 'Wall piece', kind: 'Wall Decor', custom: true, qty: 1, w: 40, h: 30, d: 2, value: 1000, hardware: 'wire', hangHeight: 'standard', hangWhere: '', hangBottomFt: 11.5 }],
+});
+ok(palStandard && !palStandard.special && (palStandard.lines || []).some((l) => /Install height 14 to 16 ft/.test(l.label) && l.amount === 500), 'Paloma standard with a 14 ft top charges $500', palStandard && palStandard.lines);
+const palNoH = PAL.partnerQuote({
+  service: 'delivery_install', pickup: 'carmel',
+  delivery: { name: 'TEST-height-paloma', phone: '3105550199', email: 'test-hang@example.com', street: '1 Main St', city: 'Carmel', state: 'CA', zip: '93921', wallType: 'drywall' },
+  schedule: { date: '2027-01-07', deliveryDate: '2027-01-07' },
+  items: [{ name: 'Dove Wall Art - Facing Left', kind: 'Wall Decor', catalogId: '315', custom: false, qty: 1, value: 1000, hardware: 'wire', hangHeight: 'standard', hangWhere: '', hangBottomFt: 11.5 }],
+});
+ok(palNoH && palNoH.special && palNoH.customQuote && palNoH.quoteNote === COPY.HANG_HEIGHT_NEEDED_NOTE, 'Paloma catalog piece with a hanging height but no piece height is a custom review', palNoH && { special: palNoH.special, total: palNoH.total, note: palNoH.quoteNote });
 
 if (fail) { console.error(fail + ' failed'); process.exit(1); }
 console.log('all install height checks passed');
