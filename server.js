@@ -142,6 +142,7 @@ app.use((req, res, next) => {
   res.redirect(301, to);
 });
 // Stripe webhook (raw body for the signature check). Marks the order paid and confirmed even if the customer never returns to the site.
+app.use('/api/stripe/webhook', require('./lib/qa-sandbox-webhook'));
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req, res) => {
   const secret = process.env.STRIPE_WEBHOOK_SECRET || '';
   if (!stripe || !secret) return res.status(503).json({ error: 'webhook not configured' });
@@ -216,6 +217,9 @@ app.use((req, _res, next) => {
 });
 // N9 (Dec 10 2026): a staff test link carries its token in the address (#staffTest=..., a fragment; old ?staffTest= links too); never send the address in a Referer header.
 // Also set by <meta name="referrer" content="no-referrer"> on both pages (index.html, palomas/index.html).
+// Authenticated checker requests run in a separate process before any live handler or upload.
+if (process.env.CAD_QA_SANDBOX !== '1') app.use(require('./lib/qa-sandbox').createSandbox().middleware);
+
 app.use((req, res, next) => { res.setHeader('Referrer-Policy', 'no-referrer'); next(); });
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(storage.dir('uploads')));
@@ -770,7 +774,7 @@ const DEDUPE_MS = 24 * 3600 * 1000;
 const fingerprint = (b) => crypto.createHash('sha256').update(JSON.stringify(b)).digest('hex');
 const newOrderId = (all) => {
   let id;
-  do { id = 'CAD-' + Date.now().toString(36).toUpperCase().slice(-6) + (id ? crypto.randomBytes(1).toString('hex').toUpperCase() : ''); } while (all.some((o) => o.id === id));
+  do { id = (process.env.CAD_QA_SANDBOX === '1' ? 'TEST-' : '') + 'CAD-' + Date.now().toString(36).toUpperCase().slice(-6) + (id ? crypto.randomBytes(1).toString('hex').toUpperCase() : ''); } while (all.some((o) => o.id === id));
   return id;
 };
 // Partner orders (Paloma's): the partner's staff get NO emails at all, not even a payer copy (Chad, t2264u). Client only.

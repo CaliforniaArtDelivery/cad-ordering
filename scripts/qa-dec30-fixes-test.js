@@ -142,7 +142,7 @@ const STAFF = 'staff-test-token-0123456789abcdef';
     ok(pub.status === 200 && pub.j.order && !pub.j.order.qaChecker, 'TEST in the name alone is still a normal order path (not checker mode)', pub.j && pub.j.order && { qa: pub.j.order.qaChecker, test: pub.j.order.test });
     const badTok = await post('/api/orders', { ...orderBody, qaCheckerToken: 'wrong-token-value-xxxxxxxxxxxx' });
     ok(badTok.status === 403 && badTok.j && badTok.j.qaCheckerInvalid, 'a wrong checker token is refused', badTok);
-    const goodTok = await post('/api/orders', { ...orderBody, qaCheckerToken: TOKEN, notes: 'qa checker ' + Date.now() });
+    const goodTok = await post('/api/orders', { ...orderBody, contact: { ...orderBody.contact, name: 'TEST-QA Checker' }, qaCheckerToken: TOKEN, notes: 'qa checker ' + Date.now() });
     ok(goodTok.status === 200 && goodTok.j.order && goodTok.j.order.qaChecker === true && goodTok.j.order.test === true && !JSON.stringify(goodTok.j).includes(TOKEN), 'valid checker token marks a test order and never echoes the secret', goodTok.j && goodTok.j.order && { qa: goodTok.j.order.qaChecker, test: goodTok.j.order.test });
     const staff = await post('/api/orders', { ...orderBody, staffTestToken: STAFF, notes: 'staff still works ' + Date.now(), contact: { ...orderBody.contact, email: 'staff.checker@example.com' } });
     ok(staff.status === 200 && staff.j.order && staff.j.order.staffTest === true, 'existing staff token path still works', staff.j && staff.j.order && staff.j.order.staffTest);
