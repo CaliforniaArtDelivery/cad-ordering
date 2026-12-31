@@ -11,12 +11,12 @@ const bottomFor = (top) => Math.round((top - 30 / 12) * 10) / 10;
 const q = (extra, service = 'install_only') => quote({ service, items: [paint(extra)] });
 const line = (res, re) => (res.lines || []).find((l) => re.test(l.label));
 
-const expectHigh = [[9.9, 125], [10, 200], [11.9, 200], [12, 350], [14, 500], [16, 650]];
+const expectHigh = [[9.9, 100], [10, 200], [11.9, 200], [12, 350], [14, 500], [16, 650]];
 for (const [top, fee] of expectHigh) {
   const res = q({ hangBottomFt: bottomFor(top) });
   const height = line(res, /Install height/);
   const loc = line(res, /High-wall install/);
-  if (fee === 125) ok(!height && loc && loc.amount === 125 && res.total === 220, `high wall top ${top} ft keeps the $125 location charge`, res.lines);
+  if (fee === 100) ok(!height && loc && loc.amount === 100 && res.total === 195, `high wall top ${top} ft keeps the $100 location charge`, res.lines);
   else ok(height && height.amount === fee && height.label === `Install height ${fee === 200 ? '10 to 12' : fee === 350 ? '12 to 14' : fee === 500 ? '14 to 16' : '16 to 18'} ft — Piece 1` && !loc && res.total === 85 + fee + 10, `high wall top ${top} ft charges $${fee}`, res.lines);
 }
 const customOrder = { service: 'install_only', items: [paint({ hangBottomFt: bottomFor(18) })] };
@@ -27,7 +27,13 @@ const stair = q({ hangWhere: 'stairwell', hangBottomFt: bottomFor(11) });
 ok(line(stair, /Install height 10 to 12 ft/) && line(stair, /Install height 10 to 12 ft/).amount === 200 && !line(stair, /Stairwell install/) && stair.total === 295, 'stairwell at an 11 ft top charges only the $200 height line', stair.lines);
 
 const mantel = q({ hangWhere: 'mantel', hangBottomFt: bottomFor(9) });
-ok(line(mantel, /Install above a mantel/) && line(mantel, /Install above a mantel/).amount === 50 && !line(mantel, /Install height/) && mantel.total === 145, 'mantel under 10 ft stays $50', mantel.lines);
+ok(line(mantel, /Install above a mantel/) && line(mantel, /Install above a mantel/).amount === 100 && !line(mantel, /Install height/) && mantel.total === 195, 'mantel under 10 ft is $100', mantel.lines);
+const mantelOver = quote({ service: 'install_only', items: [paint({ hangWhere: 'mantel', hangBottomFt: bottomFor(5), w: 80, h: 40 })] });
+ok(line(mantelOver, /Install above a mantel/) && line(mantelOver, /Install above a mantel/).amount === 100, 'mantel on an 80 in piece is still the $100 location charge', mantelOver.lines);
+const stairLow = q({ hangWhere: 'stairwell', hangBottomFt: bottomFor(5) });
+ok(line(stairLow, /Stairwell install/) && line(stairLow, /Stairwell install/).amount === 150 && stairLow.total === 245, 'stairwell under 10 ft stays $150', stairLow.lines);
+const frameLarge = quote({ service: 'install_only', items: [{ qty: 1, type: 'painting', framed: 'yes', frameType: 'large', w: 60, h: 40, d: 2, value: 1000, description: 'Canvas', hardware: 'wire', hangHeight: 'standard', hangWhere: '' }] });
+ok(line(frameLarge, /Painting installation/) && line(frameLarge, /Painting installation/).amount === 85 && line(frameLarge, /Framed installation surcharge \(added\): \+\$125/) && line(frameLarge, /Framed installation surcharge \(added\): \+\$125/).amount === 125 && frameLarge.total === 220, '60x40 large-frame install-only is $85 + $125 + $10', frameLarge.lines);
 
 const standardHigh = quote({ service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: 14 - 2.5 })] });
 ok(line(standardHigh, /Install height 14 to 16 ft/) && line(standardHigh, /Install height 14 to 16 ft/).amount === 500 && standardHigh.total === 595, 'standard with a 14 ft top charges $500', standardHigh.lines);
@@ -125,6 +131,13 @@ const palStandard = PAL.partnerQuote({
   items: [{ name: 'Wall piece', kind: 'Wall Decor', custom: true, qty: 1, w: 40, h: 30, d: 2, value: 1000, hardware: 'wire', hangHeight: 'standard', hangWhere: '', hangBottomFt: 11.5 }],
 });
 ok(palStandard && !palStandard.special && (palStandard.lines || []).some((l) => /Install height 14 to 16 ft/.test(l.label) && l.amount === 500), 'Paloma standard with a 14 ft top charges $500', palStandard && palStandard.lines);
+const palMantel = PAL.partnerQuote({
+  service: 'delivery_install', pickup: 'carmel',
+  delivery: { name: 'TEST-height-paloma', phone: '3105550199', email: 'test-hang@example.com', street: '1 Main St', city: 'Carmel', state: 'CA', zip: '93921', wallType: 'drywall' },
+  schedule: { date: '2027-01-07', deliveryDate: '2027-01-07' },
+  items: [{ name: 'Wall piece', kind: 'Wall Decor', custom: true, qty: 1, w: 40, h: 30, d: 2, value: 1000, hardware: 'wire', hangHeight: 'higher', hangWhere: 'mantel', hangBottomFt: bottomFor(5) }],
+});
+ok(palMantel && !palMantel.special && (palMantel.lines || []).some((l) => /Install above a mantel/.test(l.label) && l.amount === 100), "Paloma's uses the same $100 mantel location charge", palMantel && palMantel.lines);
 const palNoH = PAL.partnerQuote({
   service: 'delivery_install', pickup: 'carmel',
   delivery: { name: 'TEST-height-paloma', phone: '3105550199', email: 'test-hang@example.com', street: '1 Main St', city: 'Carmel', state: 'CA', zip: '93921', wallType: 'drywall' },
