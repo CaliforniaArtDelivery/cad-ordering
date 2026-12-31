@@ -1114,7 +1114,8 @@ const accessBlock = (key, a) => {
 
 // ---------- pricing blocks ----------
 const feeNoteHtml = (q) => (q && q.accessFeeNote ? `<p class="mini access-fee-note" data-access-fee-note>${esc(q.accessFeeNote)}</p>` : '');
-const hideRoutePrice = (q) => !!(trailerMissOrder() || (q && (q.trailerClearance || q.offRoute || q.customQuote || q.routePriceSuppressed)));
+const dedicatedPriceShown = (q) => !!(q && q.dedicated && (q.total || q.regularTotal) > 0 && !q.routePriceSuppressed);
+const hideRoutePrice = (q) => !!(trailerMissOrder() || (q && (q.trailerClearance || q.routePriceSuppressed || ((q.offRoute || q.customQuote) && !dedicatedPriceShown(q)))));
 const payPlan = (q) => {
   if (isQuote(q)) {
     if (hideRoutePrice(q)) {
@@ -2632,7 +2633,7 @@ function paintEstimate() {
   if (!S.service && !existing) { el.textContent = '—'; lbl.textContent = 'Total'; return; }
   if ((!existing && isShip()) || (q && q.shipping && !q.approvedPrice)) { el.textContent = 'Quote'; lbl.textContent = 'Shipping'; paintButton(); return; }
   if (!q) return;
-  if (hideRoutePrice(q) || (isQuote(q) && (q.trailerClearance || q.offRoute || !((q.total || q.regularTotal) > 0)))) { el.textContent = 'Custom quote'; lbl.textContent = 'Price'; quoteBar = true; }
+  if (hideRoutePrice(q) || (isQuote(q) && (q.trailerClearance || (q.offRoute && !dedicatedPriceShown(q)) || !((q.total || q.regularTotal) > 0)))) { el.textContent = 'Custom quote'; lbl.textContent = 'Price'; quoteBar = true; }
   else if (name === 'Pay' && isQuoteRequest()) { el.textContent = fmt(q.total || q.regularTotal); lbl.textContent = 'Quoted total'; quoteBar = true; } // firm system price; nothing is charged until the client authorizes payment
   else if (name === 'Pay') { el.textContent = fmt(q.dueNow); lbl.textContent = accessTbc(q) ? 'Due today (base)' : q.paymentPlan === 'deposit' ? 'Due today (50%)' : 'Total due'; }
   else { el.textContent = fmt(q.total); lbl.textContent = name === 'What' ? 'Total so far' : accessTbc(q) ? 'Total (base)' : 'Total'; }
