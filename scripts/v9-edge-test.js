@@ -23,7 +23,7 @@ for (const side of [47, 48, 71, 72]) {
   const inst = gated({ service: 'install_only', items: [paint({ framed: 'yes', frameType: 'medium', w: side, h: 30 })] });
   const instFee = side >= 72 ? 125 : side >= 48 ? 75 : 0;
   const instOver = side >= 72 ? 200 : 0;
-  ok(inst.total === 75 + instFee + instOver, `${side} in medium framed install is $${75 + instFee + instOver}`, inst.lines);
+  ok(inst.total === 85 + instFee + instOver, `${side} in medium framed install is $${85 + instFee + instOver}`, inst.lines);
 }
 
 for (const kind of ['Wall Decor', 'Wall sculptures', 'Tapestries & textiles']) {
@@ -38,7 +38,7 @@ for (const kind of ['Wall Decor', 'Wall sculptures', 'Tapestries & textiles']) {
 const heavy = gated({ service: 'pickup_delivery', items: [paint({ w: 24, h: 36, weight: 175 })] });
 ok(heavy.total === 350 && (heavy.lines || []).some((l) => /Painting delivery/.test(l.label) && l.amount === 200) && (heavy.lines || []).some((l) => l.label.includes('Heavy piece surcharge (added, 150 to 200 lb): +$150') && l.amount === 150), '175 lb delivery shows base $200 plus the added $150 surcharge', heavy.lines);
 const framed = gated({ service: 'delivery_install', items: [paint({ framed: 'yes', frameType: 'medium', w: 60, h: 40 })] });
-ok(framed.total === 350 && (framed.lines || []).some((l) => /Painting delivery/.test(l.label) && l.amount === 200) && (framed.lines || []).some((l) => /Painting installation/.test(l.label) && l.amount === 75) && (framed.lines || []).some((l) => /Framed installation surcharge \(added\): \+\$75/.test(l.label) && l.amount === 75), '60x40 medium framed delivery+install shows base prices plus the added $75', framed.lines);
+ok(framed.total === 360 && (framed.lines || []).some((l) => /Painting delivery/.test(l.label) && l.amount === 200) && (framed.lines || []).some((l) => /Painting installation/.test(l.label) && l.amount === 85) && (framed.lines || []).some((l) => /Framed installation surcharge \(added\): \+\$75/.test(l.label) && l.amount === 75), '60x40 medium framed delivery+install shows base prices plus the added $75', framed.lines);
 const frameLine = (w, frameType) => gated({ service: 'install_only', items: [paint({ framed: 'yes', frameType, w, h: 40 })] });
 const bigLarge = frameLine(80, 'large');
 ok((bigLarge.lines || []).some((l) => l.label === 'Framed installation surcharge (added): +$175 — Piece 1 (large/heavy)' && l.amount === 175), '80 in large-frame install adds +$175', bigLarge.lines);

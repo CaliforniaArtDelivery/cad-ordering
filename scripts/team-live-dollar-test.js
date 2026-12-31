@@ -10,15 +10,15 @@ const item = (v = 100) => ({ qty: 1, type: 'painting', framed: 'no', w: 20, h: 2
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; console.log('  ok  : ' + m); };
 
 const base = P.quote({ service: 'install_only', items: [item()] });
-ok(base.total === 75 && base.dueNow === 75, 'no code: install only small painting is $75');
+ok(base.total === 86 && base.dueNow === 86, 'no code: install only small painting is $85 plus $1 protection');
 const t = P.quote({ service: 'install_only', items: [item()], discountCode: CODE });
 ok(t.total === 1 && t.dueNow === 1 && t.paymentPlan === 'full', 'team code: total and due now are $1 (not rounded to $0)');
 ok(t.lines.reduce((s, l) => s + l.amount, 0) === 1, 'team code: price lines add up to $1');
-ok(t.discount && t.discount.applied && t.discount.teamLive && t.discount.regularPrice === 75, 'team code: discount record keeps the $75 regular price');
+ok(t.discount && t.discount.applied && t.discount.teamLive && t.discount.regularPrice === 86, 'team code: discount record keeps the $86 regular price');
 const pd = P.quote({ service: 'pickup_delivery', items: [item(1000)], discountCode: CODE.toLowerCase() });
 ok(pd.dueNow === 1, 'team code (lowercase): pickup + delivery pays $1');
 const jt = P.quote({ service: 'install_only', items: [item()], discountCode: 'JT' });
-ok(jt.dueNow === 55, 'JT code unchanged: 25% off $75 = $55');
+ok(jt.dueNow === 66, 'JT code: 25% off $86 regular total is $66');
 const rush = P.quote({ service: 'install_only', items: [item()], discountCode: CODE, rush: true });
 ok(rush.paymentPlan === 'quote' && rush.dueNow === 0, 'rush (quote request): team code does not open a $1 payment');
 ok(D.isTeamLive(CODE) && !D.isTeamLive('JT') && !D.isTeamLive(''), 'isTeamLive only for the team code');
