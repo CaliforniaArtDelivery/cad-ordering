@@ -257,16 +257,21 @@ app.get('/api/config', (_, res) => res.json({
 }));
 app.post('/api/upload', upload.array('photos', 10), (req, res) => res.json({ files: (req.files || []).map((f) => `/uploads/${f.filename}`) }));
 app.post('/api/quote', async (req, res) => {
-  const problem = require('./lib/quote-validate').quoteRequestProblem(req.body);
-  if (problem) return res.status(400).json({ error: problem, validation: true });
-  try { await require('./lib/dedicated-fee').prefetch(req.body); } catch (_) { /* dedicated fallback estimate */ }
-  const q = quote(req.body);
-  require('./lib/quote-validate').applyCustomerQuoteGates(req.body, q);
-  const u = installUpsell(req.body);
-  if (u && u.show) q.installUpsell = { amount: u.amount, asLittle: !!u.asLittle };
-  // Chad t2486u: remember the latest price this draft was shown, for the ABANDONED CART tab.
-  try { if (req.body && typeof req.body.captureId === 'string') DRAFTS.recordQuote(req.body.captureId, req.body, q, 'cad'); } catch (e) { console.error('drafts: quote capture failed', e.message); }
-  res.json(q);
+  try {
+    const problem = require('./lib/quote-validate').quoteRequestProblem(req.body);
+    if (problem) return res.status(400).json({ error: problem, validation: true });
+    try { await require('./lib/dedicated-fee').prefetch(req.body); } catch (_) { /* dedicated fallback estimate */ }
+    const q = quote(req.body);
+    require('./lib/quote-validate').applyCustomerQuoteGates(req.body, q);
+    const u = installUpsell(req.body);
+    if (u && u.show) q.installUpsell = { amount: u.amount, asLittle: !!u.asLittle };
+    // Chad t2486u: remember the latest price this draft was shown, for the ABANDONED CART tab.
+    try { if (req.body && typeof req.body.captureId === 'string') DRAFTS.recordQuote(req.body.captureId, req.body, q, 'cad'); } catch (e) { console.error('drafts: quote capture failed', e.message); }
+    res.json(q);
+  } catch (e) {
+    console.error('quote failed', e && e.message);
+    if (!res.headersSent) res.status(400).json({ error: 'We couldn’t price that quote. Check the hanging height, or leave it blank, and try again.', validation: true });
+  }
 });
 const eventLog = [];
 app.post('/api/events', (req, res) => {

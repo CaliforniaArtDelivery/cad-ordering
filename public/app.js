@@ -408,6 +408,15 @@ const payload = () => {
       it.hangHeight = 'standard';
       if (!String(it.centerHeight || '').trim()) it.centerHeight = '59';
       it.hangWhere = ''; it.hangWhereOther = ''; it.hangBottomFt = ''; it.hangPhotos = [];
+    } else {
+      const raw = it.hangBottomFt;
+      if (raw == null || raw === '') it.hangBottomFt = '';
+      else if (typeof raw === 'number') it.hangBottomFt = Number.isFinite(raw) && raw >= 0 ? raw : '';
+      else {
+        const match = String(raw).trim().match(/^-?(?:\d+\.?\d*|\.\d+)/);
+        const n = match ? Number(match[0]) : NaN;
+        it.hangBottomFt = Number.isFinite(n) && n >= 0 ? n : '';
+      }
     }
   });
   if (!sv.needsPickup) {
