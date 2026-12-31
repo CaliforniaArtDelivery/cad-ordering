@@ -25,6 +25,7 @@ const expected = {
   'Desk': [300, 450, 600],
   'Dresser': [300, 425, 550],
   'Armoire': [400, 500, 650],
+  'Nightstand': [125, 150, 175],
 };
 const lamp = (size) => ({ qty: 1, type: 'decor', furnitureKind: 'Table Lamp', sizeClass: size, w: 12, h: 24, d: 12, description: 'Lamp' });
 const sconce = (size) => ({ qty: 1, type: 'decor', furnitureKind: 'Sconces', sizeClass: size, w: 12, h: 18, d: 8, description: 'Sconce' });
@@ -38,7 +39,7 @@ for (const [kind, prices] of Object.entries(expected)) {
 ok(price(furn('Dining Chair (Set of 4)', 'medium')) === 400, 'set of 4 medium dining chairs is $400');
 ok(price(furn('Dining Chair (Set of 6)', 'medium')) === 600, 'set of 6 medium dining chairs is $600');
 ok(price(furn('Dining Chair (Set of 8)', 'medium')) === 800, 'set of 8 medium dining chairs is $800');
-ok(price(furn('Nightstand (Set of 2)', 'medium')) === 220, 'nightstand set of 2 stays $220');
+['small', 'medium', 'large'].forEach((size, i) => ok(price(furn('Nightstand (Set of 2)', size)) === [190, 220, 245][i], `nightstand set of 2 ${size} stays $${[190, 220, 245][i]}`, price(furn('Nightstand (Set of 2)', size))));
 ['small', 'medium', 'large'].forEach((size, i) => ok(price({ qty: 1, type: 'decor', furnitureKind: 'Chandelier', sizeClass: size, w: 24, h: 30, d: 24, description: 'Chandelier' }) === [300, 450, 600][i], `Chandelier ${size} delivery is $${[300, 450, 600][i]}`));
 ok(quote({ service: 'install_only', items: [{ qty: 1, type: 'decor', furnitureKind: 'Chandelier', sizeClass: 'medium', w: 24, h: 30, d: 24, value: 1000, description: 'Chandelier' }] }).customQuote === true, 'chandelier installation stays a custom quote');
 ok(price(furn('Barstool (Set of 2)', 'medium')) === 160, 'barstool set of 2 stays $160');

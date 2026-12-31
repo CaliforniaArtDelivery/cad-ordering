@@ -198,6 +198,7 @@ module.exports = {
         'Desk': [300, 450, 600],
         'Dresser': [300, 425, 550],
         'Armoire': [400, 500, 650],
+        'Nightstand': [125, 150, 175],
       },
       chairSets: {
         'Dining Chair (Set of 4)': 4,
