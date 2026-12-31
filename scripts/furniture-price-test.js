@@ -79,6 +79,19 @@ const mirrorMix = disc([
   { qty: 1, type: 'mirror', w: 40, h: 30, d: 2, value: 2000, description: 'Mirror' },
 ]);
 ok(!hasDisc(mirrorMix), 'a mirror does not push furniture under $1,000 over the threshold', mirrorMix.lines);
+const exact1000 = disc([furn('Desk', 'small'), furn('Desk', 'small'), furn('Bench', 'large'), furn('Bench', 'large')]);
+ok(hasDisc(exact1000) && hasDisc(exact1000).amount === -100, '$1,000 of furniture discounts exactly $100', exact1000.lines);
+const charges2460 = disc([
+  furn('Armoire', 'large'), furn('Armoire', 'large'), furn('Sofa', 'large'), furn('Loveseat', 'medium'),
+  furn('Barstool (Set of 2)', 'small'),
+  { qty: 1, type: 'decor', furnitureKind: 'Vases', sizeClass: 'xs', w: 8, h: 8, d: 8, description: 'Vase' },
+  { qty: 1, type: 'decor', furnitureKind: 'Vases', sizeClass: 'xs', w: 8, h: 8, d: 8, description: 'Vase' },
+  { qty: 1, type: 'decor', furnitureKind: 'Vases', sizeClass: 'xs', w: 8, h: 8, d: 8, description: 'Vase' },
+]);
+const sum2460 = charges2460.lines.filter((l) => l.furnitureDecor).reduce((s, l) => s + l.amount, 0);
+ok(sum2460 === 2460 && hasDisc(charges2460) && hasDisc(charges2460).amount === -246, '$2,460 of furniture discounts exactly $246, not $245', { sum2460, lines: charges2460.lines });
+const charges1025 = disc([furn('Desk', 'large'), furn('Dresser', 'medium')]);
+ok(charges1025.lines.filter((l) => l.furnitureDecor).reduce((s, l) => s + l.amount, 0) === 1025 && hasDisc(charges1025) && hasDisc(charges1025).amount === -102.5, '$1,025 of furniture discounts exactly $102.50', charges1025.lines);
 
 if (fail) { console.error(fail + ' failed'); process.exit(1); }
 console.log('all furniture price checks passed');
