@@ -146,13 +146,13 @@ hdr('3d. I2: the high-value charge is never silently dropped; the rush base neve
   // lands on another priced line when its own has none
   const sofa = { type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', description: 'Sofa', value: 3000, weight: 100 };
   const mixed = quote(order([sofa, { type: 'sculpture', weightUnsure: true, w: 20, h: 30, d: 20, value: 80000, description: 'S' }]));
-  const carried = mixed.lines.find((l) => l.valueCharge);
-  ok(carried && near(carried.valueCharge, 600) && mixed.valueChargeUnattached === 0, 'a piece with no price line of its own: its 0.75% ($600) rides on another priced line, counted, not lost', mixed.lines);
+  const carried = mixed.lines.find((l) => /High-value item charge/.test(l.label));
+  ok(carried && near(carried.amount, 600) && mixed.valueChargeUnattached === 0, 'a piece with no price line of its own: its 0.75% ($600) is its own high-value line, counted, not lost', mixed.lines);
   const sumLines = mixed.lines.reduce((t, l) => t + l.amount, 0);
   ok(near(sumLines, mixed.total), 'every dollar of the carried charge is in the total');
   // rush: a value charge is outside the multiplier even when it lands on a transport line
   const r = quote(order([art(60000)], { rush: true }));
-  ok(!r.quoteRange && near(r.total, 650) && r.lines.some((l) => near(l.valueCharge, 450)), 'rush with an over-$50k piece: firm $650 total with the $450 high-value charge unmultiplied', { total: r.total, lines: r.lines });
+  ok(!r.quoteRange && near(r.total, 650) && r.lines.some((l) => /High-value item charge/.test(l.label) && near(l.amount, 450)), 'rush with an over-$50k piece: firm $650 total with the $450 high-value charge unmultiplied', { total: r.total, lines: r.lines });
 }
 
 hdr('3v3. Atlas v3: the folded high-value charge only ever attaches to an eligible service line (allowlist)');
@@ -177,11 +177,11 @@ hdr('3v3. Atlas v3: the folded high-value charge only ever attaches to an eligib
   ok(pickFoldTarget([disc], true, null) === null && pickFoldTarget([disc, posDisc], false, null) === null && !isFoldEligible(disc) && !isFoldEligible(posDisc), 'regression (b): a discount line (even a positive one) is never a fold target');
   ok(pickFoldTarget([disc, prot, piece], true, null) === piece, 'regression (b): with discount and protection lines present, the eligible service line is chosen');
   const jt = quote(order([art(60000)], { discountCode: 'JT' }));
-  ok(!jt.lines.some((l) => l.kind === 'discount' && l.valueCharge) && jt.lines.filter((l) => l.valueCharge).length === 1, 'regression (b): with JT applied, no discount line carries a value charge', jt.lines);
+  ok(!jt.lines.some((l) => l.kind === 'discount' && l.valueCharge) && jt.lines.filter((l) => /High-value item charge/.test(l.label)).length === 1, 'regression (b): with JT applied, the high-value charge stays on its own line', jt.lines);
   // (c) normal case: attaches exactly once to the piece line
   const n = quote(order([art(60000)]));
-  const carriers = n.lines.filter((l) => l.valueCharge);
-  ok(carriers.length === 1 && near(carriers[0].valueCharge, 450) && n.valueChargeUnattached === 0 && !n.lines.some((l) => l.kind === 'protection' && l.valueCharge), 'regression (c): normal case attaches the $450 once, to the piece line, never to protection', n.lines);
+  const carriers = n.lines.filter((l) => /High-value item charge/.test(l.label));
+  ok(carriers.length === 1 && near(carriers[0].amount, 450) && n.valueChargeUnattached === 0 && !n.lines.some((l) => l.kind === 'protection' && /High-value/.test(l.label)), 'regression (c): the $450 high-value charge is its own line once, never on protection', n.lines);
   ok(pickFoldTarget([prot, piece], true, piece) === piece && pickFoldTarget([prot, vcOnly, piece], true, null) === piece, 'regression (c): own piece line wins; a value-charge-only line is skipped');
   // JT 25% = moving / service price only. Protection and the folded high-value charge stay full.
   const jn = quote(order([art(60000)], { discountCode: 'JT' }));
@@ -206,7 +206,7 @@ hdr('3e. Declared Value Protection: always included, no opt-out (Chad, Nov 23)')
   ok(multi.lines.filter((l) => /^Declared Value Protection — Piece [12] /.test(l.label)).length === 2, 'every piece up to $50,000 keeps its protection line');
   const big = quote(order([art(60000)], { protectionDeclined: true }));
   const bigDef = quote(order([art(60000)]));
-  ok(big.protectionOption === null && big.total === bigDef.total && !big.protectionDeclined && !big.lines.some((l) => /protection|0\.75|value/i.test(l.label)) && !JSON.stringify(big.notes).match(/0\.75|protection/i), 'over-$50k piece: unchanged by the flag, no protection line, no 0.75% wording anywhere');
+  ok(big.protectionOption === null && big.total === bigDef.total && !big.protectionDeclined && big.lines.some((l) => /High-value item charge \(0\.75% of declared value\)/.test(l.label)) && !big.lines.some((l) => /Declared Value Protection/.test(l.label)), 'over-$50k piece: unchanged by the flag, high-value line shown, no protection line');
   const mix = quote(order([art(12344), art(60000)], { protectionDeclined: true }));
   ok(near(mix.total, quote(order([art(12344), art(60000)])).total), 'mixed order: the flag changes nothing');
   ok(quote(order([art(12344)], { service: 'crating_shipping', protectionDeclined: true })).protectionOption == null, 'shipping quotes have no protection line');

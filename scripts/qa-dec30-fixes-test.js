@@ -124,7 +124,7 @@ const STAFF = 'staff-test-token-0123456789abcdef';
     ok(eurekaQ.status === 200 && eurekaQ.j.paymentPlan === 'quote' && eurekaQ.j.offRoute && eurekaQ.j.total == null && eurekaQ.j.regularTotal == null && eurekaQ.j.customQuote, 'Eureka delivery suppresses the $210 route price and is a custom quote', eurekaQ.j && { plan: eurekaQ.j.paymentPlan, off: eurekaQ.j.offRoute, total: eurekaQ.j.total, regular: eurekaQ.j.regularTotal });
     const sfOff = await post('/api/quote', { ...good, schedule: { date: '2027-01-05', deliveryDate: '2027-01-05' } });
     ok(sfOff.status === 200 && sfOff.j.offRoute && sfOff.j.total == null && sfOff.j.regularTotal == null && !(sfOff.j.lines || []).some((l) => Number(l.amount) > 0), 'SF on a SoCal week (Jan 5) suppresses the regular-route estimate', sfOff.j && { total: sfOff.j.total, regular: sfOff.j.regularTotal, lines: sfOff.j.lines });
-    const oversizeQ = await post('/api/quote', { ...good, items: [paint(5000, { w: 104, h: 94, d: 8, weight: 400, framed: 'yes', description: 'Travel frame' })] });
+    const oversizeQ = await post('/api/quote', { ...good, items: [paint(5000, { w: 104, h: 94, d: 8, weight: 399, framed: 'yes', description: 'Travel frame' })] });
     ok(oversizeQ.status === 200 && oversizeQ.j.trailerClearance && oversizeQ.j.total == null && oversizeQ.j.regularTotal == null, 'oversized custom quote suppresses the route price in the API', oversizeQ.j && { total: oversizeQ.j.total, trailer: oversizeQ.j.trailerClearance });
     const eurekaAv = await post('/api/availability', { ...good, dropoff: stop('Eureka', '95501', '531 2nd St') });
     const eurekaDays = ((eurekaAv.j && eurekaAv.j.days) || []).map((d) => d.routeLabel || d.date);
