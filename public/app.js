@@ -2456,7 +2456,7 @@ function missingFields(name = STEPS[step]) {
         if (!isHung(it)) return;
         const p = pieceName(i);
         if (it.hangHeight === 'higher' && !it.hangWhere) add(`#f-items.${i}.hangWhere`, `Where? — ${p}`, 'Please tell us where this piece will hang.');
-    if (it.hangHeight === 'higher' && ['mantel', 'high', 'stairwell'].includes(it.hangWhere) && String(it.hangBottomFt == null ? '' : it.hangBottomFt).trim() === '') add(`#f-items.${i}.hangBottomFt`, `Bottom height — ${p}`, 'Please enter the height to the bottom of the piece.');
+        if (it.hangHeight === 'higher' && ['mantel', 'high', 'stairwell'].includes(it.hangWhere) && String(it.hangBottomFt == null ? '' : it.hangBottomFt).trim() === '') add(`#f-items.${i}.hangBottomFt`, `Bottom height — ${p}`, 'Please enter the height to the bottom of the piece.');
         else if (it.hangHeight === 'higher' && it.hangWhere === 'other' && !String(it.hangWhereOther || '').trim()) add(`#f-items.${i}.hangWhereOther`, `Where? — ${p}`, 'Please tell us where this piece will hang.');
         if (!HARDWARE_OPTS.includes(it.hardware)) add(`[data-hardware="${i}"]`, `Hanging hardware — ${p}`, 'Please tell us what hanging hardware is on the back of this piece.');
         if (!hangPhotosOk(it)) add(`[data-hangupload="${i}"]`, `Photos of the stairwell — ${p}`, 'Please add a photo of the stairwell.');

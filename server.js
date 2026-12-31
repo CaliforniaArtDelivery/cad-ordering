@@ -1378,7 +1378,7 @@ app.get('/api/palomas/config', (_, res) => res.json({
   hangHardware: (config.pricing && config.pricing.hangHardware) || {},
 }));
 function palomasPublicQuote(q) {
-  if (q.special) return { special: true, shipping: q.shipping, review: q.review || '', quoteNote: q.quoteNote, notes: q.notes, unknownFurnitureKind: !!q.unknownFurnitureKind, wallArtTooHeavy: !!q.wallArtTooHeavy, customQuote: !!q.customQuote };
+  if (q.special) return { special: true, shipping: q.shipping, review: q.review || '', quoteNote: q.quoteNote, notes: q.notes, unknownFurnitureKind: !!q.unknownFurnitureKind, wallArtTooHeavy: !!q.wallArtTooHeavy, hangTooHigh: !!q.hangTooHigh, hangHeightMissing: !!q.hangHeightMissing, customQuote: !!q.customQuote };
   const { engine, ...rest } = q;
   return rest;
 }
@@ -1590,6 +1590,9 @@ app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
     const sentQ = email.send('quote_received', order);
     update(order.id, (x) => x.emails.push(sentQ));
     return res.json({ id: order.id, status: order.status, quote: { total: q.total, dueNow: 0, review: true, quoteRequest: true }, order: findOrder(order.id) });
+  }
+  if (q.special && (q.hangHeightMissing || q.hangTooHigh)) {
+    return res.status(400).json({ error: q.quoteNote || (q.hangHeightMissing ? 'Install height needed for an exact quote.' : 'A piece whose top is 18 ft and up needs a custom quote.'), customQuote: true, payable: false });
   }
   if (q.special && q.unknownFurnitureKind) {
     const palSvcU = (b.service === 'delivery_install') ? 'delivery_install' : 'pickup_delivery';

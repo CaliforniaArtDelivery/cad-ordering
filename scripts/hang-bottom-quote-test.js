@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hangBottomFt must never crash a quote, and it must never change the price.
+// hangBottomFt must never crash a quote. A submitted height can change the install price.
 const { quote, installUpsell } = require('../lib/pricing');
 const { normalizeHangBottomFt } = require('../lib/itemtypes');
 const { quoteRequestProblem } = require('../lib/quote-validate');
@@ -43,8 +43,9 @@ for (const ft of values) {
   try { up = installUpsell({ service: 'pickup_delivery', items: [item('high', ft)] }); }
   catch (e) { ok(false, `upsell ${JSON.stringify(ft)} threw`, e.message); continue; }
   const top = require('../lib/pricing').hangTopFt(item('high', ft));
-  const same = top == null || top < 10;
-  ok(up && (same ? up.amount === upsellBlank.amount : true), `upsell ${JSON.stringify(ft)} ${same ? 'matches the blank height' : 'does not throw'}`, up);
+  const missing = require('../lib/itemtypes').normalizeHangBottomFt(ft) === '';
+  const same = !missing && (top == null || top < 10);
+  ok(up && (missing ? !up.show : same ? up.amount === upsellBlank.amount : true), `upsell ${JSON.stringify(ft)} ${missing ? 'needs a height' : same ? 'matches the low height' : 'does not throw'}`, up);
 }
 
 const palBase = {

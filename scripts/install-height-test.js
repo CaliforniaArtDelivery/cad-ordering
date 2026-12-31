@@ -36,28 +36,34 @@ ok(!line(standardLow, /Install height/) && standardLow.total === 85, 'standard w
 const standard = quote({ service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: '' })] });
 ok(!line(standard, /Install height/) && standard.total === 85, 'standard with no height stays $85', standard.lines);
 
-const blankOrder = { service: 'install_only', items: [paint({ hangBottomFt: '' })] };
-const blank = applyCustomerQuoteGates(blankOrder, quote(blankOrder));
-ok(blank.hangHeightMissing && blank.customQuote && blank.total == null && blank.quoteNote === COPY.HANG_HEIGHT_NEEDED_NOTE, 'high wall with no height is a custom review', { total: blank.total, note: blank.quoteNote });
+const missingWhere = (where) => {
+  const order = { service: 'install_only', items: [paint({ hangWhere: where, hangBottomFt: '' })] };
+  return applyCustomerQuoteGates(order, quote(order));
+};
+const blank = missingWhere('high');
+ok(blank.hangHeightMissing && blank.customQuote && blank.total == null && blank.payable === false && blank.quoteNote === COPY.HANG_HEIGHT_NEEDED_NOTE, 'high wall with no height is a custom review', { total: blank.total, note: blank.quoteNote, payable: blank.payable });
+const stairBlank = missingWhere('stairwell');
+ok(stairBlank.hangHeightMissing && stairBlank.total == null && stairBlank.payable === false, 'stairwell with no height is a custom review', { total: stairBlank.total, payable: stairBlank.payable });
+const mantelBlank = missingWhere('mantel');
+ok(mantelBlank.hangHeightMissing && mantelBlank.total == null && mantelBlank.payable === false, 'mantel with no height is a custom review', { total: mantelBlank.total, payable: mantelBlank.payable });
 const badOrder = { service: 'install_only', items: [paint({ hangBottomFt: 'abc' })] };
 const bad = applyCustomerQuoteGates(badOrder, quote(badOrder));
 ok(bad.hangHeightMissing && bad.total == null, 'invalid height on a high wall is a custom review', bad.total);
 
 const combo = quote({
-  service: 'delivery_install',
-  items: [{ qty: 1, type: 'painting', framed: 'yes', frameType: 'large', w: 80, h: 30, d: 2, weight: 120, value: 1000, description: 'Canvas', hardware: 'wire', hangHeight: 'higher', hangWhere: 'high', hangBottomFt: 13 - 2.5 }],
+  service: 'install_only',
+  items: [{ qty: 1, type: 'painting', framed: 'yes', frameType: 'large', w: 80, h: 30, d: 2, weight: 120, value: 1000, description: 'Canvas', hardware: 'wire', hangHeight: 'higher', hangWhere: 'high', hangBottomFt: 11 - 2.5 }],
 });
 const need = [
   [/Painting installation/, 75],
   [/Oversize painting \(72"\+\) install/, 200],
-  [/Heavy piece surcharge \(added, 100 to 150 lb\)/, 100],
   [/Heavy piece installation surcharge \(added, 100 to 150 lb\)/, 150],
   [/Framed installation surcharge \(added\): \+\$175/, 175],
-  [/Install height 12 to 14 ft/, 350],
+  [/Install height 10 to 12 ft/, 200],
   [/Declared Value Protection/, 10],
 ];
 for (const [re, amount] of need) ok(line(combo, re) && line(combo, re).amount === amount, `combo has ${re} $${amount}`, combo.lines);
-ok(!line(combo, /High-wall install/), 'combo replaces the $125 high-wall line', combo.lines);
+ok(!line(combo, /High-wall install/) && combo.total === 810, 'combo install-only at an 11 ft top is $810', { total: combo.total, lines: combo.lines });
 
 const PAL = require('../lib/palomas');
 const pal = PAL.partnerQuote({
