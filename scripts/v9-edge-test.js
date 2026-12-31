@@ -39,6 +39,17 @@ const heavy = gated({ service: 'pickup_delivery', items: [paint({ w: 24, h: 36, 
 ok(heavy.total === 350 && (heavy.lines || []).some((l) => /Painting delivery/.test(l.label) && l.amount === 200) && (heavy.lines || []).some((l) => l.label.includes('Heavy piece surcharge (added, 150 to 200 lb): +$150') && l.amount === 150), '175 lb delivery shows base $200 plus the added $150 surcharge', heavy.lines);
 const framed = gated({ service: 'delivery_install', items: [paint({ framed: 'yes', frameType: 'medium', w: 60, h: 40 })] });
 ok(framed.total === 350 && (framed.lines || []).some((l) => /Painting delivery/.test(l.label) && l.amount === 200) && (framed.lines || []).some((l) => /Painting installation/.test(l.label) && l.amount === 75) && (framed.lines || []).some((l) => /Framed installation surcharge \(added\): \+\$75/.test(l.label) && l.amount === 75), '60x40 medium framed delivery+install shows base prices plus the added $75', framed.lines);
+const frameLine = (w, frameType) => gated({ service: 'install_only', items: [paint({ framed: 'yes', frameType, w, h: 40 })] });
+const bigLarge = frameLine(80, 'large');
+ok((bigLarge.lines || []).some((l) => l.label === 'Framed installation surcharge (added): +$175 — Piece 1 (large/heavy)' && l.amount === 175), '80 in large-frame install adds +$175', bigLarge.lines);
+const midLarge = frameLine(60, 'large');
+ok((midLarge.lines || []).some((l) => /Framed installation surcharge \(added\): \+\$100/.test(l.label) && l.amount === 100), '60 in large-frame install still adds +$100', midLarge.lines);
+const bigMedium = frameLine(80, 'medium');
+ok((bigMedium.lines || []).some((l) => /Framed installation surcharge \(added\): \+\$125/.test(l.label) && l.amount === 125), '80 in medium-frame install still adds +$125', bigMedium.lines);
+const bigSmall = frameLine(80, 'small');
+ok((bigSmall.lines || []).some((l) => /Framed installation surcharge \(added\): \+\$75/.test(l.label) && l.amount === 75), '80 in small-frame install still adds +$75', bigSmall.lines);
+const deliveryLarge = gated({ service: 'pickup_delivery', items: [paint({ framed: 'yes', frameType: 'large', w: 80, h: 40 })] });
+ok((deliveryLarge.lines || []).some((l) => /Large\/ornate frame \(added\): \+\$25/.test(l.label) && l.amount === 25), '80 in large-frame delivery still adds +$25', deliveryLarge.lines);
 
 if (fail) { console.error(fail + ' failed'); process.exit(1); }
 console.log('all v9 edge checks passed');
