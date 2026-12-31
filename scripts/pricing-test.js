@@ -403,7 +403,7 @@ for (const f of ['public/app.js', 'public/index.html', 'lib/email.js']) {
 check(!/What are we moving|Anything else to move/i.test(appJs), 'customer copy must not say "What are we moving?" / "Anything else to move?"');
 for (const [k, h] of [['pickup_delivery', 'delivering'], ['delivery_install', 'delivering and installing'], ['install_only', 'installing'], ['crating_shipping', 'shipping']]) check(new RegExp(`${k}: '${h}'`).test(appJs), `items-step heading for ${k} is "What are we ${h}?"`);
 check(/Within California/.test(appJs) && /Domestic & International/.test(appJs) && /crating_shipping: 'Outside California, anywhere in the US or overseas\.'/.test(appJs), 'service cards carry the Within California / Domestic & International subtitles and the short Shipping description (fd0820e, shorter service copy)');
-check(/Required Declared Value Protection is 1% of each piece valued at \$50,000 or less\. Pieces over \$50,000 include a 0\.75% high-value charge in the price\./.test(appJs), 'service screen states the per-piece 1% / over-$50,000 0.75% rule');
+check(/Required Declared Value Protection is 1% of each piece valued at \$50,000 or less\./.test(appJs) && !/0\.75%/.test(appJs), 'service screen states the per-piece 1% Declared Value Protection rule and does not print 0.75%');
 check(!/Starting prices don’t include Declared Value Protection|Starting prices don't include Declared Value Protection|before protection/i.test(appJs), 'service screen does not say starting prices exclude protection');
 check(!/protection[^\n]{0,40}optional|optional[^\n]{0,40}protection/i.test(appJs), 'customer copy never calls Declared Value Protection optional');
 
