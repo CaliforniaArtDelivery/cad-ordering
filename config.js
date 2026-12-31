@@ -83,7 +83,8 @@ module.exports = {
         // Smoothed (Chad, Nov 21 2026): even $50 steps small -> medium -> large, counting the +$25 large-frame pickup & delivery fee,
         // so large stays where it was. Was upTo72 25/50/100 and over72 75/100/150 (steps of $25 then $75 incl. the delivery fee).
         upTo72: { small: 25, medium: 75, large: 100 },
-        over72: { small: 75, medium: 125, large: 150 },
+        // Chad, Dec 31 2026: 72"+ large-frame installation is +$175. Small and medium stay +$75 and +$125.
+        over72: { small: 75, medium: 125, large: 175 },
       },
     },
     // Heavy wall pieces (Chad, Nov 21 2026): painting, photograph, mirror, other wall art. Added to pickup & delivery (not install-only).
@@ -303,6 +304,8 @@ module.exports = {
         nonMember: [85, 140, 195, 250, 305],
         member: [65, 105, 145, 190, 230],
         customer: [50, 75, 125, 300, 600],
+        // Chad, Dec 31 2026: only Planters & pots Medium is $150. Other accents stay on the customer row.
+        planterMedium: 150,
       },
     },
   },
