@@ -168,6 +168,20 @@ module.exports = {
       // Public standard (Chad, Dec 29 2026): former member rates (printed itemMembers, else 25% off),
       // except Mirror and Wall Decor, which keep these published card rates.
       // Small Wall Decor is $200 (Chad, Dec 30 2026) so it is never cheaper than a painting.
+      // Chad, Dec 30 2026: final public customer prices. These are not reduced again by the 25% furniture rule.
+      customerList: {
+        'Sofa': [350, 450, 550],
+        'Loveseat': [300, 325, 350],
+        'Armchair / Accent Chair': [200, 250, 300],
+        'Dining Table': [300, 450, 650],
+        'Dining Chair (Single)': [75, 100, 150],
+        'Coffee Table': [300, 400, 500],
+      },
+      chairSets: {
+        'Dining Chair (Set of 4)': 4,
+        'Dining Chair (Set of 6)': 6,
+        'Dining Chair (Set of 8)': 8,
+      },
       items: {
         'Sofa': [400, 475, 550],
         'Loveseat': [340, 400, 460],
@@ -265,6 +279,7 @@ module.exports = {
         // Public standard uses the former member accent rates (Chad, Dec 29 2026).
         nonMember: [85, 140, 195, 250, 305],
         member: [65, 105, 145, 190, 230],
+        customer: [50, 75, 125, 300, 600],
       },
     },
   },
