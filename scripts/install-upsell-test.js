@@ -49,9 +49,9 @@ const uPaint = installUpsell(pdPaint);
 const qPd = quote(pdPaint);
 const qDi = quote(order('delivery_install', [art()]));
 ok(uPaint.show === true, 'upsell shows for a painting on pickup + delivery');
-ok(uPaint.amount === 75, 'X is $75 for one standard-size painting', uPaint);
+ok(uPaint.amount === 85, 'X is $85 for one standard-size painting', uPaint);
 ok(uPaint.amount === money(qDi.total - qPd.total), 'X is the difference between the two already-rounded totals (not rounded again)', { amount: uPaint.amount, delta: qDi.total - qPd.total, pd: qPd.total, di: qDi.total });
-ok((quote(order('install_only', [art()])).lines || []).some((l) => /Painting installation/.test(l.label) && l.amount === 75), 'that $75 matches the painting installation line on an install-only quote');
+ok((quote(order('install_only', [art()])).lines || []).some((l) => /Painting installation/.test(l.label) && l.amount === 85), 'that $85 matches the painting installation line on an install-only quote');
 
 for (const [type, label] of [['photograph', 'print / photograph'], ['wallart', 'other wall art'], ['mirror', 'mirror']]) {
   const u = installUpsell(order('pickup_delivery', [art({ type, framed: type === 'mirror' ? '' : 'no', glazing: type === 'mirror' ? '' : 'no' })]));
@@ -66,10 +66,10 @@ ok(!installUpsell(order('pickup_delivery', [{ type: 'decor', furnitureKind: 'Cha
 ok(!installUpsell(order('crating_shipping', [art()])).show, 'hidden for shipping');
 
 const two = installUpsell(order('pickup_delivery', [art(), art({ description: 'Second canvas' })]));
-ok(two.show && two.amount === 150, 'two paintings: X is the two-piece install rate $150', two);
+ok(two.show && two.amount === 160, 'two paintings: X is the two-piece install rate $160', two);
 
 const withHw = { ...pdPaint, items: [art({ hardware: 'needs_zbar', hangHeight: 'standard' })] };
-ok(installUpsell(withHw).amount === 150, 'when paid hardware is already known, X is the real minimum (install $75 + Z-bar hanging labor $75)', installUpsell(withHw));
+ok(installUpsell(withHw).amount === 160, 'when paid hardware is already known, X is the real minimum (install $85 + Z-bar hanging labor $75)', installUpsell(withHw));
 ok(installUpsell(withHw).asLittle === true, '“as little as” stays on until a higher hang is confirmed, because they can still raise the price on the step', installUpsell(withHw));
 const firmHigh = installUpsell(order('pickup_delivery', [art({ hardware: 'wire', hangHeight: 'higher', hangWhere: 'high' })]));
 ok(firmHigh.show && firmHigh.asLittle === false, 'headline is a firm price once hardware and a higher hang are already known', firmHigh);
@@ -153,7 +153,7 @@ ok(!installUpsell(order('pickup_delivery', [art()], { dropoff: { accessMode: 'no
 
 hdr('mixed orders and high / stairwell hangs');
 const mixed = installUpsell(order('pickup_delivery', [art(), { type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', value: 2000, description: 'Sofa' }]));
-ok(mixed.show && mixed.amount === 75, 'mixed wall-art + sofa: X is the painting install only', mixed);
+ok(mixed.show && mixed.amount === 85, 'mixed wall-art + sofa: X is the painting install only', mixed);
 const qMix = installUpsellQuestions(order('pickup_delivery', [art(), { type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', value: 2000, description: 'Sofa' }]));
 ok(qMix.every((q) => !/sofa/i.test(q.label || q.key || '')), 'questions are only about the pieces being hung', qMix);
 const highQ = quote(order('delivery_install', [art({ hangHeight: 'higher', hangWhere: 'high', hardware: 'wire' })]));
@@ -191,10 +191,10 @@ const sjStop = { street: '3446 Gradell Place', city: 'San Jose', zip: '95148' };
 const bigPaint = art({ w: 78, h: 60, d: 3, value: 10000 });
 const pdBig = order('pickup_delivery', [bigPaint], { pickup: sjStop, dropoff: sjStop, declaredValueProtection: true });
 const uBig = installUpsell(pdBig);
-ok(uBig.show && uBig.amount === 275 && uBig.asLittle === true, '78" painting: as-little-as add-on is $275 ($75 hang + $200 oversize 72"+ install)', uBig);
+ok(uBig.show && uBig.amount === 285 && uBig.asLittle === true, '78" painting: as-little-as add-on is $285 ($85 hang + $200 oversize 72"+ install)', uBig);
 const qPdBig = quote(pdBig);
 const qDiBig = quote(order('delivery_install', [bigPaint], { pickup: sjStop, dropoff: sjStop, declaredValueProtection: true, schedule: pdBig.schedule }));
-ok(uBig.amount === money(qDiBig.total - qPdBig.total), 'that $275 is the live quote difference, not a separate rate', { amount: uBig.amount, pd: qPdBig.total, di: qDiBig.total });
+ok(uBig.amount === money(qDiBig.total - qPdBig.total), 'that $285 is the live quote difference, not a separate rate', { amount: uBig.amount, pd: qPdBig.total, di: qDiBig.total });
 
 hdr('Paloma member install rate, payer rules, and sheet write');
 const palItem = (x = {}) => ({ catalogId: '15', custom: false, qty: 1, value: 395, hardware: '', ...x });
@@ -362,7 +362,7 @@ ok(JSON.stringify(palRowsOff).includes('DEL') && !JSON.stringify(palRowsOff).inc
       }
       ok(!!card, `${tag}: upsell card is on Review for wall art pickup + delivery`);
       const title = card ? await page.locator('[data-upsell] .upsell-title').innerText() : '';
-      ok(/Add installation for as little as \$75/.test(title), `${tag}: headline uses the real $75 install price`, title);
+      ok(/Add installation for as little as \$85/.test(title), `${tag}: headline uses the real $85 install price`, title);
       const copy = card ? await page.locator('[data-upsell] .upsell-copy').innerText() : '';
       ok(copy.trim() === 'We hang it level and secure on the same visit.', `${tag}: benefit line is the agreed wording (no em dash)`, copy);
       const may = card ? await page.locator('[data-upsell] .upsell-may').innerText().catch(() => '') : '';

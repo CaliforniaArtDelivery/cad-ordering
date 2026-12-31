@@ -32,7 +32,7 @@ module.exports = {
     // Painting delivery / install by piece count (public standard). After 7 pieces, +$50 delivery / +$50 install each.
     // Paloma's partnership column is 25% off, rounded to the nearest $5 as printed on the card.
     paintingDelivery: { nonMember: [200, 300, 375, 425, 475, 525, 575], member: [150, 225, 280, 320, 355, 395, 430], extra: 50 },
-    paintingInstall:  { nonMember: [75, 150, 200, 250, 300, 350, 400],  member: [55, 110, 150, 190, 225, 260, 300],  extra: 50 },
+    paintingInstall:  { nonMember: [85, 160, 210, 260, 310, 360, 410],  member: [55, 110, 150, 190, 225, 260, 300],  extra: 50 },
     // Sculpture delivery by piece weight (public standard / Paloma's partnership). Over 700 lb is not on the card.
     sculptureByWeight: [
       { maxLbs: 49,  nonMember: 200,  member: 150 },
@@ -51,11 +51,11 @@ module.exports = {
     // Mirror pricing (Chad, Dec 30 2026): total base rates by the largest face dimension
     // (width or height; depth does not count). These replace the old painting-table
     // multipliers and the separate 72"+ painting oversize add-on.
-    // A mirror never prices below a painting's first-piece rate ($200 delivery / $75 install).
+    // A mirror never prices below a painting's first-piece rate ($200 delivery / $85 install).
     // Décor → Mirror uses this same path.
     mirrorInstall: {
       tiers: [
-        { maxInches: 48, price: 75 },
+        { maxInches: 48, price: 85 },
         { maxInches: 54, price: 150 },
         { maxInches: 60, price: 275 },
         { maxInches: 66, price: 425 },

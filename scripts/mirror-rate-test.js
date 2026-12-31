@@ -11,7 +11,7 @@ const delivery = [
   [49.9, 200], [50, 200], [50.1, 275], [59.9, 275], [60, 350], [64.9, 350], [65, 450], [69.9, 450], [70, 600], [96, 600],
 ];
 const install = [
-  [48, 75], [48.1, 150], [54, 150], [54.1, 275], [60, 275], [60.1, 425], [66, 425], [66.1, 600], [71.9, 600], [72, 825],
+  [48, 85], [48.1, 150], [54, 150], [54.1, 275], [60, 275], [60.1, 425], [66, 425], [66.1, 600], [71.9, 600], [72, 825],
 ];
 for (const [size, price] of delivery) {
   const res = quote({ service: 'pickup_delivery', items: [mirror(size, 20)] });
@@ -22,7 +22,7 @@ for (const [size, price] of install) {
   ok(mirrorInstallRate(mirror(20, size)) === price && service(res) === price, `install ${size}" is $${price}`, { total: res.total, lines: res.lines });
 }
 ok(mirrorFaceInches({ w: 40, h: 60, d: 90 }) === 60, 'the larger face dimension decides');
-ok(mirrorTransportRate({ w: 40, h: 40, d: 96 }) === 200 && mirrorInstallRate({ w: 40, h: 40, d: 96 }) === 75, 'depth is ignored');
+ok(mirrorTransportRate({ w: 40, h: 40, d: 96 }) === 200 && mirrorInstallRate({ w: 40, h: 40, d: 96 }) === 85, 'depth is ignored');
 const tall = quote({ service: 'delivery_install', items: [mirror(40, 65, 90)] });
 ok(service(tall) === 450 + 425, '65" height with 90" depth uses the 65" delivery and install rates', tall.lines);
 

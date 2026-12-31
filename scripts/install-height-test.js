@@ -16,25 +16,25 @@ for (const [top, fee] of expectHigh) {
   const res = q({ hangBottomFt: bottomFor(top) });
   const height = line(res, /Install height/);
   const loc = line(res, /High-wall install/);
-  if (fee === 125) ok(!height && loc && loc.amount === 125 && res.total === 210, `high wall top ${top} ft keeps the $125 location charge`, res.lines);
-  else ok(height && height.amount === fee && height.label === `Install height ${fee === 200 ? '10 to 12' : fee === 350 ? '12 to 14' : fee === 500 ? '14 to 16' : '16 to 18'} ft — Piece 1` && !loc && res.total === 75 + fee + 10, `high wall top ${top} ft charges $${fee}`, res.lines);
+  if (fee === 125) ok(!height && loc && loc.amount === 125 && res.total === 220, `high wall top ${top} ft keeps the $125 location charge`, res.lines);
+  else ok(height && height.amount === fee && height.label === `Install height ${fee === 200 ? '10 to 12' : fee === 350 ? '12 to 14' : fee === 500 ? '14 to 16' : '16 to 18'} ft — Piece 1` && !loc && res.total === 85 + fee + 10, `high wall top ${top} ft charges $${fee}`, res.lines);
 }
 const customOrder = { service: 'install_only', items: [paint({ hangBottomFt: bottomFor(18) })] };
 const custom = applyCustomerQuoteGates(customOrder, quote(customOrder));
 ok(custom.hangTooHigh && custom.customQuote && custom.total == null && custom.quoteNote === COPY.HANG_HEIGHT_NOTE, 'high wall top 18 ft is a custom quote with no price', { total: custom.total, note: custom.quoteNote, lines: custom.lines });
 
 const stair = q({ hangWhere: 'stairwell', hangBottomFt: bottomFor(11) });
-ok(line(stair, /Install height 10 to 12 ft/) && line(stair, /Install height 10 to 12 ft/).amount === 200 && !line(stair, /Stairwell install/) && stair.total === 285, 'stairwell at an 11 ft top charges only the $200 height line', stair.lines);
+ok(line(stair, /Install height 10 to 12 ft/) && line(stair, /Install height 10 to 12 ft/).amount === 200 && !line(stair, /Stairwell install/) && stair.total === 295, 'stairwell at an 11 ft top charges only the $200 height line', stair.lines);
 
 const mantel = q({ hangWhere: 'mantel', hangBottomFt: bottomFor(9) });
-ok(line(mantel, /Install above a mantel/) && line(mantel, /Install above a mantel/).amount === 50 && !line(mantel, /Install height/) && mantel.total === 135, 'mantel under 10 ft stays $50', mantel.lines);
+ok(line(mantel, /Install above a mantel/) && line(mantel, /Install above a mantel/).amount === 50 && !line(mantel, /Install height/) && mantel.total === 145, 'mantel under 10 ft stays $50', mantel.lines);
 
 const standardHigh = quote({ service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: 14 - 2.5 })] });
-ok(line(standardHigh, /Install height 14 to 16 ft/) && line(standardHigh, /Install height 14 to 16 ft/).amount === 500 && standardHigh.total === 585, 'standard with a 14 ft top charges $500', standardHigh.lines);
+ok(line(standardHigh, /Install height 14 to 16 ft/) && line(standardHigh, /Install height 14 to 16 ft/).amount === 500 && standardHigh.total === 595, 'standard with a 14 ft top charges $500', standardHigh.lines);
 const standardLow = quote({ service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: 9 - 2.5 })] });
-ok(!line(standardLow, /Install height/) && standardLow.total === 85, 'standard with a 9 ft top stays $85', standardLow.lines);
+ok(!line(standardLow, /Install height/) && standardLow.total === 95, 'standard with a 9 ft top stays $95', standardLow.lines);
 const standard = quote({ service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: '' })] });
-ok(!line(standard, /Install height/) && standard.total === 85, 'standard with no height stays $85', standard.lines);
+ok(!line(standard, /Install height/) && standard.total === 95, 'standard with no height stays $95', standard.lines);
 
 const missingWhere = (where) => {
   const order = { service: 'install_only', items: [paint({ hangWhere: where, hangBottomFt: '' })] };
@@ -55,7 +55,7 @@ const combo = quote({
   items: [{ qty: 1, type: 'painting', framed: 'yes', frameType: 'large', w: 80, h: 30, d: 2, weight: 120, value: 1000, description: 'Canvas', hardware: 'wire', hangHeight: 'higher', hangWhere: 'high', hangBottomFt: 11 - 2.5 }],
 });
 const need = [
-  [/Painting installation/, 75],
+  [/Painting installation/, 85],
   [/Oversize painting \(72"\+\) install/, 200],
   [/Heavy piece installation surcharge \(added, 100 to 150 lb\)/, 150],
   [/Framed installation surcharge \(added\): \+\$175/, 175],
@@ -63,7 +63,7 @@ const need = [
   [/Declared Value Protection/, 10],
 ];
 for (const [re, amount] of need) ok(line(combo, re) && line(combo, re).amount === amount, `combo has ${re} $${amount}`, combo.lines);
-ok(!line(combo, /High-wall install/) && combo.total === 810, 'combo install-only at an 11 ft top is $810', { total: combo.total, lines: combo.lines });
+ok(!line(combo, /High-wall install/) && combo.total === 820, 'combo install-only at an 11 ft top is $820', { total: combo.total, lines: combo.lines });
 
 const PAL = require('../lib/palomas');
 const pal = PAL.partnerQuote({

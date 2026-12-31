@@ -9,8 +9,8 @@ Header shows "Step N of 4" + a 4-segment progress bar. The bottom dock always sh
 ## 1. What are we delivering? (heading follows the service: delivering / delivering and installing / installing / shipping)
 Three services, because CAD has no delivery-only or pickup-only job (everything picked up gets delivered):
 - **Pickup + Delivery** (from $200): white-glove pickup and delivery for fine art, sculpture, luxury furniture, décor and antiques, placed exactly where you want it.
-- **Pickup, Delivery + Install** (from $275): everything above, plus expert installation of paintings, mirrors and wall décor.
-- **Install only** (from $75): already on site; we hang paintings, mirrors and wall décor (item types limited to Painting, Mirror, Other wall art, wall-hung Décor and Other request).
+- **Pickup, Delivery + Install** (from $285): everything above, plus expert installation of paintings, mirrors and wall décor.
+- **Install only** (from $85): already on site; we hang paintings, mirrors and wall décor (item types limited to Painting, Mirror, Other wall art, wall-hung Décor and Other request).
 - **Shipping** (custom quote): out-of-state shipping by air or ground (pieces may be crated or soft-packed as needed). Always a quote request priced by Samantha; never instant payment. Within California, CAD always provides white-glove delivery.
 
 Copy: fine art, luxury furniture and décor are CAD's core, and we handle anything fragile or valuable.
