@@ -145,9 +145,9 @@ module.exports = {
     // Former membership discount, still used to compute furniture/décor standard rates
     // and Paloma's partnership prices (25% off the published card).
     membership: { monthly: 200, discount: 0.25, label: 'CAD membership (25% off)' },
-    // Furniture card footnote only: furniture-only orders of $1,000 or more get an additional 10% off the total.
-    // Paintings, sculpture, and mixed jobs never get this discount (paintings already get cheaper with quantity).
-    volumeDiscount: { threshold: 1000, rate: 0.10, furnitureOnly: true },
+    // Furniture & décor 10% off when those delivery and installation charges are $1,000 or more.
+    // Paintings, mirrors, and sculpture do not count toward the $1,000 and are not discounted.
+    volumeDiscount: { threshold: 1000, rate: 0.10, label: 'Furniture & décor 10% discount ($1,000+)' },
     // Stairs & technical-carry access fees (per piece, per stop). The per-flight rate is the
     // higher of the weight rate and the size rate. Technical carry adds one extra unit at that
     // same rate, on top of any stairs at that stop. Half flight = half the per-flight rate.
@@ -186,7 +186,7 @@ module.exports = {
         'Dining Table': [300, 450, 650],
         'Dining Chair (Single)': [75, 100, 150],
         'Coffee Table': [300, 400, 500],
-        'Console Table': [225, 275, 325],
+        'Console Table': [300, 450, 600],
         'Side Table': [125, 150, 175],
         'Bench': [150, 175, 200],
         'Table Lamp': [125, 150, 175],
@@ -195,6 +195,10 @@ module.exports = {
         'Credenza / Sideboard': [300, 450, 600],
         'Recliner / Lounge Chair': [300, 400, 550],
         'Chandelier': [300, 450, 600],
+        'Desk': [300, 450, 600],
+        'Dresser': [300, 425, 550],
+        'Armoire': [400, 500, 650],
+        'Nightstand': [125, 150, 175],
       },
       chairSets: {
         'Dining Chair (Set of 4)': 4,
