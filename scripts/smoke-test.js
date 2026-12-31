@@ -84,7 +84,8 @@ const startServer = async (storage, env) => {
     const grp = q.lines.find((l) => /^Painting delivery × 4 \(Pieces 1, 2, 4, 6\)/.test(l.label));
     ok(own3 && grp, 'the $75,000 painting has its own moving-price line; ordinary paintings stay grouped', q.lines.map((l) => l.label));
     const sc = q.lines.find((l) => /Sculpture/.test(l.label) && /Piece 5/.test(l.label));
-    ok(sc && sc.amount > 3750, 'the $500,000 sculpture line has $3,750 built in (one price)', sc);
+    const hv = (q.lines || []).find((l) => /High-value item charge/.test(l.label) && l.amount === 3750);
+    ok(sc && sc.amount === 400 && hv, 'the $500,000 sculpture stays $400 and the $3,750 high-value charge is its own line', { sc, hv });
     const sum = q.lines.reduce((a, l) => a + l.amount, 0);
     ok(near(sum, q.total), 'the lines add up exactly to the total', [sum, q.total]);
 

@@ -101,6 +101,16 @@ module.exports = {
         { overLb: 50, fee: 50 },
       ],
       maxLb: 400,
+      // Chad, Dec 30 2026: installation weight surcharges, same lower-inclusive ranges as delivery.
+      installTiers: [
+        { overLb: 350, fee: 650 },
+        { overLb: 300, fee: 500 },
+        { overLb: 250, fee: 400 },
+        { overLb: 200, fee: 300 },
+        { overLb: 150, fee: 225 },
+        { overLb: 100, fee: 150 },
+        { overLb: 50, fee: 75 },
+      ],
     },
     // Hanging hardware already on the back of each hung piece (Chad, Nov 21 2026), per piece, install jobs only.
     hangHardware: {

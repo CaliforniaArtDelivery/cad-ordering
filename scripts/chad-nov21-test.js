@@ -40,7 +40,8 @@ ok(wallArtTooHeavy(art({ weight: '400' })) && wallArtTooHeavy(art({ weight: '401
 const qHeavy = quote(order('pickup_delivery', [art({ weight: '160' })]));
 const qLight = quote(order('pickup_delivery', [art({ weight: '20' })]));
 ok(Math.round((qHeavy.regularTotal || qHeavy.total) - (qLight.regularTotal || qLight.total)) === 150 && qHeavy.lines.some((l) => /Heavy piece surcharge \(added, 150 to 200 lb\): \+\$150/.test(l.label)), '160 lb painting adds one +$150 line to pickup & delivery', qHeavy.lines);
-ok(!quote(order('install_only', [art({ weight: '160' })])).lines.some((l) => /Heavy piece surcharge/.test(l.label)), 'install only: no pickup & delivery surcharge');
+ok(!quote(order('install_only', [art({ weight: '160' })])).lines.some((l) => /^Heavy piece surcharge/.test(l.label)), 'install only: no delivery weight surcharge');
+ok(quote(order('install_only', [art({ weight: '160' })])).lines.some((l) => /Heavy piece installation surcharge \(added, 150 to 200 lb\): \+\$225/.test(l.label)), 'install only: 160 lb adds the installation surcharge');
 ok(!qLight.lines.some((l) => /Heavy piece surcharge/.test(l.label)) && !quote(order('pickup_delivery', [art({ weight: '', weightUnsure: true })])).lines.some((l) => /Heavy piece surcharge/.test(l.label)), 'light or Not sure weight: no surcharge');
 
 hdr('3. Hanging hardware and height (install jobs, per piece)');
