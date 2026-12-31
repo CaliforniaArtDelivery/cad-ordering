@@ -48,27 +48,28 @@ module.exports = {
     // Oversize add-ons from the rate-card footnotes
     largePainting: { overInches: 72, deliveryFee: 100, installFee: 200 }, // per painting 72" or larger
     largeWallDecor: { overInches: 48, deliveryFee: 100, installFee: 200 }, // per wall-décor piece 48" or larger
-    // Mirror pricing (Chad, Nov 15 2026): multipliers on the painting prices for that size
-    // (including the 72"+ oversize fees when they apply). Face size only (width or height;
-    // depth does not count). Every multiplier is rounded UP to the next $5.
-    // Install thresholds are exclusive ("over"): up to 48" = 1×; over 48" = 1.5×;
-    // over 60" = 2.5×; over 70" = 3×. No 50" tier.
-    // Transport (pickup & delivery) uses the painting delivery tables as the base:
-    // under 60" = 1×; 60" or more (inclusive) = 1.5×; over 70" = 2×.
+    // Mirror pricing (Chad, Dec 30 2026): total base rates by the largest face dimension
+    // (width or height; depth does not count). These replace the old painting-table
+    // multipliers and the separate 72"+ painting oversize add-on.
+    // A mirror never prices below a painting's first-piece rate ($200 delivery / $75 install).
     // Décor → Mirror uses this same path.
     mirrorInstall: {
-      roundTo: 5,
       tiers: [
-        { overInches: 70, multiplier: 3 },
-        { overInches: 60, multiplier: 2.5 },
-        { overInches: 48, multiplier: 1.5 },
+        { maxInches: 48, price: 75 },
+        { maxInches: 54, price: 150 },
+        { maxInches: 60, price: 275 },
+        { maxInches: 66, price: 425 },
+        { underInches: 72, price: 600 },
+        { minInches: 72, price: 825 },
       ],
     },
     mirrorTransport: {
-      roundTo: 5,
       tiers: [
-        { overInches: 70, multiplier: 2 },
-        { minInches: 60, multiplier: 1.5 },
+        { maxInches: 50, price: 200 },
+        { underInches: 60, price: 275 },
+        { underInches: 65, price: 350 },
+        { underInches: 70, price: 450 },
+        { minInches: 70, price: 600 },
       ],
     },
     // Frame type is asked when a framed painting, photograph or other wall-art piece is over 48" on any side.
