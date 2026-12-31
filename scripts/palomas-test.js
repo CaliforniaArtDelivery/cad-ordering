@@ -90,8 +90,8 @@ const it = (kind, size, value, qty = 1, name = kind) => ({ name, kind, size, val
     ok(probe.standard >= probe.partner && probe.volumeEligible === (probe.partner >= 1000), `through the engine: standard $${probe.standard}, partnership $${probe.partner} → 10% ${probe.volumeEligible ? 'applies' : 'does not apply'} (basis is the partnership price)`);
     const near1k = PAL.partnerQuote(base([it('Dining Table', 'large', 500, 3)])); // furniture public standard now matches partnership
     ok(near1k.standard >= 1000 && near1k.partner >= 1000 ? near1k.volumeEligible : true, 'order over $1,000 after partnership pricing gets the 10%');
-    const justStd = PAL.partnerQuote(base([it('Wall Decor', 'large', 500, 4)])); // Wall Decor keeps published standard $305; partnership $230
-    ok(justStd.standard >= 1000 && justStd.partner < 1000 && !justStd.volumeEligible && justStd.volumeOff === 0, `standard $${justStd.standard} but partnership $${justStd.partner} is under $1,000 → no 10% (basis is after the 25%)`);
+    const justStd = PAL.partnerQuote(base([it('Wall Decor', 'large', 500, 4)])); // Wall Decor now uses the painting wall-art ladder: standard $425, partnership $320
+    ok(justStd.standard === 425 && justStd.partner === 320 && !justStd.volumeEligible && justStd.volumeOff === 0, `wall decor uses the painting ladder: standard $${justStd.standard}, partnership $${justStd.partner}, no 10% under $1,000`);
   }
 
   console.log('\n1d. Item size and handling come from the catalog (no size, oversized or value inputs)');

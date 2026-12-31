@@ -23,24 +23,25 @@ const art = (o = {}) => ({ type: 'painting', framed: 'no', glazing: 'no', w: 30,
 
 hdr('1. Frame type: even steps');
 for (const [w, label] of [[60, 'over 48"'], [80, 'over 72"']]) {
-  const cost = (ft) => { const q = quote(order('delivery_install', [art({ framed: 'yes', frameType: ft, w, h: 40 })])); return lineSum(q, /Frame handling|Large \/ heavy \/ ornate frame/); };
+  const cost = (ft) => { const q = quote(order('delivery_install', [art({ framed: 'yes', frameType: ft, w, h: 40 })])); return lineSum(q, /Framed installation surcharge|Large\/ornate frame/); };
   const [s, m, l] = ['small', 'medium', 'large'].map(cost);
   ok(m - s === l - m && m - s === 50, `${label}: small ${s}, medium ${m}, large ${l} (even $50 steps)`, { s, m, l });
 }
 ok(lineSum(quote(order('delivery_install', [art({ framed: 'yes', frameType: 'large', w: 60, h: 40 })])), /frame/i) === 125, 'large frame over 48" still $125 total (install $100 + pickup & delivery $25)');
 
 hdr('2. Heavy wall pieces');
-const tiers = [[50, 0], [51, 50], [100, 50], [101, 100], [150, 100], [151, 150], [200, 150], [201, 200], [250, 200], [251, 250], [300, 250], [301, 300], [350, 300], [351, 400], [400, 400]];
+const tiers = [[49, 0], [50, 50], [99, 50], [100, 100], [149, 100], [150, 150], [199, 150], [200, 200], [249, 200], [250, 250], [299, 250], [300, 300], [349, 300], [350, 400], [399, 400]];
 for (const [lb, fee] of tiers) ok(wallArtWeightFee(art({ weight: String(lb) })) === fee, `painting ${lb} lb → +$${fee}`, wallArtWeightFee(art({ weight: String(lb) })));
 ['photograph', 'mirror', 'wallart'].forEach((t) => ok(wallArtWeightFee(art({ type: t, weight: '120' })) === 100, `${t} 120 lb → +$100`));
 ok(wallArtWeightFee({ type: 'decor', furnitureKind: 'Mirror', weight: '60' }) === 50, 'Décor → Mirror counts as a mirror');
+ok(wallArtWeightFee({ type: 'decor', furnitureKind: 'Wall Decor', weight: '60' }) === 50, 'Wall Decor uses the heavy-wall surcharge');
 ok(wallArtWeightFee({ type: 'sculpture', weight: '300' }) === 0 && wallArtWeightFee({ type: 'furniture', weight: '300' }) === 0, 'sculpture / furniture keep their existing weight logic (no wall surcharge)');
-ok(wallArtTooHeavy(art({ weight: '401' })) && !wallArtTooHeavy(art({ weight: '400' })) && !wallArtTooHeavy({ type: 'sculpture', weight: '1000' }), 'over 400 lb wall piece is blocked; 400 is not; sculpture never');
+ok(wallArtTooHeavy(art({ weight: '400' })) && wallArtTooHeavy(art({ weight: '401' })) && !wallArtTooHeavy(art({ weight: '399' })) && !wallArtTooHeavy({ type: 'sculpture', weight: '1000' }), '400 lb and up wall pieces are blocked; 399 is not; sculpture never');
 const qHeavy = quote(order('pickup_delivery', [art({ weight: '160' })]));
 const qLight = quote(order('pickup_delivery', [art({ weight: '20' })]));
-ok(Math.round((qHeavy.regularTotal || qHeavy.total) - (qLight.regularTotal || qLight.total)) === 150 && qHeavy.lines.some((l) => /Heavy wall piece \(over 150 lb\) — Piece 1, pickup & delivery/.test(l.label)), '160 lb painting adds one +$150 line to pickup & delivery', qHeavy.lines);
-ok(!quote(order('install_only', [art({ weight: '160' })])).lines.some((l) => /Heavy wall/.test(l.label)), 'install only: no pickup & delivery surcharge');
-ok(!qLight.lines.some((l) => /Heavy wall/.test(l.label)) && !quote(order('pickup_delivery', [art({ weight: '', weightUnsure: true })])).lines.some((l) => /Heavy wall/.test(l.label)), 'light or Not sure weight: no surcharge');
+ok(Math.round((qHeavy.regularTotal || qHeavy.total) - (qLight.regularTotal || qLight.total)) === 150 && qHeavy.lines.some((l) => /Heavy piece surcharge \(added, 150 to 200 lb\): \+\$150/.test(l.label)), '160 lb painting adds one +$150 line to pickup & delivery', qHeavy.lines);
+ok(!quote(order('install_only', [art({ weight: '160' })])).lines.some((l) => /Heavy piece surcharge/.test(l.label)), 'install only: no pickup & delivery surcharge');
+ok(!qLight.lines.some((l) => /Heavy piece surcharge/.test(l.label)) && !quote(order('pickup_delivery', [art({ weight: '', weightUnsure: true })])).lines.some((l) => /Heavy piece surcharge/.test(l.label)), 'light or Not sure weight: no surcharge');
 
 hdr('3. Hanging hardware and height (install jobs, per piece)');
 const hw = (h) => lineSum(quote(order('delivery_install', [art({ hardware: h })])), /Hanging hardware/);
