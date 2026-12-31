@@ -203,15 +203,16 @@ function liveFiles() {
     const negatives = [
       ['wrong token', '/api/orders', { ...dated, contact: tc }, 'bad', 403],
       ['valid token without TEST- name', '/api/orders', dated, 'qa', 400],
-      ['TEST- name without token', '/api/orders', { ...dated, contact: tc }, null, 403],
-      ['TEST- draft without token', '/api/drafts', { id: 'another-capture-012345', name: 'TEST-Checker', email: 'x@example.org' }, null, 403],
+      ['TEST- name without token', '/api/orders', { ...dated, contact: tc }, null, 200],
+      ['TEST- draft without token', '/api/drafts', { id: 'another-capture-012345', name: 'TEST-Checker', email: 'x@example.org' }, null, 200],
       ['conflicting body and header tokens', '/api/quote', { ...good, contact: tc, qaCheckerToken: 'wrong' }, 'qa', 403],
       ['admin endpoint', '/api/admin/abandoned/push', { contact: tc }, 'qa', 403],
       ['Stripe webhook', '/api/stripe/webhook', { contact: tc }, 'qa', 403],
     ];
     for (const [label, p, body, mode, expected] of negatives) {
       const r = await call(s, 'POST', p, body, mode);
-      ok(r.status === expected, label + ' is refused', { status: r.status, body: r.j });
+      ok(r.status === expected, label + (expected === 200 ? ' stays in the sandbox' : ' is refused'), { status: r.status, body: r.j });
+      if (expected === 200) ok(r.j && r.j.qaIsolated, label + ' response is marked isolated', r.j);
     }
 
     await sleep(1200);
@@ -239,9 +240,16 @@ function liveFiles() {
     ok(normalAfter.status === 200 && normalAfter.j && !normalAfter.j.qaIsolated, 'normal quote requests still use the live path', normalAfter.j);
 
     off = await startServer(path.join(TMP, 'disabled'), false);
-    const disabled = await call(off, 'POST', '/api/orders', { ...dated, contact: tc }, 'qa');
-    ok(disabled.status === 403, 'unset QA_CHECKER_TOKEN refuses checker requests', disabled.j);
-    ok(json(path.join(TMP, 'disabled', 'data', 'orders.json'), []).length === 0, 'disabled checker mode creates no order');
+    const disabledLiveBefore = json(path.join(TMP, 'disabled', 'data', 'orders.json'), []);
+    const disabled = await call(off, 'POST', '/api/orders', { ...dated, contact: tc });
+    ok(disabled.status === 200 && disabled.j && disabled.j.qaIsolated && /^TEST-CAD-/.test(disabled.j.id || ''), 'unset QA_CHECKER_TOKEN still routes a TEST- order into the sandbox', disabled.j);
+    ok(json(path.join(TMP, 'disabled', 'data', 'orders.json'), []).length === disabledLiveBefore.length, 'unset-token TEST- order makes no live order write');
+    const disabledNormal = await call(off, 'POST', '/api/quote', { ...good, contact });
+    ok(disabledNormal.status === 200 && disabledNormal.j && !disabledNormal.j.qaIsolated && disabledNormal.j.total > 0, 'a normal name stays on the live quote path when the token is unset', disabledNormal.j);
+    const disabledBad = await call(off, 'POST', '/api/orders', { ...dated, contact: tc }, 'bad');
+    ok(disabledBad.status === 403 && disabledBad.j && disabledBad.j.qaCheckerInvalid, 'a carried checker token is still refused when QA_CHECKER_TOKEN is unset', disabledBad.j);
+    const tokenedBad = await call(s, 'POST', '/api/orders', { ...dated, contact: tc }, 'bad');
+    ok(tokenedBad.status === 403 && tokenedBad.j && tokenedBad.j.qaCheckerInvalid, 'token set + bad token gets a 403', tokenedBad.j);
 
     // Fail closed when sandbox storage cannot be created.
     const brokenStore = path.join(TMP, 'broken');

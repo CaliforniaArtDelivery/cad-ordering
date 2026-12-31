@@ -140,6 +140,8 @@ const STAFF = 'staff-test-token-0123456789abcdef';
     };
     const pub = await post('/api/orders', { ...orderBody, contact: { ...orderBody.contact, name: 'TEST Public' } });
     ok(pub.status === 200 && pub.j.order && !pub.j.order.qaChecker, 'TEST in the name alone is still a normal order path (not checker mode)', pub.j && pub.j.order && { qa: pub.j.order.qaChecker, test: pub.j.order.test });
+    const testDash = await post('/api/orders', { ...orderBody, contact: { ...orderBody.contact, name: 'TEST-QA Public', email: 'qa-test-public@example.com' } });
+    ok(testDash.status === 200 && testDash.j && testDash.j.qaIsolated && /^TEST-CAD-/.test(testDash.j.id || ''), 'a TEST- name is sandboxed even without a checker token', testDash.j && { id: testDash.j.id, isolated: testDash.j.qaIsolated });
     const badTok = await post('/api/orders', { ...orderBody, qaCheckerToken: 'wrong-token-value-xxxxxxxxxxxx' });
     ok(badTok.status === 403 && badTok.j && badTok.j.qaCheckerInvalid, 'a wrong checker token is refused', badTok);
     const goodTok = await post('/api/orders', { ...orderBody, contact: { ...orderBody.contact, name: 'TEST-QA Checker' }, qaCheckerToken: TOKEN, notes: 'qa checker ' + Date.now() });
