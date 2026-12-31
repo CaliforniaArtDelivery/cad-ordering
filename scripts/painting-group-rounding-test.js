@@ -32,7 +32,7 @@ const twoSofaPaint = q([sofa(), sofa(), paint()]);
 ok(twoSofaPaint.total === 1160, 'two medium sofas plus one painting total $1,160', { total: twoSofaPaint.total, lines: twoSofaPaint.lines });
 
 const threeSofaPaint = q([sofa(), sofa(), sofa(), paint()]);
-ok(threeSofaPaint.total === 1630, 'three sofas plus one painting total $1,630', { total: threeSofaPaint.total, lines: threeSofaPaint.lines });
+ok(threeSofaPaint.total === 1495 && threeSofaPaint.lines.some((l) => l.label === 'Furniture & décor 10% discount ($1,000+)' && l.amount === -135), 'three sofas plus one painting total $1,495 after the furniture discount', { total: threeSofaPaint.total, lines: threeSofaPaint.lines });
 
 const threeSofa = q([sofa(), sofa(), sofa()]);
 ok(threeSofa.total === 1275, 'three sofas alone total $1,275 after the 10% volume discount and protection', { total: threeSofa.total, lines: threeSofa.lines });

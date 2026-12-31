@@ -24,6 +24,7 @@ const expected = {
   'Recliner / Lounge Chair': [300, 400, 550],
   'Desk': [300, 450, 600],
   'Dresser': [300, 425, 550],
+  'Armoire': [400, 500, 650],
 };
 const lamp = (size) => ({ qty: 1, type: 'decor', furnitureKind: 'Table Lamp', sizeClass: size, w: 12, h: 24, d: 12, description: 'Lamp' });
 const sconce = (size) => ({ qty: 1, type: 'decor', furnitureKind: 'Sconces', sizeClass: size, w: 12, h: 18, d: 8, description: 'Sconce' });
@@ -48,6 +49,35 @@ for (const [size, amount] of [['xs', 50], ['small', 75], ['medium', 125], ['larg
 const hv = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'yes', w: 40, h: 30, d: 2, value: 60000, description: 'Canvas' }] });
 const hvLine = (hv.lines || []).find((l) => l.label === 'High-value item charge (0.75% of declared value)');
 ok(hv.total === 650 && hvLine && hvLine.amount === 450 && !(hv.lines || []).some((l) => /Painting delivery/.test(l.label) && l.amount !== 200), 'a $60,000 painting shows the $450 high-value line and still totals $650', hv.lines);
+
+const discLabel = 'Furniture & décor 10% discount ($1,000+)';
+const disc = (items) => quote({ service: 'pickup_delivery', items });
+const hasDisc = (res) => (res.lines || []).find((l) => l.label === discLabel);
+const deskS = () => ({ qty: 1, type: 'furniture', furnitureKind: 'Desk', sizeClass: 'small', w: 40, h: 30, d: 24, description: 'Desk' });
+const benchL = () => ({ qty: 1, type: 'furniture', furnitureKind: 'Bench', sizeClass: 'large', w: 48, h: 18, d: 16, description: 'Bench' });
+const sofaM = () => ({ qty: 1, type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', w: 60, h: 34, d: 34, value: 2000, description: 'Sofa' });
+const paint = () => ({ qty: 1, type: 'painting', framed: 'yes', w: 24, h: 36, d: 2, value: 2000, description: 'Canvas' });
+// Current furniture list prices are multiples of $25, so $995 and $999 cannot be formed. $950 and $975 are the nearest checks under $1,000.
+const under950 = disc([furn('Desk', 'large'), furn('Sofa', 'small')]);
+ok(under950.total === 950 && !hasDisc(under950), 'furniture totaling $950 gets no discount', under950.lines);
+const under975 = disc([furn('Armoire', 'large'), furn('Loveseat', 'medium')]);
+ok(under975.total === 975 && !hasDisc(under975), 'furniture totaling $975 gets no discount', under975.lines);
+const exact = disc([deskS(), deskS(), benchL(), benchL()]);
+ok(hasDisc(exact) && hasDisc(exact).amount === -100 && exact.total === 900, 'furniture totaling exactly $1,000 gets a $100 discount', exact.lines);
+const mixedUnder = disc([sofaM(), sofaM(), paint()]);
+ok(!hasDisc(mixedUnder) && mixedUnder.total === 1160, 'furniture under $1,000 plus a painting gets no discount', mixedUnder.lines);
+const mixedOver = disc([sofaM(), sofaM(), sofaM(), paint()]);
+ok(hasDisc(mixedOver) && hasDisc(mixedOver).amount === -135 && mixedOver.total === 1495, 'furniture over $1,000 plus a painting discounts furniture only', mixedOver.lines);
+const planter = disc([
+  sofaM(), sofaM(),
+  { qty: 1, type: 'decor', furnitureKind: 'Planters & pots', sizeClass: 'large', w: 18, h: 18, d: 18, description: 'Planter' },
+]);
+ok(hasDisc(planter) && hasDisc(planter).amount === -120, 'planters count toward the furniture and décor discount', planter.lines);
+const mirrorMix = disc([
+  sofaM(), sofaM(),
+  { qty: 1, type: 'mirror', w: 40, h: 30, d: 2, value: 2000, description: 'Mirror' },
+]);
+ok(!hasDisc(mirrorMix), 'a mirror does not push furniture under $1,000 over the threshold', mirrorMix.lines);
 
 if (fail) { console.error(fail + ' failed'); process.exit(1); }
 console.log('all furniture price checks passed');

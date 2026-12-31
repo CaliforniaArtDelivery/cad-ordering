@@ -23,7 +23,7 @@ ok(line(withPaint, /Sofa/).amount === 450 && withPaint.total === 650, 'sofa + pa
 
 const volume = q([furn('Sofa', 'large'), furn('Sofa', 'large'), furn('Armoire', 'large')]);
 const volLines = volume.lines.filter((l) => l.kind === 'transport');
-ok(volLines.every((l) => l.amount % 5 === 0) && volume.lines.some((l) => l.kind === 'discount'), 'volume-discount cart still rounds each furniture line to $5', volume.lines);
+ok(volLines.every((l) => l.amount % 5 === 0) && volume.lines.some((l) => l.label === 'Furniture & décor 10% discount ($1,000+)' && l.amount < 0), 'furniture discount cart still rounds each furniture line to $5', volume.lines);
 ok(volLines.find((l) => /Piece 1/.test(l.label)).amount === 550 && volLines.find((l) => /Piece 2/.test(l.label)).amount === 550, 'each large sofa stays $550 in the volume cart', volume.lines);
 
 const jt = q([furn('Sofa', 'medium')], { discountCode: 'JT' });
