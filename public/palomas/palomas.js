@@ -1139,6 +1139,7 @@ function installMissingPal() {
     if (!it.hangHeight) out.push({ msg: `Height and placement for ${n}`, sel: `[data-hh="${it.uid}"]` });
     if (it.hangHeight === 'higher' && !it.hangWhere) out.push({ msg: `Where ${n} will hang`, sel: `[data-hwere="${it.uid}"]` });
     if (it.hangHeight === 'higher' && it.hangWhere === 'other' && !String(it.hangWhereOther || '').trim()) out.push({ msg: `Where ${n} will hang`, sel: `[data-hwere-other="${it.uid}"]` });
+    if (it.hangHeight === 'higher' && ['mantel', 'high', 'stairwell'].includes(it.hangWhere) && String(it.hangBottomFt == null ? '' : it.hangBottomFt).trim() === '') out.push({ msg: `Bottom height for ${n}`, sel: `[data-hang-bottom="${it.uid}"]` });
   });
   return out;
 }
@@ -1204,7 +1205,7 @@ function palInstallStep() {
         ${segs(HANG_HEIGHTS_PAL, it.hangHeight, 'hh', it.uid)}</div>
       ${it.hangHeight === 'higher' ? `<div class="field ${needWhere ? (S.showInstallErrors ? 'bad' : glow) : ''}"><span class="lbl">Where ${esc(it.name)} will hang</span>${segs(HANG_WHERES_PAL, it.hangWhere, 'hwere', it.uid)}</div>` : ''}
       ${it.hangHeight === 'higher' && it.hangWhere === 'other' ? `<label class="field ${needOther ? (S.showInstallErrors ? 'bad' : glow) : ''}"><span class="lbl">Where ${esc(it.name)} will hang</span><input data-hwere-other="${it.uid}" type="text" value="${esc(it.hangWhereOther || '')}" placeholder="Please describe the placement"></label>` : ''}
-      ${it.hangHeight === 'higher' && it.hangWhere ? `<label class="field"><span class="lbl">Approx. height to the bottom of ${esc(it.name)} (ft), optional</span><input data-hang-bottom="${it.uid}" type="number" inputmode="decimal" value="${esc(it.hangBottomFt || '')}" placeholder="e.g. 8"></label>` : ''}
+      ${it.hangHeight === 'higher' && it.hangWhere ? `<label class="field"><span class="lbl">Approx. height to the bottom of ${esc(it.name)} (ft), optional</span><input data-hang-bottom="${it.uid}" type="number" inputmode="decimal" value="${esc(it.hangBottomFt || '')}" placeholder="e.g. 8" required></label>` : ''}
     </div>`;
   }).join('');
   const missHtml = miss.length ? `<p class="upsell-fit" role="alert">${esc('Please fill in: ' + miss[0].msg + '.')}</p>` : '';

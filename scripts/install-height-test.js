@@ -29,13 +29,19 @@ ok(line(stair, /Install height 10 to 12 ft/) && line(stair, /Install height 10 t
 const mantel = q({ hangWhere: 'mantel', hangBottomFt: bottomFor(9) });
 ok(line(mantel, /Install above a mantel/) && line(mantel, /Install above a mantel/).amount === 50 && !line(mantel, /Install height/) && mantel.total === 135, 'mantel under 10 ft stays $50', mantel.lines);
 
-const standard = quote({ service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: 12 })] });
-ok(!line(standard, /Install height/) && !line(standard, /High-wall install/) && standard.total === 85, 'standard eye level has no height line', standard.lines);
+const standardHigh = quote({ service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: 14 - 2.5 })] });
+ok(line(standardHigh, /Install height 14 to 16 ft/) && line(standardHigh, /Install height 14 to 16 ft/).amount === 500 && standardHigh.total === 585, 'standard with a 14 ft top charges $500', standardHigh.lines);
+const standardLow = quote({ service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: 9 - 2.5 })] });
+ok(!line(standardLow, /Install height/) && standardLow.total === 85, 'standard with a 9 ft top stays $85', standardLow.lines);
+const standard = quote({ service: 'install_only', items: [paint({ hangHeight: 'standard', hangWhere: '', hangBottomFt: '' })] });
+ok(!line(standard, /Install height/) && standard.total === 85, 'standard with no height stays $85', standard.lines);
 
-const blank = q({ hangBottomFt: '' });
-ok(line(blank, /High-wall install/) && blank.total === 210, 'blank hanging height falls back to the location charge', blank.lines);
-const bad = q({ hangBottomFt: 'abc' });
-ok(bad.total === 210 && line(bad, /High-wall install/), 'invalid hanging height falls back to the location charge', bad.lines);
+const blankOrder = { service: 'install_only', items: [paint({ hangBottomFt: '' })] };
+const blank = applyCustomerQuoteGates(blankOrder, quote(blankOrder));
+ok(blank.hangHeightMissing && blank.customQuote && blank.total == null && blank.quoteNote === COPY.HANG_HEIGHT_NEEDED_NOTE, 'high wall with no height is a custom review', { total: blank.total, note: blank.quoteNote });
+const badOrder = { service: 'install_only', items: [paint({ hangBottomFt: 'abc' })] };
+const bad = applyCustomerQuoteGates(badOrder, quote(badOrder));
+ok(bad.hangHeightMissing && bad.total == null, 'invalid height on a high wall is a custom review', bad.total);
 
 const combo = quote({
   service: 'delivery_install',
