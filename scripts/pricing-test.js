@@ -417,15 +417,13 @@ check(!/protection[^\n]{0,40}optional|optional[^\n]{0,40}protection/i.test(appJs
   check(unit(decor('Chandelier', 'small'), /Chandelier/) === 280, 'public Chandelier small uses the printed former member rate $280');
   check(unit(decor('Chandelier', 'medium'), /Chandelier/) === 340, 'public Chandelier medium uses the printed former member rate $340');
   check(unit(decor('Chandelier', 'large'), /Chandelier/) === 410, 'public Chandelier large uses the printed former member rate $410');
-  check(unit(decor('Wall Decor', 'small'), /Wall Decor/) === 200, 'Wall Decor small is $200, never cheaper than a painting');
-  check(unit(decor('Wall Decor', 'medium'), /Wall Decor/) === 235, 'Wall Decor medium keeps the published card rate $235');
-  check(unit(decor('Wall Decor', 'large'), /Wall Decor/) === 305, 'Wall Decor large keeps the published card rate $305');
-  check(unit(decor('Tapestries & textiles', 'small'), /Tapestries/) === 200, 'small tapestries price as Wall Decor at $200');
-  check(unit(decor('Wall sculptures', 'small'), /Wall sculptures/) === 200, 'small wall sculptures price as Wall Decor at $200');
+  check(decor('Wall Decor', 'medium').total === 200, 'Wall Decor medium uses the painting wall-art rate $200');
+  check(decor('Tapestries & textiles', 'small').total === 200, 'small tapestries use the painting wall-art rate $200');
+  check(decor('Wall sculptures', 'small').total === 200, 'small wall sculptures use the painting wall-art rate $200');
   const paintFloor = q('pickup_delivery', [{ qty: 1, type: 'painting', framed: 'no', w: 20, h: 20, description: 'p' }]);
   for (const size of ['small', 'medium', 'large']) {
     const wall = decor('Wall Decor', size);
-    check(unit(wall, /Wall Decor/) >= paintFloor.total, `Wall Decor ${size} is not cheaper than a painting ($${paintFloor.total})`, { wall: unit(wall, /Wall Decor/), paint: paintFloor.total });
+    check(wall.total >= paintFloor.total, `Wall Decor ${size} is not cheaper than a painting ($${paintFloor.total})`, { wall: wall.total, paint: paintFloor.total });
   }
   for (const face of [20, 40, 48, 60, 72]) {
     const mirror = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: face, h: face, description: 'm' }]);

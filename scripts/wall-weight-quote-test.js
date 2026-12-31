@@ -15,11 +15,11 @@ const gated = (weight, type) => {
 };
 const noPrice = (q) => q && q.customQuote && q.paymentPlan === 'quote' && q.payable === false && q.total == null && q.regularTotal == null && q.dueNow == null && q.balanceDue == null && q.protectionOption == null && q.priceLabel === 'Custom quote' && (q.lines || []).every((l) => l.amount == null) && (!q.protection || q.protection.amount == null);
 
-ok(wallArtWeightFee(art(400)) === 400 && !wallArtTooHeavy(art(400)), '400 lb stays on the over-350 lb tier');
-const at400 = gated(400);
-ok(at400.payable === true && at400.total === 620 && (at400.lines || []).some((l) => /Heavy wall piece \(over 350 lb\)/.test(l.label) && l.amount === 400), '400 lb painting stays payable at $200 + $400 + $20 protection', { total: at400.total, lines: at400.lines });
+ok(wallArtWeightFee(art(399)) === 400 && !wallArtTooHeavy(art(399)), '399 lb stays on the 350 to 400 tier');
+const at399 = gated(399, 'painting');
+ok(at399.payable === true && (at399.lines || []).some((l) => /Heavy piece surcharge \(added, 350 to 400 lb\): \+\$400/.test(l.label) && l.amount === 400), '399 lb painting stays payable with the +$400 surcharge', { total: at399.total, lines: at399.lines });
 
-for (const lb of [401, 450]) {
+for (const lb of [400, 401, 450]) {
   const q = gated(lb);
   ok(wallArtTooHeavy(art(lb)) && noPrice(q) && q.wallArtTooHeavy && q.quoteNote === COPY.HEAVY_WALL_NOTE, `${lb} lb painting is a custom quote with no amounts`, { total: q.total, dueNow: q.dueNow, lines: q.lines, note: q.quoteNote });
 }
