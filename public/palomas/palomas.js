@@ -206,7 +206,7 @@ const payload = (payMode = 'now') => ({
   ...multiPayload(),
   payer: S.payer, payMode: payMode === 'later' ? 'now' : payMode, ...(payMode === 'later' ? { payLater: { method: S.payLaterMethod } } : {}), service: (S.service === 'delivery_install' || S.installUpsell === 'ask') ? 'delivery_install' : 'pickup_delivery',
   placedBy: { name: S.placedBy, other: S.placedOther }, pickupLocation: S.pickup, courtesy: S.courtesy, ...(S.unlocked ? { pin: S.pin } : {}),
-  items: S.items.map((i) => ({ name: i.name, kind: i.kind, qty: i.qty, catalogId: i.catalogId, custom: !!i.custom, w: i.w, h: i.h, value: i.value, ...(i.custom && i.multiCheck && i.multiCheck.gid && (i.multiCheck.choice === 'split' || (i.multiCheck.choice === 'ignored' && (Number(i.qty) || 1) > 1)) ? { splitGid: i.multiCheck.gid } : {}), ...(i.custom ? { d: i.d, weight: i.weight, weightUnsure: !!i.weightUnsure, photos: i.photos || [], photoLater: !!i.photoLater } : {}), ...(isHungPal(i) ? { hardware: i.hardware || '', hangHeight: i.hangHeight || '', hangWhere: i.hangWhere || '', hangWhereOther: i.hangWhereOther || '', centerHeight: i.centerHeight || '', hangBottomFt: i.hangBottomFt || '' } : {}) })),
+  items: S.items.map((i) => ({ name: i.name, kind: i.kind, qty: i.qty, catalogId: i.catalogId, custom: !!i.custom, w: i.w, h: i.h, value: i.value, ...(i.custom && i.multiCheck && i.multiCheck.gid && (i.multiCheck.choice === 'split' || (i.multiCheck.choice === 'ignored' && (Number(i.qty) || 1) > 1)) ? { splitGid: i.multiCheck.gid } : {}), ...(i.custom ? { d: i.d, weight: i.weight, weightUnsure: !!i.weightUnsure, photos: i.photos || [], photoLater: !!i.photoLater } : {}), ...(isHungPal(i) ? { hardware: i.hardware || '', hangHeight: i.hangHeight || '', hangWhere: i.hangWhere || '', hangWhereOther: i.hangWhereOther || '', centerHeight: i.centerHeight || '', hangBottomFt: i.hangBottomFt == null || i.hangBottomFt === '' ? '' : i.hangBottomFt } : {}) })),
   delivery: { ...delivery(), wallType: S.wallType || '' }, access: needsDeliveryAccess() ? access() : { mode: 'ground', hours: ($('#aHours') && $('#aHours').value.trim()) || '' },
   dedicatedPickup: !!S.dedicatedPickup, dedicatedDelivery: !!S.dedicatedDelivery, customDate: !!S.customDate,
   schedule: { date: S.pickupDate, deliveryDate: S.deliveryDate, customDateNote: S.customDateNote },
@@ -1139,6 +1139,7 @@ function installMissingPal() {
     if (!it.hangHeight) out.push({ msg: `Height and placement for ${n}`, sel: `[data-hh="${it.uid}"]` });
     if (it.hangHeight === 'higher' && !it.hangWhere) out.push({ msg: `Where ${n} will hang`, sel: `[data-hwere="${it.uid}"]` });
     if (it.hangHeight === 'higher' && it.hangWhere === 'other' && !String(it.hangWhereOther || '').trim()) out.push({ msg: `Where ${n} will hang`, sel: `[data-hwere-other="${it.uid}"]` });
+    if (it.hangHeight === 'higher' && ['mantel', 'high', 'stairwell'].includes(it.hangWhere) && String(it.hangBottomFt == null ? '' : it.hangBottomFt).trim() === '') out.push({ msg: `Bottom height for ${n}`, sel: `[data-hang-bottom="${it.uid}"]` });
   });
   return out;
 }
@@ -1204,7 +1205,8 @@ function palInstallStep() {
         ${segs(HANG_HEIGHTS_PAL, it.hangHeight, 'hh', it.uid)}</div>
       ${it.hangHeight === 'higher' ? `<div class="field ${needWhere ? (S.showInstallErrors ? 'bad' : glow) : ''}"><span class="lbl">Where ${esc(it.name)} will hang</span>${segs(HANG_WHERES_PAL, it.hangWhere, 'hwere', it.uid)}</div>` : ''}
       ${it.hangHeight === 'higher' && it.hangWhere === 'other' ? `<label class="field ${needOther ? (S.showInstallErrors ? 'bad' : glow) : ''}"><span class="lbl">Where ${esc(it.name)} will hang</span><input data-hwere-other="${it.uid}" type="text" value="${esc(it.hangWhereOther || '')}" placeholder="Please describe the placement"></label>` : ''}
-      ${it.hangHeight === 'higher' && it.hangWhere ? `<label class="field"><span class="lbl">Approx. height to the bottom of ${esc(it.name)} (ft), optional</span><input data-hang-bottom="${it.uid}" type="number" inputmode="decimal" value="${esc(it.hangBottomFt || '')}" placeholder="e.g. 8"></label>` : ''}
+      ${it.hangHeight === 'standard' ? `<label class="field"><span class="lbl">Approx. height to the bottom of ${esc(it.name)} (ft), optional</span><input data-hang-bottom="${it.uid}" type="number" inputmode="decimal" value="${esc(it.hangBottomFt == null || it.hangBottomFt === '' ? '' : it.hangBottomFt)}" placeholder="e.g. 8"></label>` : ''}
+      ${it.hangHeight === 'higher' && it.hangWhere ? `<label class="field"><span class="lbl">Approx. height to the bottom of ${esc(it.name)} (ft)${['mantel', 'high', 'stairwell'].includes(it.hangWhere) ? '' : ', optional'}</span><input data-hang-bottom="${it.uid}" type="number" inputmode="decimal" value="${esc(it.hangBottomFt == null || it.hangBottomFt === '' ? '' : it.hangBottomFt)}" placeholder="e.g. 8"${['mantel', 'high', 'stairwell'].includes(it.hangWhere) ? ' required' : ''}></label>` : ''}
     </div>`;
   }).join('');
   const missHtml = miss.length ? `<p class="upsell-fit" role="alert">${esc('Please fill in: ' + miss[0].msg + '.')}</p>` : '';

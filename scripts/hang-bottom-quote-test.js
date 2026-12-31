@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hangBottomFt must never crash a quote, and it must never change the price.
+// hangBottomFt must never crash a quote. A submitted height can change the install price.
 const { quote, installUpsell } = require('../lib/pricing');
 const { normalizeHangBottomFt } = require('../lib/itemtypes');
 const { quoteRequestProblem } = require('../lib/quote-validate');
@@ -21,29 +21,31 @@ const item = (where, ft) => ({ qty: 1, type: 'painting', framed: 'yes', w: 24, h
 
 for (const service of services) {
   for (const where of wheres) {
-    const blank = quote({ service, items: [item(where, '')] });
+    const blank = quote({ service, items: [item(where, where === 'other' ? '' : 5)] });
     for (const ft of values) {
       let q;
       try { q = quote({ service, items: [item(where, ft)] }); }
       catch (e) { ok(false, `${service} ${where} ${JSON.stringify(ft)} threw`, e.message); continue; }
       const { hangTopFt } = require('../lib/pricing');
       const top = hangTopFt(item(where, ft));
-      const same = top == null || top < 10;
-      ok(q && (same ? q.total === blank.total : q.total !== blank.total || q.customQuote), `${service} ${where} ${JSON.stringify(ft)} ${same ? 'keeps the blank-height total' : 'uses the height rule'}`, q && q.total);
+      const missing = ['mantel', 'high', 'stairwell'].includes(where) && require('../lib/itemtypes').normalizeHangBottomFt(ft) === '';
+      const same = !missing && (top == null || top < 10);
+      ok(q && (missing ? q.hangHeightMissing : same ? q.total === blank.total : q.total !== blank.total || q.customQuote || q.hangTooHigh), `${service} ${where} ${JSON.stringify(ft)} ${missing ? 'needs a height' : same ? 'keeps the low-height total' : 'uses the height rule'}`, q && q.total);
       const body = { service, items: [item(where, ft)] };
       ok(!quoteRequestProblem(body), `${service} ${where} ${JSON.stringify(ft)} passes quote validation`);
     }
   }
 }
 
-const upsellBlank = installUpsell({ service: 'pickup_delivery', items: [item('high', '')] });
+const upsellBlank = installUpsell({ service: 'pickup_delivery', items: [item('high', 5)] });
 for (const ft of values) {
   let up;
   try { up = installUpsell({ service: 'pickup_delivery', items: [item('high', ft)] }); }
   catch (e) { ok(false, `upsell ${JSON.stringify(ft)} threw`, e.message); continue; }
   const top = require('../lib/pricing').hangTopFt(item('high', ft));
-  const same = top == null || top < 10;
-  ok(up && (same ? up.amount === upsellBlank.amount : true), `upsell ${JSON.stringify(ft)} ${same ? 'matches the blank height' : 'does not throw'}`, up);
+  const missing = require('../lib/itemtypes').normalizeHangBottomFt(ft) === '';
+  const same = !missing && (top == null || top < 10);
+  ok(up && (missing ? !up.show : same ? up.amount === upsellBlank.amount : true), `upsell ${JSON.stringify(ft)} ${missing ? 'needs a height' : same ? 'matches the low height' : 'does not throw'}`, up);
 }
 
 const palBase = {
@@ -56,15 +58,17 @@ const palItem = (ft) => ({ name: 'Wall piece', kind: 'Wall Decor', custom: true,
 let palBlank;
 try { palBlank = PAL.partnerQuote({ ...palBase, items: [palItem('')] }); }
 catch (e) { ok(false, 'Paloma blank height threw', e.message); }
-ok(palBlank && palBlank.total > 0, 'Paloma blank hanging height returns a price', palBlank && { total: palBlank.total, special: palBlank.special, note: palBlank.quoteNote });
-if (palBlank && palBlank.total > 0) {
+ok(palBlank && palBlank.special && palBlank.customQuote, 'Paloma high wall with no height is a custom review', palBlank && { total: palBlank.total, special: palBlank.special, note: palBlank.quoteNote });
+const palLow = PAL.partnerQuote({ ...palBase, items: [palItem(5)] });
+if (palLow && palLow.total > 0) {
   for (const ft of values) {
     let pq;
     try { pq = PAL.partnerQuote({ ...palBase, items: [palItem(ft)] }); }
     catch (e) { ok(false, `Paloma ${JSON.stringify(ft)} threw`, e.message); continue; }
+    const missing = require('../lib/itemtypes').normalizeHangBottomFt(ft) === '';
     const top = require('../lib/pricing').hangTopFt({ hangHeight: 'higher', hangBottomFt: ft, h: 36 });
-    const same = top == null || top < 10;
-    ok(pq && (same ? pq.total === palBlank.total : pq.special || pq.total !== palBlank.total), `Paloma ${JSON.stringify(ft)} ${same ? 'keeps the blank-height total' : 'uses the height rule'}`, pq && { total: pq.total, special: pq.special });
+    const same = !missing && (top == null || top < 10);
+    ok(pq && (missing ? pq.special : same ? pq.total === palLow.total : pq.special || pq.total !== palLow.total), `Paloma ${JSON.stringify(ft)} ${missing ? 'needs a height' : same ? 'keeps the low-height total' : 'uses the height rule'}`, pq && { total: pq.total, special: pq.special });
   }
 }
 

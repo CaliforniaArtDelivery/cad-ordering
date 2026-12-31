@@ -407,7 +407,15 @@ const payload = () => {
     } else if (it.hangHeight !== 'higher') {
       it.hangHeight = 'standard';
       if (!String(it.centerHeight || '').trim()) it.centerHeight = '59';
-      it.hangWhere = ''; it.hangWhereOther = ''; it.hangBottomFt = ''; it.hangPhotos = [];
+      it.hangWhere = ''; it.hangWhereOther = ''; it.hangPhotos = [];
+      const rawStd = it.hangBottomFt;
+      if (rawStd == null || rawStd === '') it.hangBottomFt = '';
+      else if (typeof rawStd === 'number') it.hangBottomFt = Number.isFinite(rawStd) && rawStd >= 0 ? rawStd : '';
+      else {
+        const matchStd = String(rawStd).trim().match(/^-?(?:\d+\.?\d*|\.\d+)/);
+        const nStd = matchStd ? Number(matchStd[0]) : NaN;
+        it.hangBottomFt = Number.isFinite(nStd) && nStd >= 0 ? nStd : '';
+      }
     } else {
       const raw = it.hangBottomFt;
       if (raw == null || raw === '') it.hangBottomFt = '';
@@ -915,9 +923,10 @@ const hangPieceBlock = (it, i) => {
   if (!higher) {
     html += input(p + '.centerHeight', 'Center height (in), optional', { type: 'number', ph: '59', attrs: 'inputmode="decimal"' });
     html += '<p class="mini">We hang at 57–60" to center (gallery standard). Adjust only if you have a preference.</p>';
+    html += input(p + '.hangBottomFt', 'Approx. height to the bottom of the piece (ft), optional', { type: 'number', ph: 'e.g. 8', attrs: 'inputmode="decimal"' });
   } else {
     if (it.hangWhere === 'other') html += input(p + '.hangWhereOther', 'Where?', { req: true, ph: 'Tell us where' });
-    if (it.hangWhere) html += input(p + '.hangBottomFt', 'Approx. height to the bottom of the piece (ft), optional', { type: 'number', ph: 'e.g. 8', attrs: 'inputmode="decimal"' });
+    if (it.hangWhere) html += input(p + '.hangBottomFt', ['mantel', 'high', 'stairwell'].includes(it.hangWhere) ? 'Approx. height to the bottom of the piece (ft)' : 'Approx. height to the bottom of the piece (ft), optional', { type: 'number', ph: 'e.g. 8', req: ['mantel', 'high', 'stairwell'].includes(it.hangWhere), attrs: 'inputmode="decimal"' });
     if (stairwell) html += '<p class="mini req-line">Photos of the stairwell — required.</p><div class="photos" style="margin:0 0 12px">' + photos + '<label class="upload">＋ Photos of the stairwell' + req + '<input type="file" accept="image/*" multiple data-hangupload="' + i + '"></label></div>';
     if (helpful) html += '<p class="mini">Photos of the wall are helpful if you have them — you can also send them later.</p><div class="photos" style="margin:0 0 12px">' + photos + '<label class="upload">＋ Photos of the wall<span> (helpful)</span><input type="file" accept="image/*" multiple data-hangupload="' + i + '"></label></div>';
   }
@@ -1041,6 +1050,7 @@ const addInstallUpsellGaps = (add) => {
     if (!isHung(it)) return;
     const p = pieceName(i);
     if (it.hangHeight === 'higher' && !it.hangWhere) add(`#f-items.${i}.hangWhere`, `Where? — ${p}`, 'Please tell us where this piece will hang.');
+    if (it.hangHeight === 'higher' && ['mantel', 'high', 'stairwell'].includes(it.hangWhere) && String(it.hangBottomFt == null ? '' : it.hangBottomFt).trim() === '') add(`#f-items.${i}.hangBottomFt`, `Bottom height — ${p}`, 'Please enter the height to the bottom of the piece.');
     else if (it.hangHeight === 'higher' && it.hangWhere === 'other' && !String(it.hangWhereOther || '').trim()) add(`#f-items.${i}.hangWhereOther`, `Where? — ${p}`, 'Please tell us where this piece will hang.');
     if (!HARDWARE_OPTS.includes(it.hardware)) add(`[data-hardware="${i}"]`, `Hanging hardware — ${p}`, 'Please tell us what hanging hardware is on the back of this piece.');
     if (!hangPhotosOk(it)) add(`[data-hangupload="${i}"]`, `Photos of the stairwell — ${p}`, 'Please add a photo of the stairwell.');
@@ -2446,6 +2456,7 @@ function missingFields(name = STEPS[step]) {
         if (!isHung(it)) return;
         const p = pieceName(i);
         if (it.hangHeight === 'higher' && !it.hangWhere) add(`#f-items.${i}.hangWhere`, `Where? — ${p}`, 'Please tell us where this piece will hang.');
+        if (it.hangHeight === 'higher' && ['mantel', 'high', 'stairwell'].includes(it.hangWhere) && String(it.hangBottomFt == null ? '' : it.hangBottomFt).trim() === '') add(`#f-items.${i}.hangBottomFt`, `Bottom height — ${p}`, 'Please enter the height to the bottom of the piece.');
         else if (it.hangHeight === 'higher' && it.hangWhere === 'other' && !String(it.hangWhereOther || '').trim()) add(`#f-items.${i}.hangWhereOther`, `Where? — ${p}`, 'Please tell us where this piece will hang.');
         if (!HARDWARE_OPTS.includes(it.hardware)) add(`[data-hardware="${i}"]`, `Hanging hardware — ${p}`, 'Please tell us what hanging hardware is on the back of this piece.');
         if (!hangPhotosOk(it)) add(`[data-hangupload="${i}"]`, `Photos of the stairwell — ${p}`, 'Please add a photo of the stairwell.');

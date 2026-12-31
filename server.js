@@ -615,7 +615,8 @@ function validate(o) {
   forPieces('Framed? (and Glass? / Frame type when they apply)', (it) => framingErrors([it]));
   // Wall pieces over 400 lb (Chad, Nov 21 2026) can't be booked online: the form sends the customer to Request a custom quote.
   if (o.service !== 'crating_shipping') forPieces('a custom quote: wall pieces of 400 lb and up can’t be booked online. Please request a custom quote at contact@californiaartdelivery.com', (it) => require('./lib/pricing').wallArtTooHeavy(it));
-  if (o.service !== 'crating_shipping') forPieces('a custom quote: a hanging top of 18 ft or higher can’t be booked online. Please request a custom quote at contact@californiaartdelivery.com', (it) => require('./lib/pricing').hangTooHigh(it, o.service));
+  if (o.service !== 'crating_shipping') forPieces('a custom quote: a hanging top of 18 ft and up can’t be booked online. Please request a custom quote at contact@californiaartdelivery.com', (it) => require('./lib/pricing').hangTooHigh(it, o.service));
+  if (o.service !== 'crating_shipping') forPieces('Install height needed for an exact quote.', (it) => require('./lib/pricing').hangHeightMissing(it, o.service));
   const siteContact = (a) => a && String(a.contactName || '').trim() && String(a.contactPhone || '').trim();
   // Address checks (Samantha, Nov 19): street (with a number), a plausible city and a 5-digit ZIP (or ZIP+4) at every stop.
   if (SERVICES[o.service]?.needsPickup) {
@@ -1377,7 +1378,7 @@ app.get('/api/palomas/config', (_, res) => res.json({
   hangHardware: (config.pricing && config.pricing.hangHardware) || {},
 }));
 function palomasPublicQuote(q) {
-  if (q.special) return { special: true, shipping: q.shipping, review: q.review || '', quoteNote: q.quoteNote, notes: q.notes, unknownFurnitureKind: !!q.unknownFurnitureKind, wallArtTooHeavy: !!q.wallArtTooHeavy, customQuote: !!q.customQuote };
+  if (q.special) return { special: true, shipping: q.shipping, review: q.review || '', quoteNote: q.quoteNote, notes: q.notes, unknownFurnitureKind: !!q.unknownFurnitureKind, wallArtTooHeavy: !!q.wallArtTooHeavy, hangTooHigh: !!q.hangTooHigh, hangHeightMissing: !!q.hangHeightMissing, customQuote: !!q.customQuote };
   const { engine, ...rest } = q;
   return rest;
 }
@@ -1589,6 +1590,9 @@ app.post('/api/palomas/orders', alertFlaggedOrders, async (req, res) => {
     const sentQ = email.send('quote_received', order);
     update(order.id, (x) => x.emails.push(sentQ));
     return res.json({ id: order.id, status: order.status, quote: { total: q.total, dueNow: 0, review: true, quoteRequest: true }, order: findOrder(order.id) });
+  }
+  if (q.special && (q.hangHeightMissing || q.hangTooHigh)) {
+    return res.status(400).json({ error: q.quoteNote || (q.hangHeightMissing ? 'Install height needed for an exact quote.' : 'A piece whose top is 18 ft and up needs a custom quote.'), customQuote: true, payable: false });
   }
   if (q.special && q.unknownFurnitureKind) {
     const palSvcU = (b.service === 'delivery_install') ? 'delivery_install' : 'pickup_delivery';
