@@ -15,13 +15,15 @@ const expected = {
   'Dining Table': [300, 450, 650],
   'Dining Chair (Single)': [75, 100, 150],
   'Coffee Table': [300, 400, 500],
-  'Console Table': [225, 275, 325],
+  'Console Table': [300, 450, 600],
   'Side Table': [125, 150, 175],
   'Bench': [150, 175, 200],
   'Ottoman': [125, 150, 175],
   'Buffet / Hutch': [400, 500, 650],
   'Credenza / Sideboard': [300, 450, 600],
   'Recliner / Lounge Chair': [300, 400, 550],
+  'Desk': [300, 450, 600],
+  'Dresser': [300, 425, 550],
 };
 const lamp = (size) => ({ qty: 1, type: 'decor', furnitureKind: 'Table Lamp', sizeClass: size, w: 12, h: 24, d: 12, description: 'Lamp' });
 const sconce = (size) => ({ qty: 1, type: 'decor', furnitureKind: 'Sconces', sizeClass: size, w: 12, h: 18, d: 8, description: 'Sconce' });

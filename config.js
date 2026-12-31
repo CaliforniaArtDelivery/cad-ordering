@@ -186,7 +186,7 @@ module.exports = {
         'Dining Table': [300, 450, 650],
         'Dining Chair (Single)': [75, 100, 150],
         'Coffee Table': [300, 400, 500],
-        'Console Table': [225, 275, 325],
+        'Console Table': [300, 450, 600],
         'Side Table': [125, 150, 175],
         'Bench': [150, 175, 200],
         'Table Lamp': [125, 150, 175],
@@ -195,6 +195,8 @@ module.exports = {
         'Credenza / Sideboard': [300, 450, 600],
         'Recliner / Lounge Chair': [300, 400, 550],
         'Chandelier': [300, 450, 600],
+        'Desk': [300, 450, 600],
+        'Dresser': [300, 425, 550],
       },
       chairSets: {
         'Dining Chair (Set of 4)': 4,
