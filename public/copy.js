@@ -1,0 +1,8 @@
+(function (root) {
+  const COPY = {
+    OUT_OF_STATE_NOTE: 'Pickups and deliveries outside California are custom quoted as Shipping. Within California we always provide white glove delivery. Our shipping team prices your job and emails you a quote; nothing is charged until you authorize payment.',
+    UNKNOWN_KIND_NOTE: 'We don’t have a set price for this item type yet, so it needs a custom quote. Nothing is charged until you authorize payment.',
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = COPY;
+  if (root) root.CADCopy = COPY;
+})(typeof window !== 'undefined' ? window : null);

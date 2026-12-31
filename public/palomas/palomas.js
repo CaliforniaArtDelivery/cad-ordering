@@ -538,7 +538,7 @@ function renderSummary() {
   if (q.special) {
     html = isHeavyReview()
       ? `<div class="special"><b>A piece over 500 lb needs a quick team review.</b><br>${esc(q.quoteNote || 'Our team will email your quote. Nothing is charged until you authorize payment.')}</div>`
-      : `<div class="special"><b>Delivery outside California is quoted as Shipping.</b><br>${esc('Our team will email your shipping quote. Nothing is charged until you authorize payment.')}</div>`;
+      : `<div class="special"><b>${esc((window.CADCopy && window.CADCopy.OUT_OF_STATE_NOTE) || 'Pickups and deliveries outside California are custom quoted as Shipping. Within California we always provide white glove delivery. Our shipping team prices your job and emails you a quote; nothing is charged until you authorize payment.')}</b></div>`;
     barTotal.textContent = 'Quote';
   } else {
     const extras = q.volumeOff > 0 || q.courtesyOff > 0;
@@ -696,7 +696,7 @@ function renderDatesVisibility() {
   const d = delivery();
   const el = $('#datesSub'); if (!el) return;
   el.textContent = isHeavyReview() ? 'This order goes to our team for review first, so no days are needed yet. We will email the quote.' : outOfState() || (S.quote && S.quote.special)
-    ? 'Delivery outside California is quoted as Shipping, so no dates are needed. We will email the quote.'
+    ? ((window.CADCopy && window.CADCopy.OUT_OF_STATE_NOTE) || 'Pickups and deliveries outside California are custom quoted as Shipping. Within California we always provide white glove delivery. Our shipping team prices your job and emails you a quote; nothing is charged until you authorize payment.')
     : (S.avail && (S.avail.unverified || S.avail.requestQuote))
     ? (S.avail.error || 'We couldn’t fully verify this address. Pick preferred route days and send a quote request — nothing is charged until approved.')
     : /^\d{5}/.test(d.zip) ? (S.customDate ? 'Request a date that works for you. We’ll confirm it before anything is charged.' : 'Start with either side. We’ll gray out the days that don’t work together.') : 'Enter the delivery ZIP on the address step and the available days appear here.';

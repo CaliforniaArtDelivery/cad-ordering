@@ -1148,7 +1148,7 @@ const isProtLine = (l) => /^Declared Value Protection/.test(l.label);
 const priceCard = (q, withProtection) => {
   const custom = hideRoutePrice(q);
   return `<div class="card price-card">
-  ${custom ? `<div class="trailer-block" role="alert" data-trailerfit-flow><b>This trip needs a custom quote.</b><span>${esc(q && q.offRoute ? (/off-route date/.test(q.quoteKind || '') ? 'That date is not a regular route day for this address. Northern California stops on a Southern California week need a dedicated trip or are blocked. Nothing is charged until you authorize payment.' : 'This address is outside CAD’s regular route area, so it needs a dedicated trip or a custom quote. Nothing is charged until you authorize payment.') : TRAILER_NOTE())}</span></div>` : ''}
+  ${custom ? `<div class="trailer-block" role="alert" data-trailerfit-flow><b>This trip needs a custom quote.</b><span>${esc(q && q.unknownFurnitureKind ? ((window.CADCopy && window.CADCopy.UNKNOWN_KIND_NOTE) || 'We don’t have a set price for this item type yet, so it needs a custom quote. Nothing is charged until you authorize payment.') : q && q.offRoute ? (/off-route date/.test(q.quoteKind || '') ? 'That date is not a regular route day for this address. Northern California stops on a Southern California week need a dedicated trip or are blocked. Nothing is charged until you authorize payment.' : 'This address is outside CAD’s regular route area, so it needs a dedicated trip or a custom quote. Nothing is charged until you authorize payment.') : TRAILER_NOTE())}</span></div>` : ''}
   ${q && !custom ? (q.lines || []).map((l, i) => `<div class="sum-row"><span>${esc(l.label)}</span><span class="amt">${fmtRow(l.amount)}</span></div>`).join('') : (!q ? '<div class="sum-row"><span>Calculating…</span><span class="amt"></span></div>' : '')}
   ${withProtection && !custom && protectionNote(q) ? `<p class="mini" style="margin:6px 0 0" data-protection-note>${protectionNote(q)}</p>` : ''}
   ${q && q.discount && q.discount.applied && q.discount.note && q.discount.note !== 'invalid' ? `<p class="mini" style="margin:6px 0 0" data-discount-note>${esc(q.discount.note)}</p>` : ''}
@@ -1687,7 +1687,7 @@ const LEVELS = [['curbside', 'Curbside', 'Delivered to the curb or front entry.'
 const levelText = (v) => (LEVELS.find((l) => l[0] === v) || [, '—'])[1];
 const timingText = (s) => [s.shipBy && `Ship by ${shortDate(s.shipBy)}`, s.arriveBy && `Arrive by ${shortDate(s.arriveBy)}`, s.flexible ? 'Flexible' : ''].filter(Boolean).join(' · ') || 'Flexible';
 const destText = (a) => [a.street, [a.city, intlDest(a) ? '' : a.state].filter(Boolean).join(', '), a.zip, intlDest(a) ? a.country : ''].filter(Boolean).map(esc).join(', ');
-const OOS_NOTE = 'Pickups and deliveries outside California are custom quoted as Shipping. Within California we always provide white glove delivery. Our shipping team prices your job and emails you a quote; nothing is charged until you authorize payment.';
+const OOS_NOTE = (window.CADCopy && window.CADCopy.OUT_OF_STATE_NOTE) || 'Pickups and deliveries outside California are custom quoted as Shipping. Within California we always provide white glove delivery. Our shipping team prices your job and emails you a quote; nothing is charged until you authorize payment.';
 
 // ---------- small steps ----------
 // Each booking step (What, Where, When, Pay) is shown as a few short screens ("panels"), a handful of questions at a time.
