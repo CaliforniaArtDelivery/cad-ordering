@@ -303,6 +303,8 @@ module.exports = {
         nonMember: [85, 140, 195, 250, 305],
         member: [65, 105, 145, 190, 230],
         customer: [50, 75, 125, 300, 600],
+        // Chad, Dec 31 2026: only Planters & pots Medium is $150. Other accents stay on the customer row.
+        planterMedium: 150,
       },
     },
   },

@@ -46,6 +46,16 @@ ok(price(furn('Barstool (Set of 2)', 'medium')) === 160, 'barstool set of 2 stay
 for (const [size, amount] of [['xs', 50], ['small', 75], ['medium', 125], ['large', 300], ['xl', 600]]) {
   ok(price(accent(size)) === amount, `accent ${size} is $${amount}`, price(accent(size)));
 }
+const planterItem = (size, kind = 'Planters & pots') => ({ qty: 1, type: 'decor', furnitureKind: kind, sizeClass: size, w: 18, h: 18, d: 18, description: 'Planter' });
+ok(price(planterItem('small')) === 75 && price(planterItem('medium')) === 150 && price(planterItem('large')) === 300, 'planter S/M/L is $75 / $150 / $300', [price(planterItem('small')), price(planterItem('medium')), price(planterItem('large'))]);
+for (const alias of ['Planter', 'Planters', 'Pot', 'Pots', 'Large pots', 'Planters and pots']) {
+  ok(price(planterItem('medium', alias)) === 150, `${alias} medium uses the $150 planter price`, price(planterItem('medium', alias)));
+}
+for (const kind of ['Vases', 'Figurines', 'Bowls & trays']) {
+  ok(price({ qty: 1, type: 'decor', furnitureKind: kind, sizeClass: 'medium', w: 10, h: 10, d: 10, description: kind }) === 125, `${kind} medium stays $125`);
+  ok(price({ qty: 1, type: 'decor', furnitureKind: kind, sizeClass: 'small', w: 10, h: 10, d: 10, description: kind }) === 75, `${kind} small stays $75`);
+  ok(price({ qty: 1, type: 'decor', furnitureKind: kind, sizeClass: 'large', w: 10, h: 10, d: 10, description: kind }) === 300, `${kind} large stays $300`);
+}
 
 const hv = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'yes', w: 40, h: 30, d: 2, value: 60000, description: 'Canvas' }] });
 const hvLine = (hv.lines || []).find((l) => l.label === 'High-value item charge (0.75% of declared value)');
