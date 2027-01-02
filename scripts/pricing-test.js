@@ -46,7 +46,7 @@ check(mirrorTransportTier({ w: 40, h: 40, d: 80 }).price === 200, 'depth alone m
 const small = q('install_only', [{ qty: 1, type: 'mirror', w: 40, h: 40, description: 'm' }]);
 const paintSmall = q('install_only', [{ qty: 1, type: 'painting', framed: 'no', w: 40, h: 40, description: 'p' }]);
 check(small.total === 85, '40×40 mirror install-only should be $85', small);
-check(paintSmall.total === 85, '40×40 painting install-only should be $85', paintSmall);
+check(paintSmall.total === 100, '40×40 painting install-only should be $100', paintSmall);
 check(!line(small, /Large mirror/), '40×40 must not get a large-mirror surcharge', small.lines);
 const diSmall = q('delivery_install', [{ qty: 1, type: 'mirror', w: 40, h: 40, description: 'm' }]);
 const pdSmall = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 40, h: 40, description: 'm' }]);
@@ -73,7 +73,7 @@ check(di60.total === 625, '60×40 delivery+install should be $625 ($350 + $275)'
 
 const at48 = q('install_only', [{ qty: 1, type: 'mirror', w: 48, h: 48, description: 'm' }]);
 const over48 = q('install_only', [{ qty: 1, type: 'mirror', w: 48, h: 49, description: 'm' }]);
-check(at48.total === 85, '48×48 install should equal the painting rate $85', at48);
+check(at48.total === 85, '48×48 mirror install stays $85', at48);
 check(over48.total === 150, '48×49 install should be $150', over48);
 
 // 61×40 / 70×40: install 2.5× $75 = $187.50 → $190; transport 1.5× $200 → $300.
@@ -119,7 +119,7 @@ check(pdPaint.total === 200, '60×40 painting pickup+delivery should stay $200 (
 const diHuge = q('delivery_install', [{ qty: 1, type: 'mirror', w: 80, h: 40, description: 'm' }]);
 const pdHuge = q('pickup_delivery', [{ qty: 1, type: 'mirror', w: 80, h: 40, description: 'm' }]);
 const paintHuge = q('delivery_install', [{ qty: 1, type: 'painting', framed: 'no', w: 80, h: 40, description: 'p' }]);
-check(paintHuge.total === 585, '80×40 painting delivery+install should stay $585', paintHuge);
+check(paintHuge.total === 600, '80×40 painting delivery+install should be $600', paintHuge);
 check(pdHuge.total === 600, '80×40 pickup+delivery should be $600', pdHuge);
 check(diHuge.total === 1425, '80×40 delivery+install should be $1,425 ($600 + $825)', diHuge);
 check(!line(diHuge, /Oversize painting/) && !line(diHuge, /Large mirror/), '80×40 mirror total already includes size, with no separate oversize add-on', diHuge.lines);
@@ -161,7 +161,7 @@ const mixed = q('delivery_install', [
 check(line(mixed, /Painting delivery/) && line(mixed, /Painting delivery/).amount === 200, 'mixed painting delivery stays $200', mixed.lines);
 check(line(mixed, /Mirror delivery/) && line(mixed, /Mirror delivery/).amount === 350, 'mixed 60×40 mirror delivery is $350', mixed.lines);
 check(line(mixed, /Mirror installation/) && line(mixed, /Mirror installation/).amount === 275, 'mixed 60×40 mirror install is $275', mixed.lines);
-check(mixed.total === 910, 'mixed painting + 60×40 mirror delivery+install should be $910', mixed);
+check(mixed.total === 925, 'mixed painting + 60×40 mirror delivery+install should be $925', mixed);
 
 const two = q('install_only', [{ qty: 2, type: 'mirror', w: 60, h: 40, description: 'm' }]);
 check(two.total === 550, 'two 60×40 mirrors install-only should be $550', two);
@@ -182,18 +182,18 @@ check(hvPd.highValueItems && hvPd.highValueItems[0].perPiece === 750.01, 'admin 
 
 const paint60 = q('install_only', [{ qty: 1, type: 'painting', framed: 'no', w: 60, h: 40, description: 'p' }]);
 const paint71 = q('install_only', [{ qty: 1, type: 'painting', framed: 'no', w: 71, h: 40, description: 'p' }]);
-check(paint60.total === 85, '60×40 painting install should stay $85', paint60);
-check(paint71.total === 85, '71×40 painting install should stay $85 (no 72" fee yet)', paint71);
+check(paint60.total === 100, '60×40 painting install should be $100', paint60);
+check(paint71.total === 100, '71×40 painting install should be $100 (no 72" fee yet)', paint71);
 const twoPaint = q('install_only', [
   { qty: 1, type: 'painting', framed: 'no', w: 40, h: 30, description: 'a' },
   { qty: 1, type: 'painting', framed: 'no', w: 40, h: 30, description: 'b' },
 ]);
-check(twoPaint.total === 160, 'two paintings install-only should be $160 ($85 + $75)', twoPaint);
+check(twoPaint.total === 175, 'two paintings install-only should be $175 ($100 + $75)', twoPaint);
 const cfgInstall = require('../config').pricing.paintingInstall;
-check(JSON.stringify(cfgInstall.nonMember) === JSON.stringify([85, 160, 210, 260, 310, 360, 410]) && cfgInstall.extra === 50, 'public painting install table is $85 then +$75 / +$50, extra +$50', cfgInstall);
-check(JSON.stringify(cfgInstall.member) === JSON.stringify([55, 110, 150, 190, 225, 260, 300]), 'Paloma partnership painting install rates stay unchanged', cfgInstall.member);
+check(JSON.stringify(cfgInstall.nonMember) === JSON.stringify([100, 175, 225, 250, 275, 300, 325]) && cfgInstall.extra === 25, 'public painting install table is $100 then +$75 / +$50, extra +$25', cfgInstall);
+check(JSON.stringify(cfgInstall.member) === JSON.stringify([55, 110, 150, 190, 225, 260, 300]) && cfgInstall.memberExtra === 50, 'Paloma partnership painting install rates stay unchanged', cfgInstall);
 const { displayFrom } = require('../lib/pricing');
-check(displayFrom.install_only === 85 && displayFrom.delivery_install === 285 && displayFrom.pickup_delivery === 200, 'customer from-prices are install $85 and delivery+install $285', displayFrom);
+check(displayFrom.install_only === 100 && displayFrom.delivery_install === 300 && displayFrom.pickup_delivery === 200, 'customer from-prices are install $100 and delivery+install $300', displayFrom);
 
 // ---- Chad, Nov 16 2026, decision 1: Declared Value Protection is a REQUIRED 1% line, worded honestly (rate Nov 30, t2311u) ----
 const config = require('../config');

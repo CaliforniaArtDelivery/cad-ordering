@@ -8,10 +8,10 @@ const svc = (res) => (res.lines || []).filter((l) => l.kind !== 'protection' && 
 const line = (res, re) => (res.lines || []).find((l) => re.test(l.label));
 const paint = (n, extra = {}) => Array.from({ length: n }, (_, i) => ({ qty: 1, type: 'painting', framed: 'no', w: 40, h: 30, d: 2, value: 1000, description: 'P' + i, hardware: 'wire', hangHeight: 'standard', ...extra }));
 
-ok(displayFrom.pickup_delivery === 200 && displayFrom.install_only === 85 && displayFrom.delivery_install === 285, 'headline minimums are $200 / $85 / $285');
-[1, 2, 3, 4].forEach((n, i) => {
-  const del = [200, 300, 375, 425][i];
-  const inst = [85, 160, 210, 260][i];
+ok(displayFrom.pickup_delivery === 200 && displayFrom.install_only === 100 && displayFrom.delivery_install === 300, 'headline minimums are $200 / $100 / $300');
+[1, 2, 3, 4, 5].forEach((n, i) => {
+  const del = [200, 300, 375, 425, 475][i];
+  const inst = [100, 175, 225, 250, 275][i];
   ok(svc(quote({ service: 'pickup_delivery', items: paint(n) })) === del, `${n} painting delivery is $${del}`);
   ok(svc(quote({ service: 'install_only', items: paint(n) })) === inst, `${n} painting install is $${inst}`);
 });
