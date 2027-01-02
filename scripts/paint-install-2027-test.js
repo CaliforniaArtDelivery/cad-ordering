@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Jan 2 2027: CAD painting install is $100 / +$75 / +$50 / then +$25. Paloma's install stays on the old member table.
+// Jan 2 2027: CAD and Paloma's painting install is $100 / +$75 / +$50 / then +$25. Mirror install stays $85.
 const { quote, displayFrom } = require('../lib/pricing');
 const Pal = require('../lib/palomas');
 
@@ -24,11 +24,34 @@ const palBody = (n) => ({
   schedule: { date: '2027-01-07', deliveryDate: '2027-01-07' },
   items: palItems(n),
 });
-[55, 110, 150, 190, 225].forEach((want, i) => {
+[100, 175, 225, 250, 275].forEach((want, i) => {
   const q = Pal.partnerQuote(palBody(i + 1));
   const line = (q.lines || []).find((l) => l.install && /Hanging/.test(l.label));
-  ok(line && line.amount === want && line.standard === want, `Paloma install for ${i + 1} painting${i ? 's' : ''} stays $${want}`, line);
+  ok(line && line.amount === want && !(line.standard != null && line.standard !== line.amount && line.standard <= line.amount), `Paloma install for ${i + 1} painting${i ? 's' : ''} is $${want} with no crossed-out price at or below the charge`, line);
 });
+const palMirror = Pal.partnerQuote({
+  service: 'delivery_install', pickupLocation: 'carmel',
+  delivery: { name: 'TEST-pal-mirror', phone: '3105550199', email: 't@example.com', street: '1 Main St', city: 'Carmel', state: 'CA', zip: '93921', wallType: 'Drywall' },
+  schedule: { date: '2027-01-07', deliveryDate: '2027-01-07' },
+  items: [{ name: 'Mirror', kind: 'Mirror', custom: true, qty: 1, w: 40, h: 40, d: 2, weight: 20, value: 1000, hardware: 'wire', hangHeight: 'standard' }],
+});
+const mirrorLine = (palMirror.lines || []).find((l) => l.install && /Mirror|Hanging|install/i.test(l.label));
+ok(mirrorLine && mirrorLine.amount === 85, 'Paloma mirror up to 48 in install stays $85', mirrorLine);
+const palSofa = Pal.partnerQuote({
+  service: 'pickup_delivery', pickupLocation: 'carmel',
+  delivery: { name: 'TEST-pal-sofa', phone: '3105550199', email: 't@example.com', street: '1 Main St', city: 'Carmel', state: 'CA', zip: '93921' },
+  schedule: { date: '2027-01-07', deliveryDate: '2027-01-07' },
+  items: [{ name: 'Sofa', kind: 'Sofa', custom: true, qty: 1, w: 80, h: 34, d: 36, size: 'medium', value: 2000 }],
+});
+const sofaLine = (palSofa.lines || []).find((l) => /Sofa/.test(l.label));
+ok(sofaLine && sofaLine.amount === 355 && sofaLine.standard === 450, 'Paloma medium sofa stays $355 with crossed-out standard $450', sofaLine);
+const palUpsell = Pal.partnerQuote({
+  service: 'pickup_delivery', pickupLocation: 'carmel',
+  delivery: { name: 'TEST-pal-upsell', phone: '3105550199', email: 't@example.com', street: '1 Main St', city: 'Carmel', state: 'CA', zip: '93921' },
+  schedule: { date: '2027-01-07', deliveryDate: '2027-01-07' },
+  items: [{ name: 'Painting', kind: 'Wall Decor', custom: true, qty: 1, w: 30, h: 40, d: 2, weight: 20, value: 1000 }],
+});
+ok(palUpsell.installUpsell && palUpsell.installUpsell.amount === 100, 'Paloma one-painting install offer is $100', palUpsell.installUpsell);
 
 if (fail) { console.error(fail + ' failed'); process.exit(1); }
 console.log('all painting install 2027 checks passed');
