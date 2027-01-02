@@ -218,13 +218,6 @@ module.exports = {
         'Nightstand': [125, 150, 175],
         'Floor Lamp': [200, 250, 300],
       },
-      // Paloma's crossed-out standards for these items stay on the previous CAD customer prices until Chad decides.
-      palomaStandardRecliner: [300, 400, 550],
-      palomaStandardArmchair: [200, 250, 300],
-      palomaStandardOttoman: [125, 150, 175],
-      palomaStandardSideTable: [125, 150, 175],
-      palomaStandardFloorLamp: [135, 160, 180],
-      palomaStandardCredenza: [300, 450, 600],
       chairSets: {
         'Dining Chair (Set of 4)': 4,
         'Dining Chair (Set of 6)': 6,

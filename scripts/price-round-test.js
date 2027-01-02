@@ -17,11 +17,11 @@ const chair = Pal.partnerQuote({
   access: { mode: 'ground' },
   delivery: { name: 'Test', phone: '8315550100', email: 'a@b.com', street: '1 Ocean', city: 'Carmel', state: 'CA', zip: '93921' },
 });
-ok(chair.total === 260, 'Paloma medium armchair + $2,500 declared value totals $260', chair.total);
-ok(chair.protectionAmount === 25 && chair.delivery === 235, 'chair lines: delivery $235 + protection $25', { d: chair.delivery, p: chair.protectionAmount });
+ok(chair.total === 225, 'Paloma medium armchair + $2,500 declared value totals $225', chair.total);
+ok(chair.protectionAmount === 25 && chair.delivery === 200, 'chair lines: delivery $200 + protection $25', { d: chair.delivery, p: chair.protectionAmount });
 ok(sumLines(chair) === chair.total, 'chair line items sum to the rounded total');
-ok(chair.payment && chair.payment.dueNow === 260, 'chair dueNow (Stripe charge) is $260', chair.payment);
-ok(Math.round(chair.payment.dueNow * 100) === 26000, 'Stripe unit_amount cents would be 26000');
+ok(chair.payment && chair.payment.dueNow === 225, 'chair dueNow (Stripe charge) is $225', chair.payment);
+ok(Math.round(chair.payment.dueNow * 100) === 22500, 'Stripe unit_amount cents would be 22500');
 
 const paint = quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, value: 12344, description: 'painting' }] });
 ok(paint.total === 323.44 && paint.dueNow === 323.44 && paint.protection && paint.protection.amount === 123.44, 'CAD 30×40 painting + $12,344 DV totals $323.44 (exact 1% = $123.44)', { total: paint.total, dueNow: paint.dueNow, prot: paint.protection && paint.protection.amount });
@@ -36,7 +36,7 @@ const rawMember = quote(Pal.engineOrder({
   pickupLocation: 'salinas', access: { mode: 'ground' },
   delivery: { name: 'Test', phone: '8315550100', email: 'a@b.com', street: '1 Ocean', city: 'Carmel', state: 'CA', zip: '93921' },
 }, { member: true }), { skipCustomerRound: true });
-ok(rawMember.total === 261.25, 'unrounded Paloma chair engine total is $261.25 (delivery + 1% of $2,500)', rawMember.total);
+ok(rawMember.total === 225, 'unrounded Paloma chair engine total is $225 (CAD medium armchair + 1% of $2,500)', rawMember.total);
 
 const plan = paymentPlan(273.75, 'pickup_delivery');
 ok(plan.dueNow === 273.75, 'payment plan keeps a $273.75 total that includes exact Declared Value Protection cents', plan);

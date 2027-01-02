@@ -547,13 +547,13 @@ function renderSummary() {
     const showAmt = (l, n) => usd(n);
     const each = (l) => (l.qty > 1 ? ` · ${Math.round(l.after * 100) % l.qty === 0 ? '' : 'about '}${usd(l.each)} each` : '');
     html += q.lines.map((l) => `<div class="li"><div class="li-l">${esc(l.label)}</div>
-      <div class="li-p">${l.standard != null && l.standard !== l.amount ? `<s>${usd(l.standard)}</s> ` : ''}<b>${showAmt(l, l.amount)}</b>${l.standard != null && l.standard !== l.amount ? '<small> partnership price</small>' : ''}</div>
+      <div class="li-p">${l.standard != null && l.standard > l.amount ? `<s>${usd(l.standard)}</s> ` : ''}<b>${showAmt(l, l.amount)}</b>${l.standard != null && l.standard > l.amount ? '<small> partnership price</small>' : ''}</div>
       ${extras ? `<div class="li-all"><span>After all discounts${esc(each(l))}</span><b>${showAmt(l, l.after)}</b></div>` : ''}</div>`).join('');
-    html += `<div class="sl partner"><span>Paloma's Home Furnishings partnership pricing<small>${q.standard !== q.partner ? '25% off standard pickup, delivery and placement. ' : ''}Stairs or tight access may add to the total.</small></span><span class="a">${q.standard !== q.partner ? `<s>${usd(q.standard)}</s>` : ''}${usd(q.partner)}</span></div>`;
+    html += `<div class="sl partner"><span>Paloma's Home Furnishings partnership pricing<small>${q.standard > q.partner ? '25% off standard pickup, delivery and placement. ' : ''}Stairs or tight access may add to the total.</small></span><span class="a">${q.standard > q.partner ? `<s>${usd(q.standard)}</s>` : ''}${usd(q.partner)}</span></div>`;
     if (q.volumeEligible) html += `<div class="sl disc"><span>Additional ${q.rules.volumePct}% off (delivery orders of $${q.rules.volumeThreshold.toLocaleString('en-US')}+ after partnership pricing)</span><span class="a">−${usd(q.volumeOff)}</span></div>`;
     html += `<div class="sum-note">${q.volumeEligible ? '✓ ' : ''}Delivery orders of $${q.rules.volumeThreshold.toLocaleString('en-US')} or more (after partnership pricing) get an additional ${q.rules.volumePct}% off the whole delivery price.</div>`;
     if (q.courtesy) html += `<div class="sl disc"><span>Manager's courtesy</span><span class="a">−${usd(q.courtesyOff)}</span></div>`;
-    if (S.installUpsell !== 'ask') html += `<div class="sl big rule"><span>${esc(q.totalLabel || 'Total')}</span><span class="a">${q.standard !== q.partner ? `<s>${usd(q.standard)}</s>` : ''}${usd(q.total)}</span></div>`;
+    if (S.installUpsell !== 'ask') html += `<div class="sl big rule"><span>${esc(q.totalLabel || 'Total')}</span><span class="a">${q.standard > q.partner ? `<s>${usd(q.standard)}</s>` : ''}${usd(q.total)}</span></div>`;
     html += staffBlock(q);
     if (q.notes && q.notes.length) html += q.notes.filter((n) => !/access/i.test(n)).map((n) => `<p class="mini">${esc(n)}</p>`).join('');
     barTotal.textContent = S.quoteBusy ? 'Updating…' : isQuoteRequest() ? usd(0) : usd(q.total); // a quote request charges nothing now: the bar says $0 due now, not the estimate
