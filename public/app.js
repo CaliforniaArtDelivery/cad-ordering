@@ -889,10 +889,37 @@ const hangFeeFor = (it, v) => {
   const h = num(it.h);
   if (!Number.isFinite(bottom) || bottom < 0 || !(h > 0)) return location;
   const top = bottom + h / 12;
+  const fee = hangHeightFee(top);
+  return fee > location ? fee : location;
+};
+const hangHeightFee = (top) => {
   const tiers = (CFG && CFG.pricing && CFG.pricing.hangHeightTiers) || {};
-  if (top + 1e-9 >= (tiers.customAtFt || 18)) return location;
+  if (top == null || !Number.isFinite(top)) return 0;
+  const start = tiers.startFt != null ? tiers.startFt : 10;
+  if (top + 1e-9 < start) return 0;
   const hit = (tiers.tiers || []).find((row) => top + 1e-9 >= row.fromFt && top < row.toFt - 1e-9);
-  return hit && hit.fee > location ? hit.fee : location;
+  if (hit) return hit.fee || 0;
+  const last = (tiers.tiers || [])[(tiers.tiers || []).length - 1];
+  if (!last) return 0;
+  const step = tiers.stepFt || 2;
+  const extra = tiers.extraPerStep != null ? tiers.extraPerStep : 150;
+  const n = Math.floor((top - last.toFt + 1e-9) / step) + 1;
+  return n > 0 ? last.fee + n * extra : last.fee;
+};
+const hangTopOf = (it) => {
+  const raw = String(it && it.hangBottomFt == null ? '' : it.hangBottomFt).trim();
+  const match = raw.match(/^-?(?:\d+\.?\d*|\.\d+)/);
+  const bottom = match ? Number(match[0]) : NaN;
+  const h = num(it && it.h);
+  if (!Number.isFinite(bottom) || bottom < 0 || !(h > 0)) return null;
+  return bottom + h / 12;
+};
+const hangHeightNote = (it) => {
+  const top = hangTopOf(it);
+  if (top == null) return '<p class="mini">Installation height (to top of piece). Up to 10 ft: No additional charge. Each additional 2 ft above 20 ft: +$150.</p>';
+  const fee = hangHeightFee(top);
+  const shown = Math.round(top * 10) / 10;
+  return `<p class="mini">Installation height (to top of piece): ${shown} ft. ${fee ? 'Added to installation price: +' + fmt(fee) : 'No additional charge'}.</p>`;
 };
 const hardwareField = (it, i) => `<div class="field" data-hardware="${i}" style="margin-top:12px"><label class="f">Is hanging hardware already on the back of the piece? — ${esc(pieceTitle0(it, i))}${req}</label>
   ${seg(`items.${i}.hardware`, HARDWARE_OPTS.filter((v) => hwCfg()[v]).map((v) => [v, esc(hwCfg()[v].label) + (v === 'not_sure' ? ' <span class="fee">we’ll confirm on the visit; this may add to the total</span>' : feeTag(hwCfg()[v].fee))]), 'stack')}</div>`;
@@ -922,9 +949,11 @@ const hangPieceBlock = (it, i) => {
     html += input(p + '.centerHeight', 'Center height (in), optional', { type: 'number', ph: '59', attrs: 'inputmode="decimal"' });
     html += '<p class="mini">We hang at 57–60" to center (gallery standard). Adjust only if you have a preference.</p>';
     html += input(p + '.hangBottomFt', 'Approx. height to the bottom of the piece (ft), optional', { type: 'number', ph: 'e.g. 8', attrs: 'inputmode="decimal"' });
+    html += hangHeightNote(it);
   } else {
     if (it.hangWhere === 'other') html += input(p + '.hangWhereOther', 'Where?', { req: true, ph: 'Tell us where' });
     if (it.hangWhere) html += input(p + '.hangBottomFt', ['mantel', 'high', 'stairwell'].includes(it.hangWhere) ? 'Approx. height to the bottom of the piece (ft)' : 'Approx. height to the bottom of the piece (ft), optional', { type: 'number', ph: 'e.g. 8', req: ['mantel', 'high', 'stairwell'].includes(it.hangWhere), attrs: 'inputmode="decimal"' });
+    if (it.hangWhere) html += hangHeightNote(it);
     if (stairwell) html += '<p class="mini req-line">Photos of the stairwell — required.</p><div class="photos" style="margin:0 0 12px">' + photos + '<label class="upload">＋ Photos of the stairwell' + req + '<input type="file" accept="image/*" multiple data-hangupload="' + i + '"></label></div>';
     if (helpful) html += '<p class="mini">Photos of the wall are helpful if you have them — you can also send them later.</p><div class="photos" style="margin:0 0 12px">' + photos + '<label class="upload">＋ Photos of the wall<span> (helpful)</span><input type="file" accept="image/*" multiple data-hangupload="' + i + '"></label></div>';
   }
