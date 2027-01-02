@@ -61,7 +61,7 @@ const palSofa = Pal.partnerQuote({
 const sofaLine = (palSofa.lines || []).find((l) => /Sofa/.test(l.label));
 ok(palSofa.total === 375 && sofaLine && sofaLine.amount === 355 && sofaLine.standard === 450, 'Paloma medium sofa stays $355 with crossed-out standard $450', { total: palSofa.total, sofaLine });
 const palJs = require('fs').readFileSync(require('path').join(__dirname, '../public/palomas/palomas.js'), 'utf8');
-ok(/q\.standard !== q\.partner \? `<s>\$\{usd\(q\.standard\)\}<\/s>`/.test(palJs) && !/q\.standard !== q\.total \? `<s>/.test(palJs), 'Paloma total strikes the standard only when partnership pricing lowered it');
+ok(/q\.standard > q\.partner \? `<s>\$\{usd\(q\.standard\)\}<\/s>`/.test(palJs) && !/q\.standard !== q\.total \? `<s>/.test(palJs), 'Paloma total strikes the standard only when it is higher than the partnership price');
 const chairMed = palChair('medium');
 ok(chairMed.standard === chairMed.partner && chairMed.total !== chairMed.standard, 'Paloma medium chair standard matches the partnership price, so the total is not a struck standard', { standard: chairMed.standard, partner: chairMed.partner, total: chairMed.total });
 

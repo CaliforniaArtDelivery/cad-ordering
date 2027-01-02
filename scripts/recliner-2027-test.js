@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Jan 2 2027: CAD recliner, armchair, ottoman, side table, floor lamp, and credenza prices.
-// Paloma's charged and crossed-out prices for those items stay as they were.
+// Paloma's armchair, ottoman, and side table match CAD with no strike. Other Paloma charges stay put.
 const { quote } = require('../lib/pricing');
 const Pal = require('../lib/palomas');
 
@@ -14,7 +14,7 @@ const svc = (res) => (res.lines || []).filter((l) => l.kind !== 'protection').re
 });
 ok(svc(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', w: 80, h: 34, d: 36, value: 2000 }] })) === 450, 'CAD medium sofa stays $450');
 
-const palExpect = { small: [225, 300], medium: [265, 400], large: [300, 550] };
+const palExpect = { small: [225, 250], medium: [265, 300], large: [300, 350] };
 for (const size of ['small', 'medium', 'large']) {
   const q = Pal.partnerQuote({
     service: 'pickup_delivery', pickupLocation: 'carmel',
@@ -30,7 +30,7 @@ for (const size of ['small', 'medium', 'large']) {
   const got = svc(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: 'Armchair / Accent Chair', sizeClass: size, w: 30, h: 34, d: 32, value: 1000 }] }));
   ok(got === [150, 200, 250][i], `CAD armchair ${size} is $${[150, 200, 250][i]}`, got);
 });
-const palArm = { small: [205, 200], medium: [235, 250], large: [270, 300] };
+const palArm = { small: [150, 150], medium: [200, 200], large: [250, 250] };
 for (const size of ['small', 'medium', 'large']) {
   const q = Pal.partnerQuote({
     service: 'pickup_delivery', pickupLocation: 'carmel',
@@ -39,14 +39,14 @@ for (const size of ['small', 'medium', 'large']) {
   });
   const line = (q.lines || []).find((l) => /Armchair/.test(l.label));
   const [amount, standard] = palArm[size];
-  ok(line && line.amount === amount && line.standard === standard, `Paloma armchair ${size} stays $${amount} with crossed-out standard $${standard}`, line);
+  ok(line && line.amount === amount && line.standard === standard, `Paloma armchair ${size} is $${amount} with no crossed-out standard`, line);
 }
 
 ['small', 'medium', 'large'].forEach((size, i) => {
   const got = svc(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: 'Ottoman', sizeClass: size, w: 24, h: 18, d: 24, value: 1000 }] }));
   ok(got === [75, 100, 125][i], `CAD ottoman ${size} is $${[75, 100, 125][i]}`, got);
 });
-const palOtt = { small: [120, 125], medium: [145, 150], large: [165, 175] };
+const palOtt = { small: [75, 75], medium: [100, 100], large: [125, 125] };
 for (const size of ['small', 'medium', 'large']) {
   const q = Pal.partnerQuote({
     service: 'pickup_delivery', pickupLocation: 'carmel',
@@ -55,14 +55,14 @@ for (const size of ['small', 'medium', 'large']) {
   });
   const line = (q.lines || []).find((l) => /Ottoman/.test(l.label));
   const [amount, standard] = palOtt[size];
-  ok(line && line.amount === amount && line.standard === standard, `Paloma ottoman ${size} stays $${amount} with crossed-out standard $${standard}`, line);
+  ok(line && line.amount === amount && line.standard === standard, `Paloma ottoman ${size} is $${amount} with no crossed-out standard`, line);
 }
 
 ['small', 'medium', 'large'].forEach((size, i) => {
   const got = svc(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: 'Side Table', sizeClass: size, w: 24, h: 24, d: 24, value: 1000 }] }));
   ok(got === [75, 100, 125][i], `CAD side table ${size} is $${[75, 100, 125][i]}`, got);
 });
-const palSide = { small: [120, 125], medium: [140, 150], large: [160, 175] };
+const palSide = { small: [75, 75], medium: [100, 100], large: [125, 125] };
 for (const size of ['small', 'medium', 'large']) {
   const q = Pal.partnerQuote({
     service: 'pickup_delivery', pickupLocation: 'carmel',
@@ -71,14 +71,14 @@ for (const size of ['small', 'medium', 'large']) {
   });
   const line = (q.lines || []).find((l) => /Side Table/.test(l.label));
   const [amount, standard] = palSide[size];
-  ok(line && line.amount === amount && line.standard === standard, `Paloma side table ${size} stays $${amount} with crossed-out standard $${standard}`, line);
+  ok(line && line.amount === amount && line.standard === standard, `Paloma side table ${size} is $${amount} with no crossed-out standard`, line);
 }
 
 ['small', 'medium', 'large'].forEach((size, i) => {
   const got = svc(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'decor', furnitureKind: 'Floor Lamp', sizeClass: size, w: 16, h: 60, d: 16, value: 1000 }] }));
   ok(got === [200, 250, 300][i], `CAD floor lamp ${size} is $${[200, 250, 300][i]}`, got);
 });
-const palFloor = { small: [135, 135], medium: [160, 160], large: [180, 180] };
+const palFloor = { small: [135, 200], medium: [160, 250], large: [180, 300] };
 for (const size of ['small', 'medium', 'large']) {
   const q = Pal.partnerQuote({
     service: 'pickup_delivery', pickupLocation: 'carmel',
@@ -87,7 +87,7 @@ for (const size of ['small', 'medium', 'large']) {
   });
   const line = (q.lines || []).find((l) => /Floor Lamp/.test(l.label));
   const [amount, standard] = palFloor[size];
-  ok(line && line.amount === amount && line.standard === standard, `Paloma floor lamp ${size} stays $${amount} with standard $${standard}`, line);
+  ok(line && line.amount === amount && line.standard === standard, `Paloma floor lamp ${size} stays $${amount} with crossed-out standard $${standard}`, line);
 }
 const fourLamps = quote({ service: 'pickup_delivery', items: Array.from({ length: 4 }, (_, i) => ({ qty: 1, type: 'decor', furnitureKind: 'Floor Lamp', sizeClass: 'medium', w: 16, h: 60, d: 16, value: 1000, description: 'L' + i })) });
 ok((fourLamps.lines || []).some((l) => /10% discount/.test(l.label) && l.amount === -100), 'four CAD medium floor lamps reach $1,000 and get the 10% furniture discount', fourLamps.lines);
@@ -96,7 +96,7 @@ ok((fourLamps.lines || []).some((l) => /10% discount/.test(l.label) && l.amount 
   const got = svc(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: 'Credenza / Sideboard', sizeClass: size, w: 60, h: 32, d: 20, value: 1000 }] }));
   ok(got === [300, 400, 550][i], `CAD credenza ${size} is $${[300, 400, 550][i]}`, got);
 });
-const palCred = { small: [255, 300], medium: [300, 450], large: [345, 600] };
+const palCred = { small: [255, 300], medium: [300, 400], large: [345, 550] };
 for (const size of ['small', 'medium', 'large']) {
   const q = Pal.partnerQuote({
     service: 'pickup_delivery', pickupLocation: 'carmel',
