@@ -11,17 +11,17 @@ const price = (item) => quote({ service: 'pickup_delivery', items: [item] }).tot
 const expected = {
   Sofa: [350, 450, 550],
   Loveseat: [300, 325, 350],
-  'Armchair / Accent Chair': [200, 250, 300],
+  'Armchair / Accent Chair': [150, 200, 250],
   'Dining Table': [300, 450, 650],
   'Dining Chair (Single)': [50, 75, 100],
   'Coffee Table': [300, 400, 500],
   'Console Table': [300, 450, 600],
-  'Side Table': [125, 150, 175],
+  'Side Table': [75, 100, 125],
   'Bench': [150, 175, 200],
-  'Ottoman': [125, 150, 175],
+  'Ottoman': [75, 100, 125],
   'Buffet / Hutch': [400, 500, 650],
-  'Credenza / Sideboard': [300, 450, 600],
-  'Recliner / Lounge Chair': [300, 400, 550],
+  'Credenza / Sideboard': [300, 400, 550],
+  'Recliner / Lounge Chair': [250, 300, 350],
   'Desk': [300, 450, 600],
   'Dresser': [300, 425, 550],
   'Armoire': [400, 500, 650],
@@ -35,6 +35,7 @@ for (const [kind, prices] of Object.entries(expected)) {
 ['small', 'medium', 'large'].forEach((size, i) => {
   ok(price(lamp(size)) === [125, 150, 175][i], `Table Lamp ${size} is $${[125, 150, 175][i]}`, price(lamp(size)));
   ok(price(sconce(size)) === [125, 150, 175][i], `Sconces ${size} price as Table Lamp at $${[125, 150, 175][i]}`, price(sconce(size)));
+  ok(price({ qty: 1, type: 'decor', furnitureKind: 'Floor Lamp', sizeClass: size, w: 16, h: 60, d: 16, description: 'Floor Lamp' }) === [200, 250, 300][i], `Floor Lamp ${size} is $${[200, 250, 300][i]}`);
 });
 ok(price(furn('Dining Chair (Set of 4)', 'medium')) === 300, 'set of 4 medium dining chairs is $300');
 ok(price(furn('Dining Chair (Set of 6)', 'medium')) === 450, 'set of 6 medium dining chairs is $450');

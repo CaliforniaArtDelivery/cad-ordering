@@ -421,9 +421,9 @@ check(!/protection[^\n]{0,40}optional|optional[^\n]{0,40}protection/i.test(appJs
   check(unit(furn('Dining Table', 'small'), /Dining Table/) === 300, 'public Dining Table small is the customer price $300');
   check(unit(furn('Dining Table', 'medium'), /Dining Table/) === 450, 'public Dining Table medium is the customer price $450');
   check(unit(furn('Dining Table', 'large'), /Dining Table/) === 650, 'public Dining Table large is the customer price $650');
-  check(unit(decor('Floor Lamp', 'small'), /Floor Lamp/) === 135, 'public Floor Lamp small uses the printed former member rate $135');
-  check(unit(decor('Floor Lamp', 'medium'), /Floor Lamp/) === 160, 'public Floor Lamp medium uses the printed former member rate $160');
-  check(unit(decor('Floor Lamp', 'large'), /Floor Lamp/) === 180, 'public Floor Lamp large uses the printed former member rate $180');
+  check(unit(decor('Floor Lamp', 'small'), /Floor Lamp/) === 200, 'public Floor Lamp small is $200');
+  check(unit(decor('Floor Lamp', 'medium'), /Floor Lamp/) === 250, 'public Floor Lamp medium is $250');
+  check(unit(decor('Floor Lamp', 'large'), /Floor Lamp/) === 300, 'public Floor Lamp large is $300');
   check(unit(decor('Chandelier', 'small'), /Chandelier/) === 300, 'public Chandelier small is the customer delivery price $300');
   check(unit(decor('Chandelier', 'medium'), /Chandelier/) === 450, 'public Chandelier medium is the customer delivery price $450');
   check(unit(decor('Chandelier', 'large'), /Chandelier/) === 600, 'public Chandelier large is the customer delivery price $600');

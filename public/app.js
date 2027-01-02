@@ -1717,17 +1717,17 @@ const WALL_WEIGHT_TYPES = () => (((CFG && CFG.pricing && CFG.pricing.wallArtWeig
 const wallWeightCfg = () => ((CFG && CFG.pricing && CFG.pricing.wallArtWeight) || { tiers: [], maxLb: 400 });
 const WALL_DECOR_WEIGHT_KINDS = ['Wall Decor', 'Wall sculptures', 'Tapestries & textiles'];
 const isWallWeightPiece = (it) => WALL_WEIGHT_TYPES().includes(it.type === 'decor' && it.furnitureKind === 'Mirror' ? 'mirror' : (it.type || 'painting')) || (it.type === 'decor' && WALL_DECOR_WEIGHT_KINDS.includes(it.furnitureKind));
-const wallTooHeavy = (it) => isWallWeightPiece(it) && !it.weightUnsure && num(it.weight) > (wallWeightCfg().cadMaxLb || 300);
+const wallTooHeavy = (it) => isWallWeightPiece(it) && !it.weightUnsure && num(it.weight) >= (wallWeightCfg().cadMaxLb || 300);
 const wallWeightFee = (it) => {
   if (!isWallWeightPiece(it) || it.weightUnsure || wallTooHeavy(it)) return 0;
-  const hit = (wallWeightCfg().tiers || []).slice().sort((a, b) => b.overLb - a.overLb).find((r) => num(it.weight) > r.overLb);
+  const hit = (wallWeightCfg().tiers || []).slice().sort((a, b) => b.overLb - a.overLb).find((r) => num(it.weight) >= r.overLb);
   return hit ? hit.fee : 0;
 };
 const QUOTE_EMAIL = () => ((CFG && CFG.company && CFG.company.email) || 'contact@californiaartdelivery.com');
 const customQuoteHref = (it, i) => `mailto:${QUOTE_EMAIL()}?subject=${encodeURIComponent('Custom quote request: heavy wall piece')}&body=${encodeURIComponent(`Hi CAD,\n\nI’d like a custom quote for a heavy piece.\n\n${pieceTitle0(it, i)}\nType: ${TYPE_LABEL(it.type)}\nSize: ${[it.w, it.h, it.d].filter(Boolean).join(' x ') || '?'} in\nWeight: about ${fmtNum(it.weight)} lb\nPickup: ${[S.pickup.city, S.pickup.zip].filter(Boolean).join(' ') || '?'}\nDelivery: ${[S.dropoff.city, S.dropoff.zip].filter(Boolean).join(' ') || '?'}\n\nThanks!`)}`;
 const heavyWallNote = (it, i) => {
   if (!isWallWeightPiece(it) || shipService()) return '';
-  if (wallTooHeavy(it)) return `<div class="heavy-block" role="alert"><b>Pieces this heavy need a custom quote.</b><span>Wall pieces over ${wallWeightCfg().cadMaxLb || 300} lb can’t be booked online. Send us the details and we’ll price it for you.</span><a class="btn primary quote-btn" href="${esc(customQuoteHref(it, i))}" data-customquote="${i}">Request a custom quote</a><span class="mini">Opens an email to ${esc(QUOTE_EMAIL())}. Or <a href="https://californiaartdelivery.com/pages/contact" target="_blank" rel="noopener">use our contact form</a>.</span></div>`;
+  if (wallTooHeavy(it)) return `<div class="heavy-block" role="alert"><b>Pieces this heavy need a custom quote.</b><span>Wall pieces of ${wallWeightCfg().cadMaxLb || 300} lb and over can’t be booked online. Send us the details and we’ll price it for you.</span><a class="btn primary quote-btn" href="${esc(customQuoteHref(it, i))}" data-customquote="${i}">Request a custom quote</a><span class="mini">Opens an email to ${esc(QUOTE_EMAIL())}. Or <a href="https://californiaartdelivery.com/pages/contact" target="_blank" rel="noopener">use our contact form</a>.</span></div>`;
   const fee = wallWeightFee(it);
   return fee ? `<p class="mini heavy-fee">Heavy piece: +${fmt(fee)} on pickup &amp; delivery.</p>` : '';
 };
@@ -2443,7 +2443,7 @@ function itemGapList(it, i, name) {
       if (it.type !== 'custom' && !(num(it.value) > 0) && !(it.valueTbc && isQuoteRequest())) add(`#f-items.${i}.value`, `Declared value — ${p}`, 'Please enter the value of this piece.');
       if (!weightOk(it)) add(`[data-weight="${i}"]`, `Weight — ${p}`, 'Please enter the weight, or tap Not sure.');
     }
-    if (!shipService() && wallTooHeavy(it)) add(`[data-heavywall="${i}"]`, `Weight — ${p}`, `Pieces this heavy need a custom quote. Wall pieces over ${wallWeightCfg().cadMaxLb || 300} lb can’t be booked online.`);
+    if (!shipService() && wallTooHeavy(it)) add(`[data-heavywall="${i}"]`, `Weight — ${p}`, `Pieces this heavy need a custom quote. Wall pieces of ${wallWeightCfg().cadMaxLb || 300} lb and over can’t be booked online.`);
     // WB-32: flag every bad side (not only the first), so a bad Height or Depth never shows the green "filled" cue.
     if (needsDims(it)) { const dp = V.dimProblem(it); if (dp) { add(`#f-items.${i}.${dp.key}`, `Size — ${p}`, dp.message); ['w', 'h', 'd'].forEach((k) => { const msg = k !== dp.key && V.dimMessage && V.dimMessage(it, k); if (msg) add(`#f-items.${i}.${k}`, `Size — ${p}`, msg); }); } }
     else { const op = V.optionalDimProblem && V.optionalDimProblem(it); if (op) add(`#f-items.${i}.${op.key}`, `Size — ${p}`, op.message); }

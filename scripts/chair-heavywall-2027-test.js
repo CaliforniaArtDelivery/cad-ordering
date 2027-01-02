@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Jan 2 2027: CAD dining chairs $50/$75/$100; CAD wall pieces over 300 lb custom quote.
+// Jan 2 2027: CAD dining chairs $50/$75/$100; CAD wall pieces of 300 lb and over custom quote.
 // Paloma's dining chairs match CAD, with no separate struck-through chair standard.
 // Paloma's heavy wall pieces use the same 300 lb rule as CAD.
 const { quote } = require('../lib/pricing');
@@ -15,9 +15,9 @@ const svc = (res) => (res.lines || []).filter((l) => l.kind !== 'protection').re
 });
 
 const wall = (lb, service) => quote({ service, items: [{ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, weight: lb, value: 1000, hardware: 'wire', hangHeight: 'standard' }] });
-ok((wall(275, 'pickup_delivery').lines || []).some((l) => /250 to 300 lb/.test(l.label) && l.amount === 250), 'CAD 275 lb delivery adds $250');
-ok((wall(275, 'install_only').lines || []).some((l) => /installation surcharge/.test(l.label) && l.amount === 400), 'CAD 275 lb install adds $400');
-ok((wall(300, 'pickup_delivery').lines || []).some((l) => /250 to 300 lb/.test(l.label) && l.amount === 250) && wall(300, 'pickup_delivery').payable !== false, 'CAD 300 lb stays in the 250-300 tier');
+ok((wall(275, 'pickup_delivery').lines || []).some((l) => /250 to 299 lb/.test(l.label) && l.amount === 250), 'CAD 275 lb delivery adds $250');
+ok((wall(275, 'install_only').lines || []).some((l) => /installation surcharge/.test(l.label) && l.amount === 375), 'CAD 275 lb install adds $375');
+ok(wall(300, 'pickup_delivery').wallArtTooHeavy && wall(300, 'pickup_delivery').payable === false, 'CAD 300 lb is a custom quote');
 ok(wall(301, 'pickup_delivery').wallArtTooHeavy && wall(301, 'pickup_delivery').payable === false, 'CAD 301 lb is a custom quote');
 ok(wall(350, 'pickup_delivery').wallArtTooHeavy && wall(350, 'pickup_delivery').payable === false, 'CAD 350 lb is a custom quote');
 
@@ -40,8 +40,8 @@ const palWall = (lb) => Pal.partnerQuote({
   schedule: { date: '2027-01-07', deliveryDate: '2027-01-07' },
   items: [{ name: 'Mirror', kind: 'Mirror', custom: true, qty: 1, w: 30, h: 40, d: 2, weight: lb, value: 1000 }],
 });
-ok((palWall(275).lines || []).some((l) => /250 to 300 lb/.test(l.label) && l.amount === 250) && !palWall(275).special, 'Paloma 275 lb stays in the 250-300 tier');
-ok((palWall(300).lines || []).some((l) => /250 to 300 lb/.test(l.label) && l.amount === 250) && !palWall(300).special, 'Paloma 300 lb stays in the 250-300 tier');
+ok((palWall(275).lines || []).some((l) => /250 to 299 lb/.test(l.label) && l.amount === 250) && !palWall(275).special, 'Paloma 275 lb stays in the 250-299 tier');
+ok(palWall(300).special && palWall(300).wallArtTooHeavy && palWall(300).total == null, 'Paloma 300 lb is a custom quote with no price', palWall(300));
 ok(palWall(301).special && palWall(301).wallArtTooHeavy && palWall(301).total == null, 'Paloma 301 lb is a custom quote with no price', palWall(301));
 ok(palWall(325).special && palWall(325).wallArtTooHeavy && palWall(325).total == null, 'Paloma 325 lb is a custom quote with no price', palWall(325));
 const palSet = Pal.partnerQuote({

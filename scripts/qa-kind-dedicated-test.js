@@ -48,7 +48,7 @@ console.log('\n[2] Case and whitespace variants price like the canonical kind');
   }
   const lampCanon = gated({ ...base, items: [lamp('Floor Lamp')] });
   const lampLower = gated({ ...base, items: [lamp('floor lamp')] });
-  ok(lampCanon.total === 168 && near(lampLower.total, lampCanon.total) && lampLower.payable === true, 'floor lamp prices exactly like Floor Lamp ($168)', { canon: lampCanon.total, lower: lampLower.total, lines: lampLower.lines });
+  ok(lampCanon.total === 258 && near(lampLower.total, lampCanon.total) && lampLower.payable === true, 'floor lamp prices exactly like Floor Lamp ($258)', { canon: lampCanon.total, lower: lampLower.total, lines: lampLower.lines });
 }
 
 console.log('\n[3] Unknown or missing kinds are a non-payable custom quote');
