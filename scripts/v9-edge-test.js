@@ -10,9 +10,9 @@ const gated = (body) => applyCustomerQuoteGates({ pickup: sf, dropoff: sf, ...bo
 const paint = (extra) => ({ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, description: 'Canvas', ...extra });
 const noPrice = (q) => q && q.customQuote && q.payable === false && q.total == null && q.dueNow == null && q.protectionOption == null && (q.lines || []).every((l) => l.amount == null);
 
-const fees = [[49, 0], [50, 50], [99, 50], [100, 100], [149, 100], [150, 150], [199, 150], [200, 200], [249, 200], [250, 250], [299, 250], [300, 300], [349, 300], [350, 400], [399, 400]];
+const fees = [[49, 0], [50, 50], [99, 50], [100, 100], [149, 100], [150, 150], [199, 150], [200, 200], [249, 200], [250, 250], [299, 250], [300, 250]];
 for (const [lb, fee] of fees) ok(wallArtWeightFee(paint({ weight: lb })) === fee && !wallArtTooHeavy(paint({ weight: lb })), `${lb} lb wall piece surcharge is +$${fee}`, wallArtWeightFee(paint({ weight: lb })));
-for (const lb of [400, 401]) ok(wallArtTooHeavy(paint({ weight: lb })) && noPrice(gated({ service: 'pickup_delivery', items: [paint({ weight: lb, value: 2000 })] })), `${lb} lb is a custom quote with no amounts`);
+for (const lb of [301, 350, 400, 401]) ok(wallArtTooHeavy(paint({ weight: lb })) && noPrice(gated({ service: 'pickup_delivery', items: [paint({ weight: lb, value: 2000 })] })), `${lb} lb is a custom quote with no amounts`);
 
 for (const side of [47, 48, 71, 72]) {
   const del = gated({ service: 'pickup_delivery', items: [paint({ framed: 'yes', frameType: 'large', w: side, h: 30 })] });
@@ -32,7 +32,7 @@ for (const kind of ['Wall Decor', 'Wall sculptures', 'Tapestries & textiles']) {
   ok(gated({ service: 'pickup_delivery', items: [item(50)] }).total === 200, `${kind} at 50 in is $200`);
   const big = gated({ service: 'pickup_delivery', items: [item(72)] });
   ok(big.total === 300 && (big.lines || []).some((l) => /Oversize painting/.test(l.label) && l.amount === 100), `${kind} at 72 in is $200 + $100`, big.lines);
-  ok(noPrice(gated({ service: 'pickup_delivery', items: [item(40, { weight: 400, value: 2000 })] })), `${kind} at 400 lb is a custom quote with no amounts`);
+  ok(noPrice(gated({ service: 'pickup_delivery', items: [item(40, { weight: 301, value: 2000 })] })), `${kind} at 301 lb is a custom quote with no amounts`);
 }
 
 const heavy = gated({ service: 'pickup_delivery', items: [paint({ w: 24, h: 36, weight: 175 })] });
