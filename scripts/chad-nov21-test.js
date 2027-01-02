@@ -31,18 +31,18 @@ for (const [w, label] of [[60, 'over 48"'], [80, 'over 72"']]) {
 ok(lineSum(quote(order('delivery_install', [art({ framed: 'yes', frameType: 'large', w: 60, h: 40 })])), /frame/i) === 150, 'large frame over 48" is $150 total (install $125 + pickup & delivery $25)');
 
 hdr('2. Heavy wall pieces');
-const tiers = [[49, 0], [50, 50], [99, 50], [100, 100], [149, 100], [150, 150], [199, 150], [200, 200], [249, 200], [250, 250], [299, 250], [300, 250]];
+const tiers = [[49, 0], [50, 50], [99, 50], [100, 100], [149, 100], [150, 150], [199, 150], [200, 200], [249, 200], [250, 250], [299, 250]];
 for (const [lb, fee] of tiers) ok(wallArtWeightFee(art({ weight: String(lb) })) === fee, `painting ${lb} lb → +$${fee}`, wallArtWeightFee(art({ weight: String(lb) })));
 ['photograph', 'mirror', 'wallart'].forEach((t) => ok(wallArtWeightFee(art({ type: t, weight: '120' })) === 100, `${t} 120 lb → +$100`));
 ok(wallArtWeightFee({ type: 'decor', furnitureKind: 'Mirror', weight: '60' }) === 50, 'Décor → Mirror counts as a mirror');
 ok(wallArtWeightFee({ type: 'decor', furnitureKind: 'Wall Decor', weight: '60' }) === 50, 'Wall Decor uses the heavy-wall surcharge');
 ok(wallArtWeightFee({ type: 'sculpture', weight: '300' }) === 0 && wallArtWeightFee({ type: 'furniture', weight: '300' }) === 0, 'sculpture / furniture keep their existing weight logic (no wall surcharge)');
-ok(wallArtTooHeavy(art({ weight: '301' })) && wallArtTooHeavy(art({ weight: '400' })) && !wallArtTooHeavy(art({ weight: '300' })) && !wallArtTooHeavy({ type: 'sculpture', weight: '1000' }), 'wall pieces over 300 lb are blocked; 300 is not; sculpture never');
+ok(wallArtTooHeavy(art({ weight: '300' })) && wallArtTooHeavy(art({ weight: '301' })) && wallArtTooHeavy(art({ weight: '400' })) && !wallArtTooHeavy(art({ weight: '299' })) && !wallArtTooHeavy({ type: 'sculpture', weight: '1000' }), 'wall pieces of 300 lb and over are blocked; 299 is not; sculpture never');
 const qHeavy = quote(order('pickup_delivery', [art({ weight: '160' })]));
 const qLight = quote(order('pickup_delivery', [art({ weight: '20' })]));
-ok(Math.round((qHeavy.regularTotal || qHeavy.total) - (qLight.regularTotal || qLight.total)) === 150 && qHeavy.lines.some((l) => /Heavy piece surcharge \(added, 150 to 200 lb\): \+\$150/.test(l.label)), '160 lb painting adds one +$150 line to pickup & delivery', qHeavy.lines);
+ok(Math.round((qHeavy.regularTotal || qHeavy.total) - (qLight.regularTotal || qLight.total)) === 150 && qHeavy.lines.some((l) => /Heavy piece surcharge \(added, 150 to 199 lb\): \+\$150/.test(l.label)), '160 lb painting adds one +$150 line to pickup & delivery', qHeavy.lines);
 ok(!quote(order('install_only', [art({ weight: '160' })])).lines.some((l) => /^Heavy piece surcharge/.test(l.label)), 'install only: no delivery weight surcharge');
-ok(quote(order('install_only', [art({ weight: '160' })])).lines.some((l) => /Heavy piece installation surcharge \(added, 150 to 200 lb\): \+\$225/.test(l.label)), 'install only: 160 lb adds the installation surcharge');
+ok(quote(order('install_only', [art({ weight: '160' })])).lines.some((l) => /Heavy piece installation surcharge \(added, 150 to 199 lb\): \+\$225/.test(l.label)), 'install only: 160 lb adds the installation surcharge');
 ok(!qLight.lines.some((l) => /Heavy piece surcharge/.test(l.label)) && !quote(order('pickup_delivery', [art({ weight: '', weightUnsure: true })])).lines.some((l) => /Heavy piece surcharge/.test(l.label)), 'light or Not sure weight: no surcharge');
 
 hdr('3. Hanging hardware and height (install jobs, per piece)');
@@ -108,7 +108,7 @@ ok(/referred by Ann Lee \(\(415\) 555-0123, ann@example.com\)/.test(notesOf(fake
     ok(v1.status === 200 || (v1.j && !/delivery/i.test(JSON.stringify(v1.j.error || ''))), `${name}: an offered pair (${first} → ${okD}) passes the server date check`, v1.j && v1.j.error);
     if (badD) { const v2 = await post('/api/orders', { ...base, payer: 'me', schedule: { date: first, deliveryDate: badD } }); ok(v2.status === 400, `${name}: a delivery before pickup is refused`); }
   }
-  hdr('7. Server refuses a wall piece over 300 lb');
+  hdr('7. Server refuses a wall piece of 300 lb and over');
   const pr = order('pickup_delivery', [art({ weight: '450' })]);
   const av = await post('/api/availability', pr);
   const d0 = av.j.days[0].date;

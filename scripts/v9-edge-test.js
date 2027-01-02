@@ -10,9 +10,9 @@ const gated = (body) => applyCustomerQuoteGates({ pickup: sf, dropoff: sf, ...bo
 const paint = (extra) => ({ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, description: 'Canvas', ...extra });
 const noPrice = (q) => q && q.customQuote && q.payable === false && q.total == null && q.dueNow == null && q.protectionOption == null && (q.lines || []).every((l) => l.amount == null);
 
-const fees = [[49, 0], [50, 50], [99, 50], [100, 100], [149, 100], [150, 150], [199, 150], [200, 200], [249, 200], [250, 250], [299, 250], [300, 250]];
+const fees = [[49, 0], [50, 50], [99, 50], [100, 100], [149, 100], [150, 150], [199, 150], [200, 200], [249, 200], [250, 250], [299, 250]];
 for (const [lb, fee] of fees) ok(wallArtWeightFee(paint({ weight: lb })) === fee && !wallArtTooHeavy(paint({ weight: lb })), `${lb} lb wall piece surcharge is +$${fee}`, wallArtWeightFee(paint({ weight: lb })));
-for (const lb of [301, 350, 400, 401]) ok(wallArtTooHeavy(paint({ weight: lb })) && noPrice(gated({ service: 'pickup_delivery', items: [paint({ weight: lb, value: 2000 })] })), `${lb} lb is a custom quote with no amounts`);
+for (const lb of [300, 301, 350, 400, 401]) ok(wallArtTooHeavy(paint({ weight: lb })) && noPrice(gated({ service: 'pickup_delivery', items: [paint({ weight: lb, value: 2000 })] })), `${lb} lb is a custom quote with no amounts`);
 
 for (const side of [47, 48, 71, 72]) {
   const del = gated({ service: 'pickup_delivery', items: [paint({ framed: 'yes', frameType: 'large', w: side, h: 30 })] });
@@ -36,7 +36,7 @@ for (const kind of ['Wall Decor', 'Wall sculptures', 'Tapestries & textiles']) {
 }
 
 const heavy = gated({ service: 'pickup_delivery', items: [paint({ w: 24, h: 36, weight: 175 })] });
-ok(heavy.total === 350 && (heavy.lines || []).some((l) => /Painting delivery/.test(l.label) && l.amount === 200) && (heavy.lines || []).some((l) => l.label.includes('Heavy piece surcharge (added, 150 to 200 lb): +$150') && l.amount === 150), '175 lb delivery shows base $200 plus the added $150 surcharge', heavy.lines);
+ok(heavy.total === 350 && (heavy.lines || []).some((l) => /Painting delivery/.test(l.label) && l.amount === 200) && (heavy.lines || []).some((l) => l.label.includes('Heavy piece surcharge (added, 150 to 199 lb): +$150') && l.amount === 150), '175 lb delivery shows base $200 plus the added $150 surcharge', heavy.lines);
 const framed = gated({ service: 'delivery_install', items: [paint({ framed: 'yes', frameType: 'medium', w: 60, h: 40 })] });
 ok(framed.total === 375 && (framed.lines || []).some((l) => /Painting delivery/.test(l.label) && l.amount === 200) && (framed.lines || []).some((l) => /Painting installation/.test(l.label) && l.amount === 100) && (framed.lines || []).some((l) => /Framed installation surcharge \(added\): \+\$75/.test(l.label) && l.amount === 75), '60x40 medium framed delivery+install shows base prices plus the added $75', framed.lines);
 const frameLine = (w, frameType) => gated({ service: 'install_only', items: [paint({ framed: 'yes', frameType, w, h: 40 })] });

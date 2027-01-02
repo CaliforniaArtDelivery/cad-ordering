@@ -88,15 +88,12 @@ module.exports = {
         over72: { small: 75, medium: 125, large: 175 },
       },
     },
-    // Heavy wall pieces (Chad, Nov 21 2026): painting, photograph, mirror, other wall art. Added to pickup & delivery (not install-only).
-    // Strictly over each weight. Chad gave 150 lb = +$100 and skipped 250 lb; filled in as +$150 and +$250 so every step goes up.
-    // CAD and Paloma's: exactly 300 lb stays in the 250-300 tier; over 300 lb is a custom quote.
-    // maxLb stays as the historical 400 lb ceiling; cadMaxLb is the live gate for both flows.
+    // Heavy wall pieces (Chad, Jan 2 2027): painting, photograph, mirror, other wall art.
+    // Lower-inclusive: 50, 100, 150, 200 and 250 start the next tier. 300 lb and over is a custom quote.
+    // CAD and Paloma's share these fees, with no partner discount on the surcharge.
     wallArtWeight: {
       types: ['painting', 'photograph', 'mirror', 'wallart'],
       tiers: [
-        { overLb: 350, fee: 400 },
-        { overLb: 300, fee: 300 },
         { overLb: 250, fee: 250 },
         { overLb: 200, fee: 200 },
         { overLb: 150, fee: 150 },
@@ -105,11 +102,8 @@ module.exports = {
       ],
       maxLb: 400,
       cadMaxLb: 300,
-      // Chad, Dec 30 2026: installation weight surcharges, same lower-inclusive ranges as delivery.
       installTiers: [
-        { overLb: 350, fee: 650 },
-        { overLb: 300, fee: 500 },
-        { overLb: 250, fee: 400 },
+        { overLb: 250, fee: 375 },
         { overLb: 200, fee: 300 },
         { overLb: 150, fee: 225 },
         { overLb: 100, fee: 150 },
@@ -205,24 +199,32 @@ module.exports = {
       customerList: {
         'Sofa': [350, 450, 550],
         'Loveseat': [300, 325, 350],
-        'Armchair / Accent Chair': [200, 250, 300],
+        'Armchair / Accent Chair': [150, 200, 250],
         'Dining Table': [300, 450, 650],
         'Dining Chair (Single)': [50, 75, 100],
         'Coffee Table': [300, 400, 500],
         'Console Table': [300, 450, 600],
-        'Side Table': [125, 150, 175],
+        'Side Table': [75, 100, 125],
         'Bench': [150, 175, 200],
         'Table Lamp': [125, 150, 175],
-        'Ottoman': [125, 150, 175],
+        'Ottoman': [75, 100, 125],
         'Buffet / Hutch': [400, 500, 650],
-        'Credenza / Sideboard': [300, 450, 600],
-        'Recliner / Lounge Chair': [300, 400, 550],
+        'Credenza / Sideboard': [300, 400, 550],
+        'Recliner / Lounge Chair': [250, 300, 350],
         'Chandelier': [300, 450, 600],
         'Desk': [300, 450, 600],
         'Dresser': [300, 425, 550],
         'Armoire': [400, 500, 650],
         'Nightstand': [125, 150, 175],
+        'Floor Lamp': [200, 250, 300],
       },
+      // Paloma's crossed-out standards for these items stay on the previous CAD customer prices until Chad decides.
+      palomaStandardRecliner: [300, 400, 550],
+      palomaStandardArmchair: [200, 250, 300],
+      palomaStandardOttoman: [125, 150, 175],
+      palomaStandardSideTable: [125, 150, 175],
+      palomaStandardFloorLamp: [135, 160, 180],
+      palomaStandardCredenza: [300, 450, 600],
       chairSets: {
         'Dining Chair (Set of 4)': 4,
         'Dining Chair (Set of 6)': 6,

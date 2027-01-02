@@ -32,7 +32,7 @@ const furn = { Sofa: [350, 450, 550], Loveseat: [300, 325, 350], 'Dining Table':
 for (const [kind, prices] of Object.entries(furn)) {
   ['small', 'medium', 'large'].forEach((size, i) => ok(svc(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'furniture', furnitureKind: kind, sizeClass: size, w: 40, h: 34, d: 34, value: 1000 }] })) === prices[i], `${kind} ${size} is $${prices[i]}`));
 }
-ok(svc(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'decor', furnitureKind: 'Floor Lamp', sizeClass: 'medium', w: 12, h: 60, d: 12, value: 1000 }] })) === 160, 'Floor Lamp medium is $160');
+ok(svc(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'decor', furnitureKind: 'Floor Lamp', sizeClass: 'medium', w: 12, h: 60, d: 12, value: 1000 }] })) === 250, 'Floor Lamp medium is $250');
 ok(svc(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'decor', furnitureKind: 'Planters & pots', sizeClass: 'medium', w: 18, h: 18, d: 18, value: 1000 }] })) === 150, 'Planters medium is $150');
 
 const sofas = Array.from({ length: 3 }, () => ({ qty: 1, type: 'furniture', furnitureKind: 'Sofa', sizeClass: 'medium', w: 60, h: 34, d: 34, value: 1000 }));

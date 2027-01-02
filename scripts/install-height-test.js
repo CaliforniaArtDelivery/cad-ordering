@@ -142,7 +142,7 @@ const combo = quote({
 const need = [
   [/Painting installation/, 100],
   [/Oversize painting \(72"\+\) install/, 200],
-  [/Heavy piece installation surcharge \(added, 100 to 150 lb\)/, 150],
+  [/Heavy piece installation surcharge \(added, 100 to 149 lb\)/, 150],
   [/Framed installation surcharge \(added\): \+\$175/, 175],
   [/High-wall install/, 100],
   [/Declared Value Protection/, 10],
