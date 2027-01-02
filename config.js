@@ -133,16 +133,21 @@ module.exports = {
       stairwell: 150,
       other: 0,
     },
-    // Install height surcharge (Chad, Dec 31 2026). Installation only, when hangHeight is higher.
-    // top_ft = hangBottomFt + piece height h / 12. Boundaries take the higher tier. 18 ft and up is a custom quote.
+    // Install height surcharge (Chad, Jan 1 2027, v36). Installation only.
+    // top_ft = hangBottomFt + piece height h / 12. Measured to the top of the piece.
+    // Boundaries take the higher tier: exactly 10 ft is 10–12 ft (+$100); exactly 12 ft is 12–14 ft (+$250).
+    // Up to 10 ft (top under 10): no additional height charge. After 20 ft, +$150 for each additional 2 ft.
     // The charge is the greater of this tier and the location charge, never both.
     hangHeightTiers: {
-      customAtFt: 18,
+      startFt: 10,
+      stepFt: 2,
+      extraPerStep: 150,
       tiers: [
-        { fromFt: 10, toFt: 12, fee: 200 },
-        { fromFt: 12, toFt: 14, fee: 350 },
-        { fromFt: 14, toFt: 16, fee: 500 },
-        { fromFt: 16, toFt: 18, fee: 650 },
+        { fromFt: 10, toFt: 12, fee: 100 },
+        { fromFt: 12, toFt: 14, fee: 250 },
+        { fromFt: 14, toFt: 16, fee: 400 },
+        { fromFt: 16, toFt: 18, fee: 550 },
+        { fromFt: 18, toFt: 20, fee: 700 },
       ],
     },
     // Declared value protection (Chad, Nov 16 2026; rate 1% as of Nov 30 2026, t2311u): REQUIRED on every

@@ -44,7 +44,7 @@
     "test:cart-price": "node scripts/cart-price-controls-test.js",
     "test:cart-iso": "node scripts/cart-isolation-test.js",
     "test:qa-isolated": "node scripts/qa-isolated-test.js",
-    "test:qa30": "node scripts/qa-dec30-fixes-test.js && node scripts/qa-isolated-test.js && node scripts/price-round-test.js && node scripts/protection-copy-nov28-test.js && node scripts/qa-kind-dedicated-test.js && node scripts/sofa-rounding-test.js && node scripts/painting-group-rounding-test.js && node scripts/unknown-kind-copy-test.js && node scripts/mirror-rate-test.js && node scripts/furniture-price-test.js && node scripts/wall-weight-quote-test.js && node scripts/v9-edge-test.js && node scripts/wall-install-surcharge-test.js && node scripts/hang-bottom-quote-test.js && node scripts/install-height-test.js"
+    "test:qa30": "node scripts/qa-dec30-fixes-test.js && node scripts/qa-isolated-test.js && node scripts/price-round-test.js && node scripts/protection-copy-nov28-test.js && node scripts/qa-kind-dedicated-test.js && node scripts/sofa-rounding-test.js && node scripts/painting-group-rounding-test.js && node scripts/unknown-kind-copy-test.js && node scripts/mirror-rate-test.js && node scripts/furniture-price-test.js && node scripts/wall-weight-quote-test.js && node scripts/v9-edge-test.js && node scripts/wall-install-surcharge-test.js && node scripts/hang-bottom-quote-test.js && node scripts/install-height-test.js && node scripts/price-sheet-2027-test.js"
   },
   "keywords": [],
   "author": "",
