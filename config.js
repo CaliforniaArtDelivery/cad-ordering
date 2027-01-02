@@ -90,8 +90,8 @@ module.exports = {
     },
     // Heavy wall pieces (Chad, Nov 21 2026): painting, photograph, mirror, other wall art. Added to pickup & delivery (not install-only).
     // Strictly over each weight. Chad gave 150 lb = +$100 and skipped 250 lb; filled in as +$150 and +$250 so every step goes up.
-    // Paloma's keeps maxLb 400 (400 lb and up is a custom quote). CAD uses cadMaxLb: exactly 300 lb stays
-    // in the 250-300 tier; over 300 lb is a custom quote. Tiers at 300 and 350 stay for Paloma's only.
+    // CAD and Paloma's: exactly 300 lb stays in the 250-300 tier; over 300 lb is a custom quote.
+    // maxLb stays as the historical 400 lb ceiling; cadMaxLb is the live gate for both flows.
     wallArtWeight: {
       types: ['painting', 'photograph', 'mirror', 'wallart'],
       tiers: [
@@ -223,8 +223,6 @@ module.exports = {
         'Armoire': [400, 500, 650],
         'Nightstand': [125, 150, 175],
       },
-      // Paloma's struck-through standard still uses the previous CAD dining-chair prices.
-      palomaStandardChair: [75, 100, 150],
       chairSets: {
         'Dining Chair (Set of 4)': 4,
         'Dining Chair (Set of 6)': 6,
