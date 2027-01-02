@@ -916,10 +916,25 @@ const hangTopOf = (it) => {
 };
 const hangHeightNote = (it) => {
   const top = hangTopOf(it);
-  if (top == null) return '<p class="mini">Installation height (to top of piece). Up to 10 ft: No additional charge. Each additional 2 ft above 20 ft: +$150.</p>';
+  if (top == null) return '<p class="mini" data-hangheightnote>Installation height (to top of piece). Below 10 ft: No additional charge. Each additional 2 ft above 20 ft: +$150.</p>';
   const fee = hangHeightFee(top);
   const shown = Math.round(top * 10) / 10;
-  return `<p class="mini">Installation height (to top of piece): ${shown} ft. ${fee ? 'Added to installation price: +' + fmt(fee) : 'No additional charge'}.</p>`;
+  return `<p class="mini" data-hangheightnote>Installation height (to top of piece): ${shown} ft. ${fee ? 'Added to installation price: +' + fmt(fee) : 'No additional charge'}.</p>`;
+};
+const refreshHangHeightUi = (i) => {
+  const it = S.items[i];
+  const block = app.querySelector(`[data-hangpiece="${i}"]`);
+  if (!it || !block) return;
+  const note = block.querySelector('[data-hangheightnote]');
+  if (note) note.outerHTML = hangHeightNote(it);
+  block.querySelectorAll('[data-seg$=".hangPick"] button[data-v]').forEach((btn) => {
+    const fee = hangFeeFor(it, btn.dataset.v);
+    const tag = btn.querySelector('.fee');
+    if (fee > 0) {
+      if (tag) tag.textContent = '+' + fmt(fee);
+      else btn.insertAdjacentHTML('beforeend', feeTag(fee));
+    } else if (tag) tag.remove();
+  });
 };
 const hardwareField = (it, i) => `<div class="field" data-hardware="${i}" style="margin-top:12px"><label class="f">Is hanging hardware already on the back of the piece? — ${esc(pieceTitle0(it, i))}${req}</label>
   ${seg(`items.${i}.hardware`, HARDWARE_OPTS.filter((v) => hwCfg()[v]).map((v) => [v, esc(hwCfg()[v].label) + (v === 'not_sure' ? ' <span class="fee">we’ll confirm on the visit; this may add to the total</span>' : feeTag(hwCfg()[v].fee))]), 'stack')}</div>`;
@@ -3036,6 +3051,8 @@ app.addEventListener('input', (e) => {
   }
   if (p === 'dropoff.state') shipStateTyped = true;
   if (p === 'contact.name' || p === 'contact.phone') syncSameAsMe();
+  const hangBottom = /^items\.(\d+)\.hangBottomFt$/.exec(p);
+  if (hangBottom) refreshHangHeightUi(Number(hangBottom[1]));
   if (p === 'contact.phone') { // a changed number needs its own confirmation; the soft "looks like a placeholder" note follows the number
     S.contact.phoneConfirmed = false; persist();
     const w = app.querySelector('[data-phonesoft]'); if (w) { w.hidden = !V.fakePhone(S.contact.phone); const cb = w.querySelector('input[type=checkbox]'); if (cb) cb.checked = false; }
