@@ -896,14 +896,14 @@ const hangHeightFee = (top) => {
   const tiers = (CFG && CFG.pricing && CFG.pricing.hangHeightTiers) || {};
   if (top == null || !Number.isFinite(top)) return 0;
   const start = tiers.startFt != null ? tiers.startFt : 10;
-  if (top + 1e-9 < start) return 0;
-  const hit = (tiers.tiers || []).find((row) => top + 1e-9 >= row.fromFt && top < row.toFt - 1e-9);
+  if (top <= start + 1e-9) return 0;
+  const hit = (tiers.tiers || []).find((row) => top > row.fromFt + 1e-9 && top <= row.toFt + 1e-9);
   if (hit) return hit.fee || 0;
   const last = (tiers.tiers || [])[(tiers.tiers || []).length - 1];
   if (!last) return 0;
   const step = tiers.stepFt || 2;
   const extra = tiers.extraPerStep != null ? tiers.extraPerStep : 150;
-  const n = Math.floor((top - last.toFt + 1e-9) / step) + 1;
+  const n = Math.ceil((top - last.toFt) / step - 1e-9);
   return n > 0 ? last.fee + n * extra : last.fee;
 };
 const hangTopOf = (it) => {
@@ -916,7 +916,7 @@ const hangTopOf = (it) => {
 };
 const hangHeightNote = (it) => {
   const top = hangTopOf(it);
-  if (top == null) return '<p class="mini" data-hangheightnote>Installation height (to top of piece). Below 10 ft: No additional charge. Each additional 2 ft above 20 ft: +$150.</p>';
+  if (top == null) return '<p class="mini" data-hangheightnote>Installation height (to top of piece). Up to 10 ft: No additional charge. Each additional 2 ft above 20 ft: +$150.</p>';
   const fee = hangHeightFee(top);
   const shown = Math.round(top * 10) / 10;
   return `<p class="mini" data-hangheightnote>Installation height (to top of piece): ${shown} ft. ${fee ? 'Added to installation price: +' + fmt(fee) : 'No additional charge'}.</p>`;

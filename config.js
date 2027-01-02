@@ -135,8 +135,9 @@ module.exports = {
     },
     // Install height surcharge (Chad, Jan 1 2027, v36). Installation only.
     // top_ft = hangBottomFt + piece height h / 12. Measured to the top of the piece.
-    // Boundaries take the higher tier: exactly 10 ft is 10–12 ft (+$100); exactly 12 ft is 12–14 ft (+$250).
-    // Up to 10 ft (top under 10): no additional height charge. After 20 ft, +$150 for each additional 2 ft.
+    // Upper-inclusive tiers: up to 10 ft is $0; over 10 up to 12 is +$100; over 12 up to 14 is +$250;
+    // over 14 up to 16 is +$400; over 16 up to 18 is +$550; over 18 up to 20 is +$700.
+    // Above 20 ft, +$150 for each additional 2 ft or part of one (20.5 to 22 is +$850).
     // The charge is the greater of this tier and the location charge, never both.
     hangHeightTiers: {
       startFt: 10,

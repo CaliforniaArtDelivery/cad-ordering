@@ -41,7 +41,7 @@ ok(line(quote({ service: 'pickup_delivery', items: sofas }), /10% discount/).amo
 ok(line(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'no', w: 40, h: 30, d: 2, value: 10000 }] }), /Declared Value Protection/).amount === 100, 'DVP is 1% of declared value');
 ok(line(quote({ service: 'pickup_delivery', items: [{ qty: 1, type: 'painting', framed: 'no', w: 40, h: 30, d: 2, value: 60000 }] }), /High-value item charge/).amount === 450, 'over $50,000 uses the 0.75% high-value charge');
 
-[[9, 0], [10, 100], [11, 100], [12, 250], [13, 250], [15, 400], [17, 550], [19, 700], [21, 850], [23, 1000]].forEach(([top, fee]) => {
+[[9, 0], [10, 0], [11, 100], [12, 100], [12.5, 250], [13, 250], [15, 400], [17, 550], [19, 700], [20, 700], [21, 850], [23, 1000]].forEach(([top, fee]) => {
   const tier = hangHeightTier(top);
   ok((fee === 0 && tier == null) || (tier && tier.fee === fee && !tier.custom), `v36 height ${top} ft is $${fee}`, tier);
 });
