@@ -209,13 +209,13 @@ const palBody = (extra = {}) => ({
   customDate: !!extra.customDate,
 });
 const palQ = PAL.partnerQuote(palBody());
-ok(palQ.installUpsell && palQ.installUpsell.amount === 55, 'Paloma upsell X is the member first-piece rate $55', palQ.installUpsell);
+ok(palQ.installUpsell && palQ.installUpsell.amount === 100, 'Paloma upsell X is the first-piece rate $100', palQ.installUpsell);
 ok((palQ.lines || []).every((l) => !/1\.5%/.test(l.label)), 'Paloma price lines do not show the 1.5% formula', palQ.lines.map((l) => l.label));
 const palTwo = PAL.partnerQuote(palBody({ items: [palItem(), palItem({ catalogId: '315', value: 59 })] }));
-ok(palTwo.installUpsell && palTwo.installUpsell.amount === 110, 'Paloma two-piece member install is $110 ($55 + $55)', palTwo.installUpsell);
+ok(palTwo.installUpsell && palTwo.installUpsell.amount === 175, 'Paloma two-piece install is $175 ($100 + $75)', palTwo.installUpsell);
 const palInst = PAL.partnerQuote(palBody({ service: 'delivery_install', items: [palItem({ hardware: 'wire', hangHeight: 'standard' })] }));
-ok(palInst.total === money((palQ.total || 0) + 55), 'Paloma live install total is the partnership delivery total plus the $55 add-on, not re-rounded', { base: palQ.total, inst: palInst.total });
-ok((palInst.lines || []).some((l) => /hanging|install/i.test(l.label) && l.amount === 55), 'Paloma install line is $55 member hanging', palInst.lines);
+ok(palInst.total === money((palQ.total || 0) + 100), 'Paloma live install total is the partnership delivery total plus the $100 add-on, not re-rounded', { base: palQ.total, inst: palInst.total });
+ok((palInst.lines || []).some((l) => /hanging|install/i.test(l.label) && l.amount === 100), 'Paloma install line is $100 hanging', palInst.lines);
 ok(palInst.payment && palInst.payment.paymentPlan === palQ.payment.paymentPlan, 'adding install keeps Paloma payment timing', { before: palQ.payment, after: palInst.payment });
 const palBigItems = [palItem({ value: 8000 }), palItem({ catalogId: '205', value: 1195 }), palItem({ catalogId: '791', value: 2249 }), palItem({ catalogId: '792', value: 1249 })];
 // enough value / delivery that the total can cross the deposit threshold
@@ -584,7 +584,7 @@ ok(JSON.stringify(palRowsOff).includes('DEL') && !JSON.stringify(palRowsOff).inc
         const card = await page.$('[data-upsell]');
         ok(!!card, `Paloma ${tag}: upsell card is on Review`);
         const title = card ? await page.locator('[data-upsell] .upsell-title').innerText() : '';
-        ok(/Add installation for/.test(title) && /as little as \$55/.test(title), `Paloma ${tag}: headline uses the member $55 rate`, title);
+        ok(/Add installation for/.test(title) && /as little as \$100/.test(title), `Paloma ${tag}: headline uses the $100 rate`, title);
         const copy = card ? await page.locator('[data-upsell] .upsell-copy').innerText() : '';
         ok(copy.trim() === 'We hang it level and secure on the same visit.', `Paloma ${tag}: same benefit line`, copy);
         const headLayout = await page.evaluate(() => {
@@ -607,7 +607,7 @@ ok(JSON.stringify(palRowsOff).includes('DEL') && !JSON.stringify(palRowsOff).inc
         });
         ok(headLayout && !headLayout.missing && !headLayout.flexRow, `Paloma ${tag}: headline is one left-aligned block, not two flex columns`, headLayout);
         ok(headLayout && headLayout.wrappedLeft !== false, `Paloma ${tag}: if the headline wraps, the second line stays left-aligned`, headLayout);
-        ok(headLayout && /as little as \$55/.test(headLayout.littleText || ''), `Paloma ${tag}: $55 stays with “as little as”, never alone on a line`, headLayout);
+        ok(headLayout && /as little as \$100/.test(headLayout.littleText || ''), `Paloma ${tag}: $100 stays with “as little as”, never alone on a line`, headLayout);
         const daysText = await page.evaluate(() => {
           const rows = [...document.querySelectorAll('.rv')];
           const r = rows.find((el) => /^\s*Days\s*$/m.test((el.querySelector('.rv-l') || {}).textContent || ''));

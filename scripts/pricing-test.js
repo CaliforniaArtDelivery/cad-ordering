@@ -191,7 +191,7 @@ const twoPaint = q('install_only', [
 check(twoPaint.total === 175, 'two paintings install-only should be $175 ($100 + $75)', twoPaint);
 const cfgInstall = require('../config').pricing.paintingInstall;
 check(JSON.stringify(cfgInstall.nonMember) === JSON.stringify([100, 175, 225, 250, 275, 300, 325]) && cfgInstall.extra === 25, 'public painting install table is $100 then +$75 / +$50, extra +$25', cfgInstall);
-check(JSON.stringify(cfgInstall.member) === JSON.stringify([55, 110, 150, 190, 225, 260, 300]) && cfgInstall.memberExtra === 50, 'Paloma partnership painting install rates stay unchanged', cfgInstall);
+check(JSON.stringify(cfgInstall.member) === JSON.stringify([100, 175, 225, 250, 275, 300, 325]) && cfgInstall.memberExtra === 25, 'Paloma partnership painting install rates match CAD', cfgInstall);
 const { displayFrom } = require('../lib/pricing');
 check(displayFrom.install_only === 100 && displayFrom.delivery_install === 300 && displayFrom.pickup_delivery === 200, 'customer from-prices are install $100 and delivery+install $300', displayFrom);
 
