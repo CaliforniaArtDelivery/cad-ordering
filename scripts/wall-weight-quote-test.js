@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // CAD: wall pieces over 300 lb are a custom quote. Exactly 300 lb stays in the 250-300 tier.
-// Paloma's keeps the old 400 lb gate and the 300-350 / 350-400 prices.
+// Paloma's uses the same over-300 lb custom quote as CAD.
 const { quote, wallArtWeightFee, wallArtTooHeavy } = require('../lib/pricing');
 const { applyCustomerQuoteGates } = require('../lib/quote-validate');
 const Pal = require('../lib/palomas');
@@ -39,10 +39,10 @@ const palBody = (weight) => ({
   pickupLocation: 'salinas', access: { mode: 'ground' },
   delivery: { name: 'Test', phone: '8315550100', email: 'a@b.com', street: '1 Ocean', city: 'Carmel', state: 'CA', zip: '93921' },
 });
-const pal325 = Pal.partnerQuote(palBody(325));
-ok(pal325 && !pal325.special && (pal325.lines || []).some((l) => /Heavy piece surcharge \(added, 300 to 350 lb\): \+\$300/.test(l.label) && l.amount === 300), 'Paloma 325 lb mirror keeps the +$300 surcharge', pal325 && pal325.lines);
-const pal = Pal.partnerQuote(palBody(401));
-ok(pal.special && pal.customQuote && pal.wallArtTooHeavy && pal.quoteNote === COPY.HEAVY_WALL_NOTE && pal.total == null && pal.partner == null, 'Paloma 401 lb mirror is a custom quote with no amounts', pal);
+const pal300 = Pal.partnerQuote(palBody(300));
+ok(pal300 && !pal300.special && (pal300.lines || []).some((l) => /Heavy piece surcharge \(added, 250 to 300 lb\): \+\$250/.test(l.label) && l.amount === 250), 'Paloma 300 lb mirror stays on the 250-300 tier', pal300 && pal300.lines);
+const pal = Pal.partnerQuote(palBody(301));
+ok(pal.special && pal.customQuote && pal.wallArtTooHeavy && pal.quoteNote === COPY.HEAVY_WALL_NOTE_CAD && pal.total == null && pal.partner == null, 'Paloma 301 lb mirror is a custom quote with no amounts', pal);
 
 if (fail) { console.error(fail + ' failed'); process.exit(1); }
 console.log('all wall-weight quote checks passed');
