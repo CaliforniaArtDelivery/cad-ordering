@@ -29,10 +29,11 @@ module.exports = {
     currency: 'usd',
     source: 'CAD 2025 statewide pickup & delivery rate cards on Notes/Info',
     exampleRatesNotice: 'Prices are from CAD’s published rate card.',
-    // Painting delivery / install by piece count (public standard). After 7 pieces, +$50 delivery / +$50 install each.
-    // Paloma's partnership column is 25% off, rounded to the nearest $5 as printed on the card.
+    // Painting delivery by piece count (public standard). After 7 pieces, +$50 delivery each.
+    // CAD painting install (Chad, Jan 2 2027): first $100, second +$75, third +$50, each additional +$25.
+    // Paloma's partnership install column stays on the previous member table, with +$50 after 7 pieces.
     paintingDelivery: { nonMember: [200, 300, 375, 425, 475, 525, 575], member: [150, 225, 280, 320, 355, 395, 430], extra: 50 },
-    paintingInstall:  { nonMember: [85, 160, 210, 260, 310, 360, 410],  member: [55, 110, 150, 190, 225, 260, 300],  extra: 50 },
+    paintingInstall:  { nonMember: [100, 175, 225, 250, 275, 300, 325],  member: [55, 110, 150, 190, 225, 260, 300],  extra: 25, memberExtra: 50 },
     // Sculpture delivery by piece weight (public standard / Paloma's partnership). Over 700 lb is not on the card.
     sculptureByWeight: [
       { maxLbs: 49,  nonMember: 200,  member: 150 },

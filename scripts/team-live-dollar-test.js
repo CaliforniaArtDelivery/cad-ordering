@@ -10,7 +10,7 @@ const item = (v = 100) => ({ qty: 1, type: 'painting', framed: 'no', w: 20, h: 2
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; console.log('  ok  : ' + m); };
 
 const base = P.quote({ service: 'install_only', items: [item()] });
-ok(base.total === 86 && base.dueNow === 86, 'no code: install only small painting is $85 plus $1 protection');
+ok(base.total === 101 && base.dueNow === 101, 'no code: install only small painting is $100 plus $1 protection');
 const t = P.quote({ service: 'install_only', items: [item()], discountCode: CODE });
 ok(t.total === 1 && t.dueNow === 1 && t.paymentPlan === 'full', 'team code: total and due now are $1 (not rounded to $0)');
 ok(t.lines.reduce((s, l) => s + l.amount, 0) === 1, 'team code: price lines add up to $1');

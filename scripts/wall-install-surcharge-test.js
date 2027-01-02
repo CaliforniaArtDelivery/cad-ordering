@@ -15,9 +15,9 @@ const install = (lb) => quote({ service: 'install_only', items: [art(lb)] });
 const both = (lb) => quote({ service: 'delivery_install', items: [art(lb)] });
 const deliveryOnly = (lb) => quote({ service: 'pickup_delivery', items: [art(lb)] });
 
-ok(install(49).total === 95 && !(install(49).lines || []).some((l) => /installation surcharge/.test(l.label)), '49 lb install-only stays $85 plus $10 protection');
+ok(install(49).total === 110 && !(install(49).lines || []).some((l) => /installation surcharge/.test(l.label)), '49 lb install-only stays $100 plus $10 protection');
 const at50 = install(50);
-ok(at50.lines.some((l) => /Painting installation/.test(l.label) && l.amount === 85) && at50.lines.some((l) => l.label === 'Heavy piece installation surcharge (added, 50 to 100 lb): +$75 — Piece 1' && l.amount === 75) && at50.total === 170, '50 lb install-only is $85 + $75 + $10 protection', at50.lines);
+ok(at50.lines.some((l) => /Painting installation/.test(l.label) && l.amount === 100) && at50.lines.some((l) => l.label === 'Heavy piece installation surcharge (added, 50 to 100 lb): +$75 — Piece 1' && l.amount === 75) && at50.total === 185, '50 lb install-only is $100 + $75 + $10 protection', at50.lines);
 ok(!(deliveryOnly(50).lines || []).some((l) => /installation surcharge/.test(l.label)), 'delivery-only does not add the installation surcharge');
 const combo = both(150);
 ok(combo.lines.some((l) => /Heavy piece surcharge \(added, 150 to 200 lb\): \+\$150/.test(l.label)) && combo.lines.some((l) => /Heavy piece installation surcharge \(added, 150 to 200 lb\): \+\$225/.test(l.label)), 'delivery plus install keeps both weight surcharges', combo.lines);

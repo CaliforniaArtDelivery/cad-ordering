@@ -54,7 +54,7 @@ ok(homeFee.sides.length === 2 && homeFee.sides.every((s) => /San Jose|Carmel|Sal
 ok(/San Jose/.test(homeFee.sides[0].from), 'Jan 12 Carmel day still starts the SF loop from San Jose, which is closer than Carmel', homeFee.sides);
 ok(homeQuote.total === homeBase.total + 250, `Dehoff total is on-route $${homeBase.total} + $250 dedicated = $${homeQuote.total}`, { base: homeBase.total, total: homeQuote.total, lines: homeQuote.lines });
 ok(homeBase.lines.some((l) => /Painting delivery/.test(l.label) && l.amount === 200) && homeBase.lines.some((l) => /installation/.test(l.label)) && homeBase.lines.some((l) => /Framed installation surcharge \(added\)/.test(l.label)) && homeBase.lines.some((l) => /Declared Value Protection/.test(l.label) && l.amount === 50), 'on-route price still has item, install, frame handling, and 1% Declared Value Protection', homeBase.lines);
-ok(homeQuote.lines.some((l) => /Declared Value Protection/.test(l.label) && l.amount === 50) && homeQuote.total === 660, 'Dehoff dedicated total is $660 ($200 + $85 install + $75 frame + $250 dedicated + $50 Declared Value Protection)', { total: homeQuote.total, lines: homeQuote.lines });
+ok(homeQuote.lines.some((l) => /Declared Value Protection/.test(l.label) && l.amount === 50) && homeQuote.total === 675, 'Dehoff dedicated total is $675 ($200 + $100 install + $75 frame + $250 dedicated + $50 Declared Value Protection)', { total: homeQuote.total, lines: homeQuote.lines });
 ok(!/dedicated trip|\/h|per hour|hours|hub|Gradell/i.test(homeQuote.lines.map((l) => l.label).join(' ')), 'customer quote still hides the dedicated breakdown', homeQuote.lines);
 
 console.log('\n[Dehoff addresses on the real Jan 5 SoCal / Coachella day: one loop, not two]');
