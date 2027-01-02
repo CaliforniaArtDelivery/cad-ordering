@@ -5,8 +5,8 @@ const { quote, wallArtInstallFee, wallArtWeightFee } = require('../lib/pricing')
 let fail = 0;
 const ok = (c, m, extra) => { if (c) console.log('ok', m); else { fail++; console.error('FAIL:', m, extra != null ? extra : ''); } };
 const art = (weight) => ({ qty: 1, type: 'painting', framed: 'no', w: 30, h: 40, d: 2, weight, value: 1000, description: 'Canvas' });
-const fees = [[49, 0], [50, 75], [99, 75], [100, 150], [101, 150], [149, 150], [150, 225], [151, 225], [199, 225], [200, 300], [201, 300], [249, 300], [250, 400], [251, 400], [299, 400], [300, 500], [301, 500], [349, 500], [350, 650], [351, 650], [399, 650]];
-const delivery = [[49, 0], [50, 50], [99, 50], [100, 100], [150, 150], [200, 200], [250, 250], [300, 300], [350, 400], [399, 400]];
+const fees = [[49, 0], [50, 75], [99, 75], [100, 150], [101, 150], [149, 150], [150, 225], [151, 225], [199, 225], [200, 300], [201, 300], [249, 300], [250, 400], [251, 400], [299, 400], [300, 400]];
+const delivery = [[49, 0], [50, 50], [99, 50], [100, 100], [150, 150], [200, 200], [250, 250], [300, 250]];
 
 for (const [lb, fee] of fees) ok(wallArtInstallFee(art(lb)) === fee, `${lb} lb installation surcharge is +$${fee}`, wallArtInstallFee(art(lb)));
 for (const [lb, fee] of delivery) ok(wallArtWeightFee(art(lb)) === fee, `${lb} lb delivery surcharge stays +$${fee}`, wallArtWeightFee(art(lb)));
@@ -22,8 +22,9 @@ ok(!(deliveryOnly(50).lines || []).some((l) => /installation surcharge/.test(l.l
 const combo = both(150);
 ok(combo.lines.some((l) => /Heavy piece surcharge \(added, 150 to 200 lb\): \+\$150/.test(l.label)) && combo.lines.some((l) => /Heavy piece installation surcharge \(added, 150 to 200 lb\): \+\$225/.test(l.label)), 'delivery plus install keeps both weight surcharges', combo.lines);
 ok(!/over|under|more than|[<>≤≥]/.test((combo.lines || []).map((l) => l.label).join(' ')), 'surcharge labels do not use over, under, or inequality signs', combo.lines);
-const heavy = quote({ service: 'install_only', items: [art(400)] });
-ok(heavy.customQuote && heavy.payable === false, '400 lb install-only stays a custom quote', { plan: heavy.paymentPlan, payable: heavy.payable });
+const heavy = quote({ service: 'install_only', items: [art(301)] });
+ok(heavy.customQuote && heavy.payable === false, '301 lb install-only is a custom quote', { plan: heavy.paymentPlan, payable: heavy.payable });
+ok(quote({ service: 'install_only', items: [art(300)] }).payable !== false, '300 lb install-only stays payable');
 
 if (fail) { console.error(fail + ' failed'); process.exit(1); }
 console.log('all wall installation surcharge checks passed');

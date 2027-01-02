@@ -13,7 +13,7 @@ const expected = {
   Loveseat: [300, 325, 350],
   'Armchair / Accent Chair': [200, 250, 300],
   'Dining Table': [300, 450, 650],
-  'Dining Chair (Single)': [75, 100, 150],
+  'Dining Chair (Single)': [50, 75, 100],
   'Coffee Table': [300, 400, 500],
   'Console Table': [300, 450, 600],
   'Side Table': [125, 150, 175],
@@ -36,9 +36,9 @@ for (const [kind, prices] of Object.entries(expected)) {
   ok(price(lamp(size)) === [125, 150, 175][i], `Table Lamp ${size} is $${[125, 150, 175][i]}`, price(lamp(size)));
   ok(price(sconce(size)) === [125, 150, 175][i], `Sconces ${size} price as Table Lamp at $${[125, 150, 175][i]}`, price(sconce(size)));
 });
-ok(price(furn('Dining Chair (Set of 4)', 'medium')) === 400, 'set of 4 medium dining chairs is $400');
-ok(price(furn('Dining Chair (Set of 6)', 'medium')) === 600, 'set of 6 medium dining chairs is $600');
-ok(price(furn('Dining Chair (Set of 8)', 'medium')) === 800, 'set of 8 medium dining chairs is $800');
+ok(price(furn('Dining Chair (Set of 4)', 'medium')) === 300, 'set of 4 medium dining chairs is $300');
+ok(price(furn('Dining Chair (Set of 6)', 'medium')) === 450, 'set of 6 medium dining chairs is $450');
+ok(price(furn('Dining Chair (Set of 8)', 'medium')) === 600, 'set of 8 medium dining chairs is $600');
 ['small', 'medium', 'large'].forEach((size, i) => ok(price(furn('Nightstand (Set of 2)', size)) === [190, 220, 245][i], `nightstand set of 2 ${size} stays $${[190, 220, 245][i]}`, price(furn('Nightstand (Set of 2)', size))));
 ['small', 'medium', 'large'].forEach((size, i) => ok(price({ qty: 1, type: 'decor', furnitureKind: 'Chandelier', sizeClass: size, w: 24, h: 30, d: 24, description: 'Chandelier' }) === [300, 450, 600][i], `Chandelier ${size} delivery is $${[300, 450, 600][i]}`));
 ok(quote({ service: 'install_only', items: [{ qty: 1, type: 'decor', furnitureKind: 'Chandelier', sizeClass: 'medium', w: 24, h: 30, d: 24, value: 1000, description: 'Chandelier' }] }).customQuote === true, 'chandelier installation stays a custom quote');

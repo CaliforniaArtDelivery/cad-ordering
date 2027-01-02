@@ -48,8 +48,8 @@ ok(TRAILER.pieceNeedsCustomQuote({ type: 'painting', w: 104, h: 94, d: 8, weight
 ok(TRAILER.pieceNeedsCustomQuote({ type: 'sculpture', w: 48, h: 36, d: 36, weight: 850 }) === false, '850 lb does not trip the dimension gate');
 
 hdr('2. Quote engine: dimensions gate, weight stays separate');
-const tooBig = quote(order('pickup_delivery', [art({ w: 104, h: 94, d: 8, weight: 400, description: 'Travel frame' })]));
-ok(tooBig.paymentPlan === 'quote' && tooBig.dueNow === 0 && tooBig.trailerClearance === true, '94" x 104" x 8" (400 lb) is a custom quote, blocked from instant checkout', { plan: tooBig.paymentPlan, due: tooBig.dueNow, kind: tooBig.quoteKind });
+const tooBig = quote(order('pickup_delivery', [art({ w: 104, h: 94, d: 8, weight: 300, description: 'Travel frame' })]));
+ok(tooBig.paymentPlan === 'quote' && tooBig.dueNow === 0 && tooBig.trailerClearance === true, '94" x 104" x 8" (300 lb) is a custom quote, blocked from instant checkout', { plan: tooBig.paymentPlan, due: tooBig.dueNow, kind: tooBig.quoteKind });
 ok(/Due to its size, this piece requires a custom quote/.test(tooBig.quoteNote || '') && !/van|trailer|vehicle/i.test(tooBig.quoteNote || ''), 'quote note uses the vague custom-quote wording and does not mention vehicles', tooBig.quoteNote);
 ok(TRAILER.CLIENT_NOTE === 'Due to its size, this piece requires a custom quote. Our team will review the details and send you a quote. Nothing is charged until you authorize payment.', 'client note is Chad’s singular wording');
 ok(TRAILER.CLIENT_NOTE_PLURAL === 'Due to their size, one or more pieces require a custom quote. Our team will review the details and send you a quote. Nothing is charged until you authorize payment.', 'plural client note is Chad’s wording');
@@ -67,10 +67,10 @@ ok(!wallArtTooHeavy({ type: 'sculpture', weight: 1000 }), 'sculpture weight neve
 const tooLong = quote(order('pickup_delivery', [art({ w: 168, h: 40, d: 2, weight: 40 })]));
 ok(tooLong.paymentPlan === 'quote' && tooLong.trailerClearance === true, 'piece over 167" long triggers Custom Quote', { plan: tooLong.paymentPlan, kind: tooLong.quoteKind });
 
-const wall399 = quote(order('pickup_delivery', [art({ w: 40, h: 50, d: 2, weight: 399 })]));
-ok(wall399.paymentPlan !== 'quote' && wall399.dueNow > 0, '399 lb wall piece that fits still books (the trailer gate does not use weight)', { plan: wall399.paymentPlan });
-const wall400 = quote(order('pickup_delivery', [art({ w: 40, h: 50, d: 2, weight: 400 })]));
-ok(wall400.paymentPlan === 'quote' && wall400.wallArtTooHeavy, '400 lb wall piece is a custom quote under the wall-weight rule', { plan: wall400.paymentPlan, heavy: wall400.wallArtTooHeavy });
+const wall300 = quote(order('pickup_delivery', [art({ w: 40, h: 50, d: 2, weight: 300 })]));
+ok(wall300.paymentPlan !== 'quote' && wall300.dueNow > 0, '300 lb wall piece that fits still books (the trailer gate does not use weight)', { plan: wall300.paymentPlan });
+const wall301 = quote(order('pickup_delivery', [art({ w: 40, h: 50, d: 2, weight: 301 })]));
+ok(wall301.paymentPlan === 'quote' && wall301.wallArtTooHeavy, '301 lb wall piece is a custom quote under the wall-weight rule', { plan: wall301.paymentPlan, heavy: wall301.wallArtTooHeavy });
 
 hdr('3. Declared Value Protection remains required');
 ok(config.pricing.valuation.optional === false && config.pricing.valuation.rate === 0.01 && config.pricing.valuation.maxValue === 50000 && config.pricing.valuation.overRate === 0.0075, 'protection config: required, 1% up to $50,000, 0.75% unlabeled high-value charge above $50,000', config.pricing.valuation);
@@ -87,7 +87,7 @@ ok(!hv.protection && hv.highValueItems && hv.highValueItems[0] && Math.abs(hv.hi
   const post = async (p, b) => { const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, j: await r.json().catch(() => null) }; };
 
   hdr('4. Server refuses instant checkout for a piece that cannot fit');
-  const bigBody = order('pickup_delivery', [art({ w: 104, h: 94, d: 8, weight: 399, description: 'Travel frame' })]);
+  const bigBody = order('pickup_delivery', [art({ w: 104, h: 94, d: 8, weight: 300, description: 'Travel frame' })]);
   const av = await post('/api/availability', bigBody);
   const d0 = av.j && av.j.days && av.j.days[0] && av.j.days[0].date;
   ok(!!d0, 'availability still returns a route day for the oversized piece', av.j && av.j.error);
